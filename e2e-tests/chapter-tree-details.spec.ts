@@ -1,0 +1,119 @@
+import { expect, test } from './fixtures/app';
+import { type Locator } from '@playwright/test';
+import { gotoApp, seedBook, type BookFixture } from './fixtures/book';
+
+/**
+ * «Структура книги» → детали главы.
+ *
+ * Раскрытая строка главы отвечает на вопрос «что с текстом»: объём, изменения
+ * мира, когда правился и сколько у него версий. Плана здесь больше нет — он
+ * живёт в правой панели, где его читают и правят (один факт — одно место).
+ *
+ * Второй тест — про ритм списка: отступ над главой 1 равен отступу между
+ * главами, дерево читается как список, а не «книга + прилипшая глава».
+ */
+
+const NOW = Date.now();
+
+const BOOK: BookFixture = {
+  id: 'tree-details-book',
+  title: 'Дерево деталей',
+  genre: 'Проза',
+  synopsis: 'Книга для проверки деталей главы в дереве.',
+  chapters: [
+    {
+      id: 'tree-ch-1',
+      number: 1,
+      title: 'Пролог',
+      plan: 'ПЛАН-МАРКЕР: этого текста в дереве быть не должно.',
+      content: 'Тихий вечер.\n\nМаяк включился сам.',
+      contentUpdatedAt: NOW,
+      entitiesChanged: [
+        {
+          id: 'change-1',
+          entityType: 'locations',
+          entityId: 'loc-1',
+          entityName: 'Маяк',
+          action: 'updated',
+          details: 'Смотритель погасил свет',
+          timestamp: NOW,
+        },
+        {
+          id: 'change-2',
+          entityType: 'characters',
+          entityId: 'char-1',
+          entityName: 'Морган',
+          action: 'created',
+          details: 'Появился в главе',
+          timestamp: NOW,
+        },
+      ],
+      contentHistory: [
+        { content: 'Черновик первый.', description: 'Срез 1' },
+        { content: 'Черновик второй.', description: 'Срез 2' },
+      ],
+    },
+    { id: 'tree-ch-2', number: 2, title: 'Пустой причал', plan: '', content: '' },
+  ],
+};
+
+/** Прямоугольник элемента: ошибка вместо `null`, чтобы тест падал понятно. */
+async function rectOf(locator: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
+  const box = await locator.boundingBox();
+  expect(box, 'элемент должен быть видим и иметь размеры').not.toBeNull();
+  return box!;
+}
+
+test('раскрытая глава показывает объём, изменения мира, дату и версии — без плана', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await seedBook(page, BOOK);
+  await gotoApp(page);
+
+  const tree = page.getByTestId('chapter-tree');
+  await tree.getByRole('button', { name: 'Детали главы' }).first().click();
+
+  // Дата правки и число версий — след текста, а не пересказ плана.
+  await expect(tree.getByText('только что')).toBeVisible();
+  await expect(tree.getByText('2 версии')).toBeVisible();
+  // Согласованная форма: «2 изменения мира», а не «Изменений мира: 2».
+  await expect(tree.getByText('2 изменения мира')).toBeVisible();
+
+  // План из дерева убран — он живёт в правой панели.
+  await expect(tree.getByText('ПЛАН-МАРКЕР', { exact: false })).toHaveCount(0);
+});
+
+test('глава без правок говорит об этом прямо', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await seedBook(page, BOOK);
+  await gotoApp(page);
+
+  const tree = page.getByTestId('chapter-tree');
+  // Вторая глава пустая: даты правки нет, версий ноль.
+  await tree.getByRole('button', { name: 'Детали главы' }).nth(1).click();
+
+  await expect(tree.getByText('Дата правки неизвестна')).toBeVisible();
+  await expect(tree.getByText('0 версий')).toBeVisible();
+  await expect(tree.getByText('0 изменений мира')).toBeVisible();
+});
+
+test('отступ над главой 1 равен отступу между главами', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await seedBook(page, BOOK);
+  await gotoApp(page);
+
+  const tree = page.getByTestId('chapter-tree');
+  // Корень — строка целиком (раскрытие и бейдж цели по главам живут в ней рядом
+  // двумя действиями), а не только внутренняя кнопка раскрытия.
+  const root = tree.getByTestId('chapter-tree-root');
+  const rows = tree.locator('div[draggable="true"]');
+
+  const rootBox = await rectOf(root);
+  const first = await rectOf(rows.nth(0));
+  const second = await rectOf(rows.nth(1));
+
+  const gapAboveFirst = first.y - (rootBox.y + rootBox.height);
+  const gapBetween = second.y - (first.y + first.height);
+
+  expect(Math.abs(gapAboveFirst - gapBetween)).toBeLessThanOrEqual(1);
+  expect(gapBetween).toBeLessThanOrEqual(6);
+});

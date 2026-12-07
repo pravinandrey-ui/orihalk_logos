@@ -1,0 +1,477 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* Тёмная тема — класс на <html>, как раньше `darkMode: ["class"]`. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Телефонная ветка (`max-width: 767px`, граница `md`). */
+@custom-variant phone {
+  @media (max-width: 767px) {
+    @slot;
+  }
+}
+
+@theme {
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "Literata Variable", "Literata", "Merriweather", Georgia, "Times New Roman", serif;
+
+  /* `2xs` — только чипы/бейджи и служебные подписи. */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+
+  /* Два уровня elevation: карточки и поповеры/диалоги. */
+  --shadow-sm: 0 1px 2px 0 rgb(24 24 27 / 0.06), 0 1px 3px -1px rgb(24 24 27 / 0.06);
+  --shadow-lg: 0 16px 40px -16px rgb(24 24 27 / 0.28), 0 4px 12px -4px rgb(24 24 27 / 0.12);
+
+  --animate-accordion-down: accordion-down 0.2s ease-out;
+  --animate-accordion-up: accordion-up 0.2s ease-out;
+  --animate-spin-slow: spin 18s linear infinite;
+  --animate-spin-mid: spin 12s linear infinite;
+  --animate-spin-60: spin 60s linear infinite;
+  --animate-spin-120: spin 120s linear infinite;
+  --animate-spin-180: spin 180s linear infinite;
+
+  @keyframes accordion-down {
+    from {
+      height: 0;
+    }
+    to {
+      height: var(--radix-accordion-content-height);
+    }
+  }
+  @keyframes accordion-up {
+    from {
+      height: var(--radix-accordion-content-height);
+    }
+    to {
+      height: 0;
+    }
+  }
+}
+
+/*
+ * Цвета и радиусы ссылаются на runtime-переменные темы. `inline` сохраняет
+ * реакцию на `.dark` и на смену `--radius`: утилита использует само выражение,
+ * а не замороженную копию значения.
+ */
+@theme inline {
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-ring: hsl(var(--ring));
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-secondary: hsl(var(--secondary));
+  --color-secondary-foreground: hsl(var(--secondary-foreground));
+  --color-destructive: hsl(var(--destructive));
+  --color-destructive-foreground: hsl(var(--destructive-foreground));
+  --color-danger: hsl(var(--danger));
+  --color-danger-foreground: hsl(var(--danger-foreground));
+  --color-warning: hsl(var(--warning));
+  --color-warning-foreground: hsl(var(--warning-foreground));
+  --color-success: hsl(var(--success));
+  --color-success-foreground: hsl(var(--success-foreground));
+  --color-info: hsl(var(--info));
+  --color-info-foreground: hsl(var(--info-foreground));
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-accent: hsl(var(--accent));
+  --color-accent-foreground: hsl(var(--accent-foreground));
+  --color-popover: hsl(var(--popover));
+  --color-popover-foreground: hsl(var(--popover-foreground));
+  --color-card: hsl(var(--card));
+  --color-card-foreground: hsl(var(--card-foreground));
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 0.125rem);
+  --radius-2xl: calc(var(--radius) + 0.375rem);
+  --radius-3xl: calc(var(--radius) + 0.375rem);
+}
+
+@layer base {
+  :root {
+    /* Нейтральная палитра: мягкий белый, светло-серый, графит */
+    --background: 40 15% 99%;
+    --foreground: 220 14% 16%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 220 14% 16%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 220 14% 16%;
+
+    /* Акцент (фиолетовый) — только для главных CTA */
+    --primary: 258 60% 55%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 220 14% 96%;
+    --secondary-foreground: 220 14% 20%;
+
+    --muted: 220 14% 96%;
+    --muted-foreground: 220 9% 45%;
+
+    --accent: 220 14% 96%;
+    --accent-foreground: 220 14% 20%;
+
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+
+    /* Семантические токены: ошибка / предупреждение / успех / информация.
+       Используются вместо хардкода rose/amber/emerald/sky. */
+    --danger: 0 72% 51%;
+    --danger-foreground: 0 0% 100%;
+    --warning: 32 84% 40%;
+    --warning-foreground: 40 33% 99%;
+    --success: 158 62% 30%;
+    --success-foreground: 150 30% 99%;
+    --info: 205 76% 38%;
+    --info-foreground: 205 40% 99%;
+
+    --border: 220 13% 91%;
+    --input: 220 13% 91%;
+    --ring: 258 60% 55%;
+
+    /* Радиусы: lg — контролы, xl — карточки/строки, 2xl — панели/секции */
+    --radius: 0.625rem;
+
+    /* Типографика живёт в `@theme` выше: `--font-sans`/`--font-serif`. */
+
+    /*
+     * Палитра знака бренда, светлая тема: тёмный → светлый плюс просвет между
+     * лентами. Знак рисуется inline SVG, поэтому CSS-переменные доходят до него
+     * и перекрашивают темой — второй файл «для графита» не нужен
+     * (docs/brand/README.md).
+     *
+     * Оба набора (l/d) объявлены целиком: `.dark` переключает `--logo-1 … 6` на
+     * тёмную рампу, а иконка вкладки берёт тёмный набор константой
+     * (`utils/brandFavicon.ts`) — в data-URI SVG каскада нет.
+     */
+    --logo-l1: 263 62% 20%;
+    --logo-l2: 263 60% 33%;
+    --logo-l3: 262 68% 47%;
+    --logo-l4: 258 62% 55%;
+    --logo-l5: 258 88% 66%;
+    --logo-l6: 257 92% 76%;
+    --logo-lhi: 0 0% 100%;
+
+    /*
+     * Буква «Л» красится своей парой, а не рампой кольца: на светлой ступени
+     * кольца (`--logo-l6`, 76%) буква того же диапазона сливается с лентой.
+     * В светлой теме пара глубокая (буква темнее кольца), в тёмной — светлая.
+     * Просвет и серп (`--logo-hi`) остаются белыми только здесь: на белой панели
+     * это разделительная линия.
+     */
+    --logo-link1: 263 72% 22%;
+    --logo-link2: 261 66% 32%;
+    --logo-link3: 258 60% 44%;
+
+    /*
+     * Тёмная рампа — «глубокий металл»: 30% → 78% светлоты вместо 34% → 83%.
+     * Верхняя ступень раньше была почти белой (`257 92% 83%`), и белый просвет
+     * на ней не читался. Теперь белого в тёмной теме нет вовсе: на графите он
+     * выглядит наклейкой, а не металлом.
+     */
+    --logo-d1: 264 76% 30%;
+    --logo-d2: 263 78% 42%;
+    --logo-d3: 261 84% 54%;
+    --logo-d4: 258 88% 63%;
+    --logo-d5: 255 96% 71%;
+    --logo-d6: 252 100% 78%;
+    --logo-dhi: 256 100% 94%;
+
+    /* Буква в тёмной теме — светлый лиловый металл: 76% → 92%. */
+    --logo-dink1: 258 92% 76%;
+    --logo-dink2: 256 100% 85%;
+    --logo-dink3: 250 100% 92%;
+
+    --logo-1: var(--logo-l1);
+    --logo-2: var(--logo-l2);
+    --logo-3: var(--logo-l3);
+    --logo-4: var(--logo-l4);
+    --logo-5: var(--logo-l5);
+    --logo-6: var(--logo-l6);
+    --logo-hi: var(--logo-lhi);
+    --logo-ink-1: var(--logo-link1);
+    --logo-ink-2: var(--logo-link2);
+    --logo-ink-3: var(--logo-link3);
+
+    /* Безопасные зоны экрана телефона: вырез сверху и полоса жестов снизу.
+       На десктопе `env()` не определён и переменные равны нулю — раскладка
+       не меняется ни на пиксель. */
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .dark {
+    /* Графит */
+    --background: 222 12% 10%;
+    --foreground: 210 18% 95%;
+
+    --card: 222 12% 13%;
+    --card-foreground: 210 18% 95%;
+
+    --popover: 222 12% 13%;
+    --popover-foreground: 210 18% 95%;
+
+    --primary: 258 62% 65%;
+    --primary-foreground: 222 20% 10%;
+
+    --secondary: 222 10% 18%;
+    --secondary-foreground: 210 18% 95%;
+
+    --muted: 222 10% 17%;
+    /*
+     * 70% вместо 62%: на карточке `--card` (13%) контраст описаний поднимается
+     * с 5,7:1 до 7,4:1. Приглушённый текст — это текст, а не декорация, поэтому
+     * он должен читаться и вечером, а не угадываться.
+     */
+    --muted-foreground: 220 10% 70%;
+
+    --accent: 222 10% 18%;
+    --accent-foreground: 210 18% 95%;
+
+    --destructive: 0 62% 45%;
+    --destructive-foreground: 0 0% 100%;
+
+    --danger: 0 70% 64%;
+    --danger-foreground: 222 20% 10%;
+    --warning: 38 88% 64%;
+    --warning-foreground: 222 20% 10%;
+    --success: 155 48% 56%;
+    --success-foreground: 222 20% 10%;
+    --info: 205 82% 66%;
+    --info-foreground: 222 20% 10%;
+
+    --border: 222 10% 22%;
+    /*
+     * 32% вместо 22%: границы полей перестают растворяться в фоне карточки
+     * (было ~1,2:1). WCAG для границ UI-компонентов требует ≥3:1.
+     */
+    --input: 222 10% 32%;
+    --ring: 258 62% 65%;
+
+    /* Знак бренда: та же аметистовая ось, но «глубокий металл» — рампа начинается
+       с 30% вместо 34% и заканчивается 78% вместо 83%. Белого в знаке нет:
+       просвет и серп — светло-лиловые (`--logo-dhi`), иначе на верхней ступени
+       они неразличимы. Буква — своя пара, светлее кольца. */
+    --logo-1: var(--logo-d1);
+    --logo-2: var(--logo-d2);
+    --logo-3: var(--logo-d3);
+    --logo-4: var(--logo-d4);
+    --logo-5: var(--logo-d5);
+    --logo-6: var(--logo-d6);
+    --logo-hi: var(--logo-dhi);
+    --logo-ink-1: var(--logo-dink1);
+    --logo-ink-2: var(--logo-dink2);
+    --logo-ink-3: var(--logo-dink3);
+  }
+
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html {
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    font-family: var(--font-sans);
+  }
+
+  /**
+   * Единый focus-ring по умолчанию для всех интерактивных элементов.
+   * `:where()` даёт нулевую специфичность — утилиты компонентов его переопределяют.
+   */
+  :where(a, button, [role="button"], [role="tab"], summary, input, select, textarea):focus-visible {
+    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+  }
+
+  /*
+   * Выделение текста — тот же акцент, что у действия: цвет берётся из
+   * `--primary` через переменную, поэтому светлая и тёмная темы получают свою
+   * прозрачность без второго правила (см. docs/DESIGN_SYSTEM.md §4).
+   */
+  ::selection {
+    background-color: hsl(var(--primary) / 0.18);
+    color: hsl(var(--foreground));
+  }
+
+  /* Уважаем системную настройку «уменьшить движение». */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer utilities {
+  /**
+   * Порядок слоёв (см. docs/DESIGN_SYSTEM.md):
+   *   header 40 → подложка диалога 50 → содержимое диалога 51 → оверлей
+   *   активности API 60 → тосты (sonner, 100+).
+   * `.layer-dialog` — подложка, `.layer-dialog-content` — сам диалог/лист.
+   * Содержимое обязано быть выше подложки: Radix может вставить overlay после
+   * content в портал, и при равном z-index подложка ловит клики по кнопкам.
+   * Оверлей статуса поднимается выше, чтобы «Прервать» был доступен поверх
+   * открытого модала. Тосты — выше всех.
+   */
+  .layer-dialog {
+    z-index: 50;
+  }
+  /**
+   * Содержимое диалога обязано быть выше собственной подложки. Radix может
+   * вставить overlay после content в портал (порядок не гарантирован), и при
+   * равном z-index подложка ловит клики по кнопкам диалога. Отдельный слой
+   * фиксирует инвариант независимо от DOM-порядка.
+   */
+  .layer-dialog-content {
+    z-index: 51;
+  }
+  .layer-activity {
+    z-index: 60;
+  }
+
+  /**
+   * Каркас приложения — `100dvh`, а не `100vh`: на телефоне адресная строка
+   * съедает низ, и нижняя панель уезжала за экран. На десктопе значения
+   * совпадают, поэтому слой не меняется.
+   */
+  .app-shell {
+    height: 100dvh;
+  }
+
+  /* Безопасные зоны: отступ под вырез и под полосу жестов. */
+  .pt-safe {
+    padding-top: var(--safe-top);
+  }
+  .pb-safe {
+    padding-bottom: var(--safe-bottom);
+  }
+
+  /**
+   * Нижний лист (телефон): скруглённый верх, ручка сверху, панорамирование
+   * только по вертикали. `overscroll-behavior` не даёт прокрутке листа
+   * «протекать» в главу под ним.
+   */
+  .mobile-sheet {
+    max-height: 90dvh;
+    touch-action: pan-y;
+    overscroll-behavior: contain;
+  }
+
+  /*
+   * Кастомный, ненавязчивый скроллбар — один вид в обеих темах.
+   *
+   * `scrollbar-gutter: stable` резервирует место под полосу **всегда**: без него
+   * полоса занимала ширину только когда появлялась, и список «дёргался» на
+   * каждом переходе между короткой и длинной записью. Правило живёт только в
+   * этой утилите: глобальный `html` заплатил бы тем же зазором на всех страницах.
+   */
+  .scrollbar-soft {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--border)) transparent;
+    scrollbar-gutter: stable;
+  }
+  .scrollbar-soft::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  .scrollbar-soft::-webkit-scrollbar-thumb {
+    background-color: hsl(var(--border));
+    border-radius: 9999px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+  .scrollbar-soft::-webkit-scrollbar-thumb:hover {
+    background-color: hsl(var(--muted-foreground) / 0.5);
+  }
+  .scrollbar-soft::-webkit-scrollbar-track {
+    background-color: transparent;
+  }
+
+  /*
+   * Полностью скрытая полоса прокрутки: у поля главы её роль играет
+   * `workspace/ScrollIndicator` в отступе панели. Прокрутка при этом остаётся —
+   * колесом, клавиатурой и по самому тексту; убирается только полоса.
+   */
+  .scrollbar-none {
+    scrollbar-width: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Мягкое затухание у нижней границы прокручиваемого блока — намёк на overflow. */
+  .fade-bottom {
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent 100%);
+  }
+
+  /*
+   * Литературный отступ абзаца в редакторе главы (режим WYSIWYG).
+   *
+   * Первая строка повествовательного абзаца — 1.5em, как в книжной вёрстке и
+   * в экспорте (`exportHelpers`/`epubExport`). Реплики диалога и цитаты идут без
+   * отступа — это книжная норма; признак реплики ставит `markDialogueBlocks`
+   * (`utils/editorDom.ts`) в `data-dialogue`.
+   *
+   * Отступ — только слой показа: в книге остаётся та же авторская разметка,
+   * счётчики объёма, экспорт и диффы версий не меняются.
+   */
+  .prose-indent > div,
+  .prose-indent > p {
+    text-indent: 1.5em;
+  }
+  .prose-indent > div[data-dialogue],
+  .prose-indent > p[data-dialogue],
+  .prose-indent > blockquote {
+    text-indent: 0;
+  }
+
+  /**
+   * Подсветка этапа из «Здоровья пайплайна»: `Показать этап` ставит
+   * `data-highlight="true"` и снимает его по таймауту. Правило одно на всё
+   * приложение: рамка (`outline`) не двигает соседей, а затухание включается
+   * только там, где движение не отключено системно.
+   */
+  [data-highlight='true'] {
+    outline: 2px solid hsl(var(--primary) / 0.4);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    [data-highlight='true'] {
+      animation: stage-highlight 1600ms ease-out forwards;
+    }
+  }
+
+  @keyframes stage-highlight {
+    from {
+      outline-color: hsl(var(--primary) / 0.9);
+    }
+    to {
+      outline-color: hsl(var(--primary) / 0.4);
+    }
+  }
+
+  /* Компактные контролы на тач-устройствах получают палец-дружелюбный минимум. */
+  @media (pointer: coarse) {
+    .tap-target {
+      min-height: 2.75rem;
+      min-width: 2.75rem;
+    }
+  }
+}

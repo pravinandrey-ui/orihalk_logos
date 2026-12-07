@@ -1,0 +1,606 @@
+import { keyInScope } from './recordKeys';
+import type {
+  RecordStoreApi,
+  RecordStoreId,
+  StorageDriver,
+  StorageEntry,
+} from './types';
+
+/**
+ * Синхронный in-memory KV-кэш перед асинхронным драйвером.
+ *
+ * Все чтения приложения идут сюда (мгновенно, синхронно), а запись сначала
+ * попадает в память и лишь **отложенно** (trailing debounce) уходит в драйвер —
+ * поэтому UI не блокируется на IndexedDB и не перерисовывается на каждый символ.
+ *
+ * Пока драйвер не подключён (`attach` не вызван), кэш считается неактивным и
+ * `localStore` работает напрямую с localStorage — так приложение и юнит-тесты
+ * ведут себя как раньше до `initStorage()`.
+ */
+
+/** Дебаунс для мелких значений: настройки, uiPrefs, индексы. */
+export const DEFAULT_WRITE_DEBOUNCE_MS = 150;
+/** Дебаунс для документов книг: текст главы пишется пачками. */
+export const DOCUMENT_WRITE_DEBOUNCE_MS = 500;
+/** Потолок отложенной записи: длинная серия правок всё равно уходит на диск. */
+const MAX_WRITE_DEBOUNCE_MS = 4000;
+
+interface CacheWriteState {
+  /** Сколько записей ещё не улетело в драйвер. */
+  pending: number;
+  /** Ошибка последнего сброса (квота, недоступный диск) — для плашки предупреждения. */
+  error: unknown;
+}
+
+type Listener = () => void;
+
+const values = new Map<string, string>();
+/** Ожидающие записи: `null` — удаление ключа. */
+const pending = new Map<string, string | null>();
+const listeners = new Set<Listener>();
+
+/**
+ * Нормализованные записи в памяти. Снимки версий сюда не гидрируются: они
+ * читаются лениво (`snapshotStore`), но и их кэш живёт здесь же после чтения.
+ */
+const recordValues = new Map<RecordStoreId, Map<string, string>>();
+/** Ожидающие записи: значение `null` — удаление ключа. */
+const recordPending = new Map<string, { store: RecordStoreId; key: string; value: string | null }>();
+/** Удаления областей (книг) — диапазон, а не перебор ключей в вызове. */
+const recordScopeRemovals = new Map<string, { store: RecordStoreId; scopeKey: string }>();
+/**
+ * KV-ключи, которые нельзя удалять раньше, чем нормализованные записи книги
+ * доедут до диска. Старый монолит — резервная копия: удалив его первым, мы при
+ * сбое записи или закрытии вкладки остаёмся без обеих копий.
+ */
+const deferredRemovals = new Set<string>();
+/** Печать состояния записей: по ней мемоизирует сборщик книги. */
+let recordStamp = 0;
+
+function recordMap(store: RecordStoreId): Map<string, string> {
+  let map = recordValues.get(store);
+  if (!map) {
+    map = new Map();
+    recordValues.set(store, map);
+  }
+  return map;
+}
+
+let driver: StorageDriver | null = null;
+let recordsApi: RecordStoreApi | null = null;
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
+let timerDeadline = 0;
+let firstDirtyAt: number | null = null;
+let lastError: unknown = null;
+let lastFlushAt: number | null = null;
+/** Сколько раз подряд сброс упал — ограничивает авто-повторы, чтобы не крутить цикл. */
+let flushFailureCount = 0;
+
+function notify(): void {
+  for (const listener of [...listeners]) {
+    try {
+      listener();
+    } catch {
+      /* слушатель статуса не должен ломать запись */
+    }
+  }
+}
+
+function clearTimer(): void {
+  if (flushTimer !== null) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  timerDeadline = 0;
+}
+
+/**
+ * Планирует сброс очереди. Дедлайн — минимальный из запрошенных (мелкая запись
+ * не ждёт большой), с жёстким потолком `MAX_WRITE_DEBOUNCE_MS` от первой грязной
+ * записи, чтобы непрерывный ввод не откладывал сохранение бесконечно.
+ */
+function scheduleFlush(delay: number): void {
+  if (!driver) return;
+  const now = Date.now();
+  if (firstDirtyAt === null) firstDirtyAt = now;
+  const budget = Math.max(0, MAX_WRITE_DEBOUNCE_MS - (now - firstDirtyAt));
+  const effective = Math.min(delay, budget);
+  const deadline = now + effective;
+  if (flushTimer !== null && timerDeadline <= deadline) return;
+  clearTimer();
+  timerDeadline = deadline;
+  flushTimer = setTimeout(() => {
+    flushTimer = null;
+    timerDeadline = 0;
+    void flushMemoryCache();
+  }, effective);
+}
+
+/** Подписка на состояние очереди записи (индикатор «Сохраняю…» / «Сохранено»). */
+export function subscribeMemoryCache(listener: Listener): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/**
+ * Состояние очереди для `useSyncExternalStore`. Ссылка обязана быть стабильной,
+ * пока значения не изменились: React сравнивает снапшоты через `Object.is`, и
+ * новый объект на каждый вызов уводит индикатор сохранения в бесконечный ререндер.
+ */
+let writeState: CacheWriteState = { pending: 0, error: null };
+
+export function getCacheWriteState(): CacheWriteState {
+  if (writeState.pending !== pending.size || writeState.error !== lastError) {
+    writeState = { pending: pending.size, error: lastError };
+  }
+  return writeState;
+}
+
+export function getPersistError(): unknown {
+  return lastError;
+}
+
+export function clearPersistError(): void {
+  if (lastError === null) return;
+  lastError = null;
+  notify();
+}
+
+/** Время последнего успешного сброса (для индикатора «Сохранено»). */
+export function getLastFlushAt(): number | null {
+  return lastFlushAt;
+}
+
+/** Кэш активен только после `attach` (см. `initStorage`). */
+export function isCacheActive(): boolean {
+  return driver !== null;
+}
+
+export function getAttachedDriver(): StorageDriver | null {
+  return driver;
+}
+
+/**
+ * Подключает драйвер; до этого запись идёт напрямую в localStorage. Второй
+ * аргумент — API записей (нативный или эмуляция) — без него книга пишется только
+ * в KV, как до нормализации.
+ */
+export function attachDriver(next: StorageDriver, records: RecordStoreApi | null = null): void {
+  driver = next;
+  recordsApi = records ?? next.records ?? null;
+}
+
+/** Отключает драйвер и очищает память (сброс между тестами/сессиями). */
+export function detachDriver(): void {
+  clearTimer();
+  driver = null;
+  recordsApi = null;
+  values.clear();
+  pending.clear();
+  recordValues.clear();
+  recordPending.clear();
+  recordScopeRemovals.clear();
+  deferredRemovals.clear();
+  recordStamp = 0;
+  firstDirtyAt = null;
+  lastError = null;
+  lastFlushAt = null;
+  flushFailureCount = 0;
+}
+
+/** API записей подключённого драйвера (`null` до `initStorage` / без поддержки). */
+export function getRecordApi(): RecordStoreApi | null {
+  return recordsApi;
+}
+
+/** Активна ли нормализованная запись книги (драйвер + API записей). */
+export function isRecordCacheActive(): boolean {
+  return driver !== null && recordsApi !== null;
+}
+
+/** Дописывает записи в кэш, не трогая остальные (ленивая загрузка снимков). */
+export function mergeRecords(entriesByStore: Partial<Record<RecordStoreId, StorageEntry[]>>): void {
+  let changed = false;
+  for (const [store, entries] of Object.entries(entriesByStore)) {
+    if (!entries || entries.length === 0) continue;
+    const map = recordMap(store as RecordStoreId);
+    for (const entry of entries) {
+      map.set(entry.key, entry.value);
+      changed = true;
+    }
+  }
+  if (!changed) return;
+  recordStamp += 1;
+  notify();
+}
+
+/** Наполняет кэш записями (`books`/`chapters`/`entities`) после гидратации. */
+export function hydrateRecords(entriesByStore: Partial<Record<RecordStoreId, StorageEntry[]>>): void {
+  recordValues.clear();
+  recordPending.clear();
+  recordScopeRemovals.clear();
+  for (const [store, entries] of Object.entries(entriesByStore)) {
+    if (!entries) continue;
+    const map = recordMap(store as RecordStoreId);
+    for (const entry of entries) map.set(entry.key, entry.value);
+  }
+  recordStamp += 1;
+  notify();
+}
+
+/** Печать состояния записей: меняется на каждой записи/удалении/гидратации. */
+export function getRecordStamp(): number {
+  return recordStamp;
+}
+
+/** Запись из кэша; `null` — её нет. */
+export function recordGet(store: RecordStoreId, key: string): string | null {
+  const value = recordValues.get(store)?.get(key);
+  return value === undefined ? null : value;
+}
+
+/** Все записи store из кэша. */
+export function recordList(store: RecordStoreId): StorageEntry[] {
+  const map = recordValues.get(store);
+  if (!map) return [];
+  return Array.from(map, ([key, value]) => ({ key, value }));
+}
+
+/** Записи области (книги) из кэша. */
+export function recordScopeEntries(store: RecordStoreId, scopeKey: string): StorageEntry[] {
+  return recordList(store).filter(entry => keyInScope(entry.key, scopeKey));
+}
+
+/**
+ * Забыть запись только в памяти, без постановки удаления в очередь.
+ *
+ * Нужно там, где драйвер уже обновлён напрямую (вложения пишутся минуя очередь —
+ * картинка большая, и «сохраню через полсекунды» недопустимо): кэш обязан
+ * перестать отдавать запись, иначе UI покажет удалённую картинку.
+ */
+export function recordForget(store: RecordStoreId, key: string): void {
+  const map = recordValues.get(store);
+  if (!map?.delete(key)) return;
+  recordStamp += 1;
+  notify();
+}
+
+/** Наполняет кэш содержимым драйвера (гидратация на boot). */
+export function hydrateCache(entries: StorageEntry[]): void {
+  values.clear();
+  pending.clear();
+  deferredRemovals.clear();
+  clearTimer();
+  firstDirtyAt = null;
+  for (const entry of entries) values.set(entry.key, entry.value);
+  notify();
+}
+
+export function cacheGet(key: string): string | null {
+  const value = values.get(key);
+  return value === undefined ? null : value;
+}
+
+export function cacheHas(key: string): boolean {
+  return values.has(key);
+}
+
+export function cacheKeys(): string[] {
+  return Array.from(values.keys());
+}
+
+export function cacheEntries(): StorageEntry[] {
+  return Array.from(values, ([key, value]) => ({ key, value }));
+}
+
+/** Оценка занятого объёма в байтах (1 символ JS UTF-16 ≈ 2 байта). */
+export function cacheSizeBytes(): number {
+  let chars = 0;
+  for (const [key, value] of values) chars += key.length + value.length;
+  for (const map of recordValues.values()) {
+    for (const [key, value] of map) chars += key.length + value.length;
+  }
+  return chars * 2;
+}
+
+/**
+ * Записывает значение в память (синхронно) и планирует сброс в драйвер.
+ * Возвращает `false`, только если кэш неактивен — тогда решает вызывающий код.
+ */
+export function cacheSet(
+  key: string,
+  value: string,
+  debounceMs: number = DEFAULT_WRITE_DEBOUNCE_MS
+): boolean {
+  if (!driver) return false;
+  values.set(key, value);
+  pending.set(key, value);
+  scheduleFlush(debounceMs);
+  notify();
+  return true;
+}
+
+export function cacheRemove(key: string, debounceMs: number = DEFAULT_WRITE_DEBOUNCE_MS): boolean {
+  if (!driver) return false;
+  values.delete(key);
+  pending.set(key, null);
+  scheduleFlush(debounceMs);
+  notify();
+  return true;
+}
+
+/**
+ * Удалить KV-ключ **после** успешного сброса нормализованных записей.
+ *
+ * Обычный `cacheRemove` уходит в общий батч, а документы книги дебаунсятся
+ * дольше — значит, монолит удалился бы раньше, чем записи попали на диск.
+ * При сбое записи (квота) или закрытии вкладки в этот зазор книга пропала бы
+ * из обеих копий. Поэтому такое удаление ждёт, пока записи точно записаны.
+ */
+export function cacheRemoveAfterRecords(key: string): boolean {
+  if (!driver) return false;
+  const existed = values.has(key) || pending.has(key);
+  // Значение больше не должно читаться из кэша и не должно уйти в драйвер.
+  values.delete(key);
+  pending.delete(key);
+  if (!existed) return true;
+  deferredRemovals.add(key);
+  scheduleFlush(DOCUMENT_WRITE_DEBOUNCE_MS);
+  notify();
+  return true;
+}
+
+function pendingRecordId(store: RecordStoreId, key: string): string {
+  return `${store}\u001f${key}`;
+}
+
+/** Записывает запись в память и планирует её отправку в целевой store. */
+export function recordSet(
+  store: RecordStoreId,
+  key: string,
+  value: string,
+  debounceMs: number = DOCUMENT_WRITE_DEBOUNCE_MS
+): boolean {
+  if (!driver || !recordsApi) return false;
+  recordMap(store).set(key, value);
+  recordPending.set(pendingRecordId(store, key), { store, key, value });
+  recordStamp += 1;
+  scheduleFlush(debounceMs);
+  notify();
+  return true;
+}
+
+/** Удаляет запись из памяти и планирует удаление в store. */
+export function recordRemove(
+  store: RecordStoreId,
+  key: string,
+  debounceMs: number = DOCUMENT_WRITE_DEBOUNCE_MS
+): boolean {
+  if (!driver || !recordsApi) return false;
+  recordValues.get(store)?.delete(key);
+  recordPending.set(pendingRecordId(store, key), { store, key, value: null });
+  recordStamp += 1;
+  scheduleFlush(debounceMs);
+  notify();
+  return true;
+}
+
+/** Удаляет все записи области (книги) — одной операцией диапазона. */
+export function recordRemoveScope(
+  store: RecordStoreId,
+  scopeKey: string,
+  debounceMs: number = DOCUMENT_WRITE_DEBOUNCE_MS
+): boolean {
+  if (!driver || !recordsApi) return false;
+  const map = recordValues.get(store);
+  if (map) {
+    for (const key of [...map.keys()]) {
+      if (keyInScope(key, scopeKey)) map.delete(key);
+    }
+  }
+  // Всё, что уже стоит в очереди на запись в этой области, перекрыто удалением:
+  // иначе сброс сначала записал бы запись, а потом удалил всю область.
+  for (const [id, entry] of recordPending) {
+    if (entry.store === store && keyInScope(entry.key, scopeKey)) recordPending.delete(id);
+  }
+  recordScopeRemovals.set(`${store}\u001f${scopeKey}`, { store, scopeKey });
+  recordStamp += 1;
+  scheduleFlush(debounceMs);
+  notify();
+  return true;
+}
+
+/** `true`, если есть что сбрасывать (индикатор записи и `flushStorage`). */
+export function hasPendingWrites(): boolean {
+  return (
+    pending.size > 0 ||
+    recordPending.size > 0 ||
+    recordScopeRemovals.size > 0 ||
+    deferredRemovals.size > 0
+  );
+}
+
+/** Очередь сбросов: параллельные flush не должны читать одну очередь дважды. */
+let flushChain: Promise<void> = Promise.resolve();
+
+/**
+ * Сбрасывает очередь записи в драйвер. Вызывается по таймеру, на `pagehide` /
+ * `visibilitychange` и принудительно — перед закрытием/переключением книги.
+ * При ошибке записи значения возвращаются в очередь, чтобы не потерять данные.
+ *
+ * Сбросы **сериализованы**: таймер, `pagehide` и явный вызов могут прийти
+ * одновременно. Без очереди два flush прочитали бы и очистили одну и ту же
+ * карту, и более старая запись перезаписала бы новую.
+ */
+export function flushMemoryCache(): Promise<void> {
+  const run = flushChain.catch(() => {}).then(flushOnce);
+  flushChain = run.catch(() => {});
+  return run;
+}
+
+async function flushOnce(): Promise<void> {
+  clearTimer();
+  const active = driver;
+  if (!active) {
+    firstDirtyAt = null;
+    return;
+  }
+
+  const kvBatch = Array.from(pending, ([key, value]) => ({ key, value }));
+  const recordBatch = [...recordPending.values()];
+  const scopes = [...recordScopeRemovals.values()];
+  if (
+    kvBatch.length === 0 &&
+    recordBatch.length === 0 &&
+    scopes.length === 0 &&
+    deferredRemovals.size === 0
+  ) {
+    firstDirtyAt = null;
+    // Очередь пуста: неудавшиеся записи либо уже перезаписаны, либо удалены.
+    // Держать «Не сохранено» после этого — ложная тревога.
+    if (lastError !== null) {
+      lastError = null;
+      flushFailureCount = 0;
+      notify();
+    }
+    return;
+  }
+
+  pending.clear();
+  recordPending.clear();
+  recordScopeRemovals.clear();
+  firstDirtyAt = null;
+  notify();
+
+  let failure: unknown = null;
+  // Ошибка именно записей книги: от неё зависит удаление старого монолита.
+  let recordFailure: unknown = null;
+
+  // KV-часть (настройки, индексы, журналы) — как раньше.
+  if (kvBatch.length > 0) {
+    const writes: StorageEntry[] = [];
+    const removals: string[] = [];
+    for (const entry of kvBatch) {
+      if (entry.value === null) removals.push(entry.key);
+      else writes.push({ key: entry.key, value: entry.value });
+    }
+    try {
+      if (writes.length > 0) await active.setMany(writes);
+      for (const key of removals) await active.remove(key);
+    } catch (error) {
+      failure = error;
+      // Возвращаем неудачные записи в очередь — иначе данные молча потерялись бы.
+      for (const entry of kvBatch) {
+        if (pending.has(entry.key)) continue;
+        if (entry.value === null) pending.set(entry.key, null);
+        else if (values.get(entry.key) === entry.value) pending.set(entry.key, entry.value);
+      }
+    }
+  }
+
+  // Записи книги: каждый store — своим батчем, область — диапазоном.
+  if (recordsApi && (recordBatch.length > 0 || scopes.length > 0)) {
+    const puts = new Map<RecordStoreId, StorageEntry[]>();
+    const removals = new Map<RecordStoreId, string[]>();
+    for (const entry of recordBatch) {
+      if (entry.value === null) {
+        const list = removals.get(entry.store) ?? [];
+        list.push(entry.key);
+        removals.set(entry.store, list);
+      } else {
+        const list = puts.get(entry.store) ?? [];
+        list.push({ key: entry.key, value: entry.value });
+        puts.set(entry.store, list);
+      }
+    }
+
+    const failedScopes: typeof scopes = [];
+
+    // Области — первыми: «удалить книгу/главу, затем импортировать с тем же id»
+    // должен закончиться новыми записями, а не удалением только что записанных.
+    for (const scope of scopes) {
+      try {
+        await recordsApi.removeScope(scope.store, scope.scopeKey);
+      } catch (error) {
+        recordFailure = recordFailure ?? error;
+        failedScopes.push(scope);
+      }
+    }
+
+    // Если удаление области не удалось, записи не пишем: иначе новая запись
+    // осталась бы на диске, а повторное удаление области снесло бы её позже.
+    if (!recordFailure) {
+      try {
+        for (const [store, entries] of puts) await recordsApi.putMany(store, entries);
+        for (const [store, keys] of removals) await recordsApi.removeMany(store, keys);
+      } catch (error) {
+        recordFailure = error;
+      }
+    }
+
+    if (recordFailure) {
+      failure = failure ?? recordFailure;
+      // Области, удалённые/перезаписанные, пока шла запись. Старые записи из них
+      // не воскрешаем: иначе сбой квоты после удаления книги вернул бы её на диск.
+      const pendingScopes = [...recordScopeRemovals.values()];
+      for (const entry of recordBatch) {
+        const id = pendingRecordId(entry.store, entry.key);
+        if (recordPending.has(id)) continue;
+        if (
+          pendingScopes.some(
+            scope => scope.store === entry.store && keyInScope(entry.key, scope.scopeKey)
+          )
+        ) {
+          continue;
+        }
+        if (entry.value === null) {
+          // Удаление нужно, только если запись всё ещё в памяти; если её уже
+          // вернули/перезаписали — не удаляем более новое.
+          if (recordValues.get(entry.store)?.has(entry.key)) recordPending.set(id, entry);
+        } else if (recordValues.get(entry.store)?.get(entry.key) === entry.value) {
+          // Значение в памяти совпадает с неудавшимся — значит, более новой
+          // записи нет и повтор безопасен. Иначе новее уже в `recordPending`.
+          recordPending.set(id, entry);
+        }
+      }
+      // Возвращаем только неудавшиеся области: успешные повторять нельзя —
+      // они снесли бы записи, записанные после них.
+      for (const scope of failedScopes) {
+        recordScopeRemovals.set(`${scope.store}\u001f${scope.scopeKey}`, scope);
+      }
+    }
+  }
+
+  // Старый монолит книги удаляем только теперь: записи уже на диске, и сбой
+  // удаления не может оставить книгу без обеих копий.
+  if (
+    deferredRemovals.size > 0 &&
+    !recordFailure &&
+    recordPending.size === 0 &&
+    recordScopeRemovals.size === 0
+  ) {
+    for (const key of [...deferredRemovals]) {
+      try {
+        await active.remove(key);
+        deferredRemovals.delete(key);
+      } catch (error) {
+        failure = failure ?? error;
+      }
+    }
+  }
+
+  if (failure) {
+    lastError = failure;
+    // Транзиентный сбой не должен ждать следующей записи, но бесконечный цикл
+    // при полной квоте тоже не нужен: три попытки, дальше — по событию/записи.
+    flushFailureCount += 1;
+    if (flushFailureCount <= 3) scheduleFlush(2000 * flushFailureCount);
+  } else {
+    lastError = null;
+    lastFlushAt = Date.now();
+    flushFailureCount = 0;
+  }
+  notify();
+}

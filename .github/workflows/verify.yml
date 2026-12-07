@@ -1,0 +1,65 @@
+name: verify
+
+# Единый гейт: то же, что `pnpm run verify` локально.
+#
+# Пакетный менеджер один — pnpm: `pnpm-lock.yaml` и `pnpm-workspace.yaml`
+# скоммичены, версия менеджера берётся из `package.json.packageManager`, поэтому
+# `pnpm/action-setup` идёт **до** `setup-node` (тому нужен уже установленный pnpm
+# для `cache: pnpm`). Десктопного джоба (Rust) больше нет: exe-сборка снята.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck, lint, guards, unit tests
+        run: pnpm run verify
+
+  e2e-default:
+    # Обычные спеки на каждый PR. Сервер поднимает `webServer` из
+    # `playwright.config.ts` (порт из `launcher/ports.json`), поэтому шагу не нужен
+    # внешний dev-сервер и не бывает расхождения портов.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Install Playwright browser
+        run: pnpm exec playwright install --with-deps chromium
+      - name: E2E (default)
+        run: pnpm exec playwright test --project=default
+
+  e2e-heavy:
+    # Тяжёлые спеки (`@heavy`): миграция старой БД и геометрия строки действий.
+    # Полный boot на кейс дорог, поэтому только на main.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Install Playwright browser
+        run: pnpm exec playwright install --with-deps chromium
+      - name: E2E (heavy)
+        run: pnpm exec playwright test --project=heavy

@@ -1,0 +1,69 @@
+Орихалк Логос — рабочее пространство автора
+Copyright (C) 2025-2026 aopupov
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+---
+
+## Что покрыто лицензией
+
+Apache-2.0 покрывает **весь репозиторий целиком**: исходный код, тексты
+промптов, пресеты манер, справочники жанров, документацию и скрипты.
+Расщепления лицензий нет — включая файлы в каталогах:
+
+- `src/` — приложение (React + TypeScript);
+- `api/` — серверные обработчики прокси провайдеров;
+- `server/`, `vite-plugins/` — серверный слой сборки и dev-сервера;
+- `scripts/` — стражи и служебные скрипты;
+- `e2e-tests/`, `docs/` — тесты и документация.
+
+SPDX-заголовков в каждом файле намеренно нет: лицензия объявлена здесь и в
+`package.json` (`"license": "Apache-2.0"`), а страж `pnpm run lint:license`
+следит, чтобы эти два объявления и `LICENSE` не разъехались.
+
+Две вещи лицензия не покрывает и не может покрыть:
+
+- **название, слоган и глиф** — товарный знак, см. `TRADEMARK.md`;
+- **ваши собственные тексты** — рукопись остаётся вашей, см. `README.md`,
+  раздел «Ваши тексты и права».
+
+## Где взять исходный код
+
+- Репозиторий: <https://github.com/pravinandrey-ui/orihalk_logos>
+- Установщики и веб-архив: <https://github.com/pravinandrey-ui/orihalk_logos/releases>
+- Локально: `git clone` + `pnpm install --frozen-lockfile`, см. `README.md`.
+
+Apache-2.0 не требует раскрывать исходники изменённой версии — ни при
+распространении, ни при работе в сети. Но §4 обязывает сохранять `LICENSE`,
+этот `NOTICE` и copyright-строки, а изменённые файлы — помечать. Публикация
+своего форка приветствуется, но лицензией больше не предписывается.
+
+## Коммерческая поддержка и внедрение
+
+Закрытое использование (внутренняя инфраструктура компании, проприетарный
+продукт, закрытый сервис) Apache-2.0 разрешает без отдельного разрешения и без
+раскрытия исходников. Отдельная «коммерческая лицензия» для этого не нужна и
+больше не выдаётся.
+
+Если нужна **поддержка, внедрение или доработка под задачу** — это отдельная
+услуга, а не разрешение: запрос через <https://github.com/pravinandrey-ui/orihalk_logos/issues>
+(метка «support»). Контакт меняется в одном месте — здесь и в `README.md`.
+
+## Третьи стороны и данные
+
+- Тексты лицензий зависимостей и шрифтов — `THIRD_PARTY_NOTICES.md` и его
+  копия для собранного приложения `public/third-party-notices.txt`.
+- Название, слоган и глиф — не кодовая лицензия, см. `TRADEMARK.md`.
+- Правила работы пользовательских текстов и образцов манер — `README.md`,
+  раздел «Ваши тексты и права», и `THIRD_PARTY_NOTICES.md`, раздел «Данные и
+  цитаты».

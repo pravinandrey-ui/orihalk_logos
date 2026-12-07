@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Орихалк Логос · Рабочее пространство автора</title>
+
+    <!-- Иконка вкладки — **один статический файл**, единственная точка объявления.
+         Растр (`favicon.ico`, `icon-*.png`, `apple-touch-icon.png`, `og-image.png`)
+         и сам `favicon.svg` собирает `npm run brand:svg` / `brand:assets` из
+         `src/components/brand/snapshots.ts`; руками эти файлы не правятся.
+
+         Почему не data-URI и почему нет второго `<link rel="icon">`: Chrome
+         подмену `href` уже отрисованной иконки перечитывает не всегда и
+         показывает «битую» пиктограмму, а второй `rel="icon"` с ним конкурирует.
+         `?v=4` — метка версии: без неё Chrome годами показывает старую иконку.
+         `href` обязан совпадать с `STATIC_FAVICON` (`utils/brandFavicon.ts`) —
+         расхождение ловит `brandFavicon.test.ts`. -->
+    <link
+      id="brand-favicon"
+      rel="icon"
+      type="image/svg+xml"
+      sizes="any"
+      href="/favicon.svg?v=4"
+    />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <meta name="theme-color" content="#FAFAF8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#141519" media="(prefers-color-scheme: dark)" />
+
+    <!-- og/twitter читают внешние сервисы, а не приложение: `og:image` требует
+         абсолютный адрес, поэтому адреса здесь — литералы (как и `<title>`).
+         Правилом это не становится: в разметке бренд приходит из `BRAND`.
+
+         Домена у проекта нет, поэтому `og:url` — адрес репозитория, а
+         `og:image` — файл из `public/` на `raw.githubusercontent.com`
+         (единственный абсолютный адрес, который есть до появления хостинга).
+         Адрес сверяет `utils/__tests__/repoLinks.test.ts`; если скрейпер соцсети
+         не примет raw-адрес, карточка честно деградирует до текста — это лучше
+         битой ссылки. -->
+    <meta name="description" content="Рабочее пространство автора: книга, главы, Библия мира и конвейер ИИ-агентов." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Орихалк Логос" />
+    <meta property="og:title" content="Орихалк Логос · Рабочее пространство автора" />
+    <meta property="og:description" content="Рабочее пространство автора: книга, главы, Библия мира и конвейер ИИ-агентов." />
+    <meta property="og:image" content="https://raw.githubusercontent.com/pravinandrey-ui/orihalk_logos/main/public/og-image.png" />
+    <meta property="og:url" content="https://github.com/pravinandrey-ui/orihalk_logos" />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

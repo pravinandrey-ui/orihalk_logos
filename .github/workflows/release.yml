@@ -1,0 +1,90 @@
+name: release
+
+# Релиз по тегу `vX.Y.Z`: сначала гейт, затем веб-архив и черновик релиза.
+#
+# Установщиков больше нет: exe-сборка (Tauri) снята вместе с десктопным каналом
+# обновлений. Релиз — это `orichalc-logos-<версия>-web.zip` (своя веб-сборка),
+# исходники репозитория и заметки из `APP_RELEASES` (`scripts/release-notes.mjs`),
+# поэтому описание релиза не пишется руками и не расходится с карточкой
+# «О приложении». Матрицы Tauri, ключа подписи updater'а и нотаризации здесь
+# больше нет — и это не потеря, а факт: подписывать нечего.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run verify
+
+  web:
+    # Веб-сборка: архив `orichalc-logos-<версия>-web.zip` — единственный способ
+    # поставить свою копию без установщика (распаковал и открыл у себя).
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - name: Pack dist
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          cd dist && zip -r "../orichalc-logos-${VERSION}-web.zip" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-build
+          path: orichalc-logos-*-web.zip
+          retention-days: 7
+
+  publish:
+    # Черновик релиза создаётся здесь, а не `tauri-action`: заметки те же, что в
+    # карточке «О приложении», и архив докладывается тем же шагом (`--clobber`
+    # делает повтор идемпотентным).
+    needs: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-build
+      - name: Release notes
+        id: notes
+        shell: bash
+        run: |
+          {
+            echo 'body<<RELEASE_NOTES_EOF'
+            node scripts/release-notes.mjs
+            echo 'RELEASE_NOTES_EOF'
+          } >> "$GITHUB_OUTPUT"
+      - name: Create draft release and upload web archive
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            --draft \
+            --title "Орихалк Логос ${GITHUB_REF_NAME}" \
+            --notes "${{ steps.notes.outputs.body }}" \
+            orichalc-logos-*-web.zip

@@ -1,0 +1,22 @@
+version: 2
+# Обновления зависимостей — по одной экосистеме на запись: npm (интерфейс),
+# cargo (десктопная оболочка) и actions (сами workflow). Недельный ритм:
+# чаще — шум, реже — накопление мажорных обновлений, которые ломают сборку пачкой.
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      dev-dependencies:
+        dependency-type: development
+  - package-ecosystem: cargo
+    directory: /src-tauri
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

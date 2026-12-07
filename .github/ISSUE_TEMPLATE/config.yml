@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Документация
+    url: https://github.com/pravinandrey-ui/orihalk_logos/tree/main/docs
+    about: Устройство, промпты, хранение, ошибки, тесты и релизы.
+  - name: Вопрос и обсуждение
+    url: https://github.com/pravinandrey-ui/orihalk_logos/discussions
+    about: Как сделать, почему так, что выбрать — сюда, а не в issue.
+  - name: Уязвимость
+    url: https://github.com/pravinandrey-ui/orihalk_logos/security/advisories/new
+    about: Приватный отчёт по безопасности. Публичные issue для этого не подходят.

@@ -1,0 +1,43 @@
+name: Предложение
+description: Идея фичи или улучшения
+labels: ['enhancement']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Перед предложением загляните в [`docs/ARCHITECTURE.md`](../blob/main/docs/ARCHITECTURE.md)
+        и [`docs/FEATURE_CHECKLIST.md`](../blob/main/docs/FEATURE_CHECKLIST.md):
+        возможно, ответ уже есть, а новый инвариант требует стража.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Какую задачу это решает
+      description: Не «чего не хватает», а что вы не можете сделать сейчас.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Как это могло бы работать
+      description: Сценарий в двух-трёх шагах, как вы это видите в интерфейсе.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Что затронуто
+      options:
+        - Рабочая зона и редактор
+        - Пайплайн и агенты
+        - Промпты и мастерская
+        - Библия мира
+        - Хранение, бэкапы, перенос
+        - Приложение, установка и обновления
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Чем обходитесь сейчас
+    validations:
+      required: false

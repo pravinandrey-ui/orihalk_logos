@@ -1,0 +1,65 @@
+# Логи
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Редакторы и система
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Playwright: артефакты прогона
+/test-results/
+/playwright-report/
+/playwright/.cache/
+.last-run.json
+.dyad/
+
+# Playwright: служебный файл среды разработки
+/e2e-tests/fixtures/dyad/preview-dns.cjs
+
+# Лок проекта — pnpm: `pnpm-lock.yaml` и `pnpm-workspace.yaml` живут
+# в репозитории (единственный пакетный менеджер, см. `docs/PROCESS.md`
+# и `scripts/check-lockfile.mjs`). Игнорируется только конфиг Playwright,
+# который среда разработки пересоздаёт сама.
+/playwright-dyad.config.ts
+
+# Лаунчер: состояние машины, а не проекта — выбранный порт и журнал запусков
+/launcher/config.json
+/launcher/.state/
+
+# Локальная выгрузка исходников для аналитики (см. scripts/export-analytics.mjs)
+.analytics/
+
+# Serena — локальный инструмент машины, не часть проекта
+.serena/
+
+# Граф зависимостей и его производные — регенерируемые артефакты машины
+# (см. scripts/ctx-graph.mjs, docs/CONTEXT_ENGINEERING.md): не часть репозитория.
+.ctx/
+
+# Локальное окружение и секреты: реальные значения не коммитим, образец — можно.
+.env
+.env.*
+!.env.example
+
+# Рабочие документы сессии планирования/ремонта: нужны локально, но не
+# отправляются в публичный репозиторий. Отчёт о миграциях (`MIGRATIONS.md`) —
+# часть релиза и здесь не исключается.
+/RELEASE_PLAN.md
+/REVIEW_FINDINGS.md
