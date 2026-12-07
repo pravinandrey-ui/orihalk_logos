@@ -47,7 +47,7 @@ jobs:
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           cd dist && zip -r "../orichalc-logos-${VERSION}-web.zip" .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: web-build
           path: orichalc-logos-*-web.zip
