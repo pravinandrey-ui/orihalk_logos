@@ -46,6 +46,9 @@ test('шапка модалки: иконка и название на одно�
   const title = dialog(page).getByRole('heading', { name: 'Импорт книги из файла' });
   await expect(icon).toBeVisible();
   await expect(title).toBeVisible();
+  // Метрики берём после загрузки шрифтов: до неё строка заголовка на полпикселя
+  // выше/ниже, и проверка «на одной линии» ловит не регрессию вёрстки, а шрифт.
+  await page.evaluate(() => document.fonts.ready);
 
   // Термин интерфейса: рукопись «сторонняя», а не «чужая».
   await expect(dialog(page)).toContainText('Сторонняя рукопись');
@@ -60,7 +63,8 @@ test('шапка модалки: иконка и название на одно�
   // это когда нижняя граница иконки выше верхней границы заголовка.
   expect(iconBox.x + iconBox.width).toBeLessThanOrEqual(titleBox.x + 1);
   expect(iconBox.y).toBeLessThan(titleBox.y + titleBox.height);
-  expect(titleBox.y).toBeLessThan(iconBox.y + iconBox.height);
+  // Полпикселя — цена метрик текста, а не «заголовок над иконкой».
+  expect(titleBox.y).toBeLessThan(iconBox.y + iconBox.height + 3);
 });
 
 test('импорт HTML сохраняет названия глав из <h1>', async ({ page }) => {

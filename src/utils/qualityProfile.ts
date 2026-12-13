@@ -209,6 +209,10 @@ export function toProseQualityOptions(profile: QualityProfile): ProseQualityOpti
     },
     abstractSensorySeverity:
       profile.abstractSensory === 'ban' ? 'P0' : profile.abstractSensory === 'allow' ? 'off' : 'P1',
+    appositiveTriadSeverity:
+      profile.appositiveTriad === 'ban' ? 'P0' : profile.appositiveTriad === 'allow' ? 'off' : 'P1',
+    doubleQualifierSeverity:
+      profile.doubleQualifier === 'ban' ? 'P0' : profile.doubleQualifier === 'allow' ? 'off' : 'P2',
   };
 }
 
@@ -217,14 +221,27 @@ const BAD_SENSORY_EXAMPLE =
 const GOOD_SENSORY_EXAMPLE =
   'Кухня пахла остывшим чаем и мокрой тряпкой. На столе лежала стопка тетрадей, у чашки был отбит край.';
 
-/** Блок бюджета прозы для писателя. */
-export function buildQualityProfileBlock(profile: QualityProfile): string {
+/**
+ * Блок бюджета прозы для писателя.
+ *
+ * `omitTense`/`omitLexicon` — когда рядом уже стоит блок канона с теми же
+ * фактами. Два разных «время повествования» или два «не использовать» в одном
+ * промпте — не усиление, а противоречие: модель выбирает одно из двух.
+ */
+export function buildQualityProfileBlock(
+  profile: QualityProfile,
+  options: { omitTense?: boolean; omitLexicon?: boolean } = {}
+): string {
   const lines: string[] = [
     '[ПРОФИЛЬ КАЧЕСТВА ПРОЗЫ]',
     `Сравнений: не больше ${profile.similesPer1000Words} на 1 000 слов и ${profile.similePerParagraph} на абзац.`,
     `Сенсорных деталей запаха: не больше ${profile.smellMarkersPer1000Words} на 1 000 слов.`,
-    `Время повествования: ${profile.tense === 'past' ? 'прошедшее' : profile.tense === 'present' ? 'настоящее' : 'смешанное'}.`,
   ];
+  if (!options.omitTense) {
+    lines.push(
+      `Время повествования: ${profile.tense === 'past' ? 'прошедшее' : profile.tense === 'present' ? 'настоящее' : 'смешанное'}.`
+    );
+  }
   if (profile.abstractSensory !== 'allow') {
     lines.push(
       profile.abstractSensory === 'ban'
@@ -238,7 +255,7 @@ export function buildQualityProfileBlock(profile: QualityProfile): string {
   if (profile.doubleQualifier === 'ban') {
     lines.push('Запрещено: «тот самый, ни с чем не спутаемый», «особенный, уникальный».');
   }
-  if (profile.lexiconBan.length > 0) {
+  if (!options.omitLexicon && profile.lexiconBan.length > 0) {
     lines.push(`Не использовать: ${profile.lexiconBan.join(', ')}.`);
   }
   if (profile.abstractSensory !== 'allow' || profile.appositiveTriad !== 'allow') {

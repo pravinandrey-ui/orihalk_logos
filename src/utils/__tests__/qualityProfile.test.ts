@@ -18,6 +18,8 @@ describe('resolveQualityProfile', () => {
     const profile = resolveQualityProfile(makeBook({ genre: 'Детектив' }));
     expect(profile.abstractSensory).toBe('ban');
     expect(toProseQualityOptions(profile).abstractSensorySeverity).toBe('P0');
+    expect(toProseQualityOptions(profile).appositiveTriadSeverity).toBe('P0');
+    expect(toProseQualityOptions(profile).doubleQualifierSeverity).toBe('P2');
   });
 
   it('строгая гуманизация ужесточает профиль', () => {
@@ -47,5 +49,14 @@ describe('buildQualityProfileBlock', () => {
     expect(block).toContain('Сравнений: не больше 11');
     expect(block).toContain('запахом усталости');
     expect(block).toContain('мокрой тряпкой');
+  });
+
+  it('не повторяет время и лексику, если их уже назвал канон', () => {
+    const profile = resolveQualityProfile(
+      makeBook({ genre: 'Городское фэнтези', canon: { tense: 'past', lexicon: { ban: ['контент'] } } })
+    );
+    const block = buildQualityProfileBlock(profile, { omitTense: true, omitLexicon: true });
+    expect(block).not.toContain('Время повествования');
+    expect(block).not.toContain('Не использовать');
   });
 });

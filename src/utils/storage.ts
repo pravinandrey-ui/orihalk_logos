@@ -226,6 +226,7 @@ function buildBookIndexEntry(book: Book): BookMetadata {
     genre: book.genre,
     synopsis: book.synopsis,
     kind: normalizeBookKind(book.kind),
+    ...(book.seriesId ? { seriesId: book.seriesId } : {}),
     chapterCount: book.chapters.length,
     ...(book.stories?.length ? { storyCount: book.stories.length } : {}),
     totalWords,

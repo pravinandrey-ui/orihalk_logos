@@ -23,6 +23,16 @@ export interface CanonIssue {
   quote?: string;
 }
 
+/** Подписи кодов канона: панель показывает симптом, а не машинный ключ. */
+export const CANON_ISSUE_LABELS: Record<CanonIssueCode, string> = {
+  'patronymic-mismatch': 'Отчество персонажа',
+  'class-mismatch': 'Класс или статус',
+  'age-context': 'Возраст',
+  'forbidden-term': 'Запрещённая лексика',
+  'latex-math': 'Формула в тексте',
+  spelling: 'Написание имени',
+};
+
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

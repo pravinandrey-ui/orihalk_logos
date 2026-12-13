@@ -204,28 +204,34 @@ export function buildProseQualityReport(
     }
   }
 
-  for (const location of findAppositiveTriads(text)) {
-    issues.push({
-      kind: 'appositive-triad',
-      severity: 'P1',
-      message:
-        'Аппозиция «— смесь/сочетание … A, B и C» перегружена и содержит абстракцию. Разбейте её на конкретные наблюдаемые детали.',
-      quote: location.quote,
-      start: location.start,
-      end: location.end,
-    });
+  const appositiveSeverity = options.appositiveTriadSeverity ?? 'P1';
+  if (appositiveSeverity !== 'off') {
+    for (const location of findAppositiveTriads(text)) {
+      issues.push({
+        kind: 'appositive-triad',
+        severity: appositiveSeverity,
+        message:
+          'Аппозиция «— смесь/сочетание … A, B и C» перегружена и содержит абстракцию. Разбейте её на конкретные наблюдаемые детали.',
+        quote: location.quote,
+        start: location.start,
+        end: location.end,
+      });
+    }
   }
 
-  for (const location of findDoubleQualifiers(text)) {
-    issues.push({
-      kind: 'double-qualifier',
-      severity: 'P2',
-      message:
-        'Двойной усилитель («тот самый», «ни с чем не спутаемый», «особенный», «уникальный») не заменяет точную деталь. Оставьте одно определение или покажите признак.',
-      quote: location.quote,
-      start: location.start,
-      end: location.end,
-    });
+  const doubleQualifierSeverity = options.doubleQualifierSeverity ?? 'P2';
+  if (doubleQualifierSeverity !== 'off') {
+    for (const location of findDoubleQualifiers(text)) {
+      issues.push({
+        kind: 'double-qualifier',
+        severity: doubleQualifierSeverity,
+        message:
+          'Двойной усилитель («тот самый», «ни с чем не спутаемый», «особенный», «уникальный») не заменяет точную деталь. Оставьте одно определение или покажите признак.',
+        quote: location.quote,
+        start: location.start,
+        end: location.end,
+      });
+    }
   }
 
   for (const location of findSimileOverloadedParagraphs(text, thresholds.similePerParagraph)) {

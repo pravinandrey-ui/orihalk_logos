@@ -389,6 +389,8 @@ export interface BookMetadata {
   synopsis: string;
   /** Тип проекта: книга, рассказ или сборник (нормализуется в `'book'`). */
   kind?: BookKind;
+  /** Цикл, к которому относится книга: карточка показывает метку «цикл». */
+  seriesId?: string;
   chapterCount: number;
   /** Число рассказов сборника (для карточки проекта). */
   storyCount?: number;

@@ -34,7 +34,7 @@ import {
   MoreHorizontal,
   Trash2,
 } from 'lucide-react';
-import { COPY } from '../icons/semantics';
+import { COPY, LIBRARY } from '../icons/semantics';
 import { CardRenameMenuItem, CardTitleEditor } from './CardTitleEditor';
 
 /** Форматы быстрого экспорта рукописи с карточки книги. */
@@ -61,6 +61,8 @@ export interface ProjectCardProps {
   onOpen: () => void;
   onOpenSummary: () => void;
   onPrepareContinuation: () => void;
+  /** Превратить книгу в серию: оригинал остаётся, рядом появляются тома. */
+  onCreateSeries?: () => void;
   /** Дописать эту же книгу: новые главы после последней. */
   onContinueBook: () => void;
   /**
@@ -111,6 +113,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
   onOpen,
   onOpenSummary,
   onPrepareContinuation,
+  onCreateSeries,
   onContinueBook,
   onOpenBrief,
   onQuickExport,
@@ -154,6 +157,11 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
           {kind === 'collection' && (
             <Badge variant="accent" size="sm">
               сборник
+            </Badge>
+          )}
+          {book.seriesId && (
+            <Badge variant="neutral" size="sm" data-testid={`project-series-badge-${book.id}`}>
+              цикл
             </Badge>
           )}
           {/* Черновик мастера — не книга: метка говорит, что настройка не доведена
@@ -377,6 +385,25 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
                   <span className="block">Дописать книгу</span>
                   <span className="block text-2xs leading-snug text-muted-foreground">
                     Новые главы в этой книге: план и текст по канону, написанное не меняется.
+                  </span>
+                </span>
+              </DropdownMenuItem>
+            )}
+
+            {onCreateSeries && kind !== 'collection' && (
+              <DropdownMenuItem
+                onClick={onCreateSeries}
+                disabled={book.chapterCount === 0}
+                data-testid={`project-create-series-${book.id}`}
+                className="items-start gap-2 text-xs"
+              >
+                <LIBRARY className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                <span className="min-w-0">
+                  <span className="block">Превратить в серию…</span>
+                  <span className="block text-2xs leading-snug text-muted-foreground">
+                    {book.chapterCount === 0
+                      ? 'Сначала напишите текст — плану серии нужен источник.'
+                      : 'Оригинал останется, рядом появятся книги по плану.'}
                   </span>
                 </span>
               </DropdownMenuItem>

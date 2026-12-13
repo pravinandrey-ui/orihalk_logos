@@ -580,7 +580,12 @@ export function buildWriterUserPrompt(
   ]);
   const contractBlock = buildChapterContractBlock(book, targetChapterNumber);
   const canonBlock = buildCanonBlock(book);
-  const qualityProfileBlock = buildQualityProfileBlock(resolveQualityProfile(book));
+  // Канон уже называет время и запрещённую лексику — не повторяем их вторым
+  // блоком с возможным расхождением (см. отчёт по промптам).
+  const qualityProfileBlock = buildQualityProfileBlock(resolveQualityProfile(book), {
+    omitTense: Boolean(book.canon?.tense),
+    omitLexicon: (book.canon?.lexicon?.ban?.length ?? 0) > 0,
+  });
 
   // Стилевой профиль — не часть плана, а стабильный блок выше контекста:
   // стиль книги между главами не меняется, и его место в кэшируемом префиксе.

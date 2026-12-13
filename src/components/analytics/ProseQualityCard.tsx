@@ -2,6 +2,7 @@ import React from 'react';
 import { SUMMARY, WARNING } from '../icons/semantics';
 import { cn } from '@/lib/utils';
 import type { BookProseQualityReport, ProseIssue } from '../../utils/proseQuality';
+import { PROSE_ISSUE_LABELS } from '../../utils/proseQuality';
 import { PANEL, CARD_TITLE, CARD_HINT } from './analyticsFormat';
 
 const SEVERITY_TONE: Record<ProseIssue['severity'], string> = {
@@ -11,22 +12,6 @@ const SEVERITY_TONE: Record<ProseIssue['severity'], string> = {
 };
 
 const SEVERITY_ORDER: Record<ProseIssue['severity'], number> = { P0: 0, P1: 1, P2: 2 };
-
-const ISSUE_LABEL: Record<ProseIssue['kind'], string> = {
-  'abstract-opening': 'Абстрактное открытие',
-  'sensory-overload': 'Сенсорный перегруз',
-  'smell-template': 'Шаблон «пахло … и …»',
-  'simile-density': 'Плотность сравнений',
-  'repeated-ngram': 'Повторы',
-  'unexplained-term': 'Термин без опоры',
-  'cliche-ending': 'Финал-клише',
-  'abstract-sensory': 'Абстракция в сенсорике',
-  'appositive-triad': 'Аппозиция-триада',
-  'double-qualifier': 'Двойной усилитель',
-  'paragraph-simile-overload': 'Сравнения в абзаце',
-  'latex-math': 'Формула в тексте',
-  'tense-shift': 'Смена времени',
-};
 
 function chapterLabel(report: BookProseQualityReport, issue: ProseIssue): string {
   if (!issue.chapterId) return 'По книге';
@@ -105,7 +90,7 @@ export const ProseQualityCard: React.FC<{ report: BookProseQualityReport }> = ({
                   {issue.severity}
                 </span>
                 <span className="font-semibold text-zinc-700 dark:text-zinc-300">
-                  {ISSUE_LABEL[issue.kind]}
+                  {PROSE_ISSUE_LABELS[issue.kind]}
                 </span>
                 <span className="text-muted-foreground">· {chapterLabel(report, issue)}</span>
               </div>

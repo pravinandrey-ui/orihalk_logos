@@ -218,6 +218,16 @@ describe('buildProseQualityReport: новые детекторы P0-4', () => {
     expect(qualifier?.severity).toBe('P2');
   });
 
+  it('жанр может выключить триаду и поднять усилитель', () => {
+    const report = buildProseQualityReport(BAD_SENSORY_PHRASE, {
+      appositiveTriadSeverity: 'off',
+      doubleQualifierSeverity: 'P0',
+    });
+    const kinds = report.issues.map(issue => issue.kind);
+    expect(kinds).not.toContain('appositive-triad');
+    expect(report.issues.find(issue => issue.kind === 'double-qualifier')?.severity).toBe('P0');
+  });
+
   it('исправленная фраза не даёт новых замечаний', () => {
     const report = buildProseQualityReport(GOOD_SENSORY_PHRASE);
     const kinds = report.issues.map(issue => issue.kind);

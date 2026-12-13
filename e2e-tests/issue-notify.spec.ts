@@ -143,7 +143,11 @@ test('«Игнорировать всё» убирает причины из б�
   await dialog.getByTestId('book-issues-toggle-ignored').click();
   await expect(dialog.getByTestId('book-issues-list')).toContainText('Стиль не задан');
 
-  await dialog.getByTestId('book-issue-restore').first().click();
+  // Возвращаем именно стиль: «первая строка» могла оказаться другой причиной,
+  // и тест проверял бы не тот сценарий. Код причины — стабильный якорь.
+  const styleRow = dialog.locator('[data-issue-code="no-style"]');
+  await expect(styleRow).toBeVisible();
+  await styleRow.getByTestId('book-issue-restore').click();
   await dialog.getByTestId('book-issues-close').click();
 
   // Причина вернулась в бейдж: рабочая зона снова называет её сама.

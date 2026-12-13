@@ -3,6 +3,7 @@ import { useBookStore } from '../../stores/useBookStore';
 import { SetupWizard } from './SetupWizard';
 import { WorkSummaryDialog } from './WorkSummaryDialog';
 import { ContinuationDialog } from './ContinuationDialog';
+import { CreateSeriesDialog } from './CreateSeriesDialog';
 import { ContinueBookDialog } from './ContinueBookDialog';
 import { ProjectCard } from './ProjectCard';
 import { BriefDialog } from './BriefDialog';
@@ -103,6 +104,8 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
     summary?: string;
   } | null>(null);
   const [isContinuationOpen, setIsContinuationOpen] = useState(false);
+  const [seriesSource, setSeriesSource] = useState<Book | null>(null);
+  const [isSeriesOpen, setIsSeriesOpen] = useState(false);
 
   const bookCount = bookList.filter(m => kindOf(m) === 'book').length;
   const storyCount = bookList.filter(m => kindOf(m) === 'story').length;
@@ -152,6 +155,16 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
     if (!full) return;
     setContinuationSource({ book: full });
     setIsContinuationOpen(true);
+  };
+
+  const openSeries = async (id: string) => {
+    const full =
+      useBookStore.getState().currentBook?.id === id
+        ? useBookStore.getState().currentBook
+        : await readBookById(id);
+    if (!full || full.chapters.length === 0) return;
+    setSeriesSource(full);
+    setIsSeriesOpen(true);
   };
 
   /** Новый проект: мастер открывается с чистой формой, не с черновика. */
@@ -404,6 +417,9 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                     onPrepareContinuation={() =>
                       void readClosedBookAction.run(() => openContinuation(bookMeta.id))
                     }
+                    onCreateSeries={() =>
+                      void readClosedBookAction.run(() => openSeries(bookMeta.id))
+                    }
                     onContinueBook={() =>
                       void readClosedBookAction.run(() => openContinueBook(bookMeta.id))
                     }
@@ -483,6 +499,20 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
         sourceBook={continuationSource?.book ?? null}
         summaryText={continuationSource?.summary}
         onCreated={handleContinuationCreated}
+      />
+
+      <CreateSeriesDialog
+        open={isSeriesOpen}
+        onOpenChange={setIsSeriesOpen}
+        sourceBook={seriesSource}
+        onCreated={books => {
+          setIsSeriesOpen(false);
+          showSuccess(
+            books.length === 1
+              ? `Создана книга «${books[0].title}»`
+              : `Создана серия: ${books.length} книги рядом с оригиналом`
+          );
+        }}
       />
 
     </div>

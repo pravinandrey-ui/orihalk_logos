@@ -31,6 +31,7 @@ import { ExtractedEntityDiff } from '../types/agent';
 import type { RejectedDiffRecord } from '../types/revision';
 import { BookSummaries } from '../types/summary';
 import { ContinuationOptions, buildContinuationSeed } from '../utils/bookSummary';
+import { buildSeriesVolumes, withSeriesMembership, type SeriesPlan } from '../utils/bookSeries';
 import { Pipeline } from '../types/pipeline';
 import {
   deleteBookFromStorage,
@@ -257,6 +258,12 @@ export interface BookState
    * `seriesId`/`continuedFrom`.
    */
   createContinuationBook: (source: Book, options?: ContinuationOptions) => Book | null;
+  /**
+   * Превратить книгу в серию: источник привязывается к `seriesId`, рядом
+   * создаются тома с планами, общей Библией, стилем и каноном. Фокус не
+   * переключается — серия создаётся «на потом», как копия книги.
+   */
+  createSeriesFromBook: (source: Book, plan: SeriesPlan) => Book[];
   /** Отметить Библию как актуальную (после обновления сущностей). */
   touchBibleUpdatedAt: () => void;
   /** Отметить, что описания Библии сжаты на главе `chapterNumber`. */
@@ -1523,6 +1530,24 @@ export const useBookStore = create<BookState>((set, get) => ({
       bookList: getBookList(),
     });
     return updated;
+  },
+
+  createSeriesFromBook: (source, plan) => {
+    // Источник входит в цикл тем же `seriesId`, что и тома: иначе `seriesBible`
+    // не увидит оригинал и канон серии будет неполным. Меняется только метка,
+    // текст и главы источника остаются как есть.
+    const seriesId = source.seriesId || source.id;
+    const sourceInSeries = withSeriesMembership(source, seriesId);
+    if (!source.seriesId) patchStoredBook(source.id, { seriesId });
+
+    const volumes = buildSeriesVolumes(sourceInSeries, plan);
+    const saved: Book[] = [];
+    for (const volume of volumes) {
+      const result = saveBookToStorage(volume);
+      if (result.success) saved.push(volume);
+    }
+    set({ bookList: getBookList() });
+    return saved;
   },
 
   touchBibleUpdatedAt: () => {

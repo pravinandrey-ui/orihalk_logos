@@ -114,6 +114,10 @@ export interface ProseQualityOptions {
    * поднять до P0 или полностью выключить проверку (`off`).
    */
   abstractSensorySeverity?: 'P0' | 'P1' | 'off';
+  /** Серьёзность аппозиции-триады; `off` — жанр разрешает приём. */
+  appositiveTriadSeverity?: 'P0' | 'P1' | 'off';
+  /** Серьёзность двойного усилителя; `off` — жанр разрешает приём. */
+  doubleQualifierSeverity?: 'P0' | 'P1' | 'P2' | 'off';
 }
 
 export interface ProseChapterInput {

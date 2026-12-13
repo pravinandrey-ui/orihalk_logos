@@ -18,6 +18,7 @@ import {
 import { emitAppCommand, subscribeAppCommands } from '../../utils/commandBus';
 import { BookSearchDialog } from './BookSearchDialog';
 import { SceneBoardDialog } from './SceneBoardDialog';
+import { WhyThisTextPanel } from './WhyThisTextPanel';
 import { resolveAgentMenuAction } from '../../utils/agentMenuAction';
 import { useIssueNotify } from '../../hooks/useIssueNotify';
 import { useUiDensity } from '../../hooks/useUiDensity';
@@ -42,6 +43,7 @@ import {
   SEARCH,
   STRUCTURE,
   STYLE,
+  SUMMARY,
 } from '../icons/semantics';
 
 interface ActionBarMenuProps {
@@ -142,6 +144,7 @@ export const ActionBarMenu: React.FC<ActionBarMenuProps> = ({
   const [volumeOpen, setVolumeOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [sceneBoardOpen, setSceneBoardOpen] = useState(false);
+  const [whyTextOpen, setWhyTextOpen] = useState(false);
   useEffect(
     () =>
       subscribeAppCommands(command => {
@@ -322,6 +325,14 @@ export const ActionBarMenu: React.FC<ActionBarMenuProps> = ({
                 Пункт делает этап текущим — запуск у главного чипса. Агент вне прогона запускается
                 сразу
               </p>
+              <MenuItem
+                icon={<SUMMARY className="h-4 w-4 text-muted-foreground" />}
+                title="Почему текст такой…"
+                description="Профиль, запреты главы, блоки промпта, модели и проверки"
+                testId="action-bar-why-text"
+                onSelect={() => setWhyTextOpen(true)}
+              />
+              <DropdownMenuSeparator />
               {!hasContent && (
                 <p className="px-2.5 py-2 text-2xs leading-snug text-muted-foreground">
                   Сначала напишите текст — проверки станут доступны.
@@ -466,6 +477,9 @@ export const ActionBarMenu: React.FC<ActionBarMenuProps> = ({
           onOpenChange={setSceneBoardOpen}
           book={currentBook}
         />
+      )}
+      {currentBook && (
+        <WhyThisTextPanel open={whyTextOpen} onOpenChange={setWhyTextOpen} chapterId={chapterId} />
       )}
     </>
   );
