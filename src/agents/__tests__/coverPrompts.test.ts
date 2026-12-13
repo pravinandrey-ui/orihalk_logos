@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildCoverArtistUserPrompt } from '../runner/coverPrompts';
+import { buildCoverArtistUserPrompt, buildCoverPromptFallback } from '../runner/coverPrompts';
 import { makeBook } from '../../test/factories';
 import type { BookCover } from '../../types/cover';
 
@@ -19,6 +19,13 @@ const cover = (author: string): BookCover => ({
   ink: 'light',
   scrim: true,
   updatedAt: 0,
+});
+
+describe('buildCoverPromptFallback — крючок', () => {
+  it('не подставляет синопсис в строку-крючок', () => {
+    const book = makeBook({ synopsis: 'Длинный синопсис, который раньше становился крючком.' });
+    expect(buildCoverPromptFallback(book).tagline).toBe('');
+  });
 });
 
 describe('buildCoverArtistUserPrompt — подпись автора', () => {

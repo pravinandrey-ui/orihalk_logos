@@ -148,9 +148,10 @@ describe('chatWindows: профиль встроенного чата', () => {
       { method: 'Emulation.setLocaleOverride', params: {} },
     ]);
     expect(command('Emulation.setTimezoneOverride')[0].params).toEqual({ timezoneId: '' });
-    expect(command('Emulation.setHardwareConcurrencyOverride')[0].params).toEqual({
-      hardwareConcurrency: 0,
-    });
+    // `setHardwareConcurrencyOverride` не поддерживается в текущем Electron и
+    // больше не отправляется; после reload ранний скрипт снят, и значение
+    // возвращается системное. Команда не должна висеть в журнале.
+    expect(command('Emulation.setHardwareConcurrencyOverride')).toHaveLength(0);
     expect(H.viewAgents.at(-1)).toBe('System-UA');
     expect(H.sessionAgents.at(-1)).toBe('System-UA');
   });

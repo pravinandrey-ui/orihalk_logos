@@ -50,7 +50,8 @@ type SuppressionReason =
   | 'chapter-in-progress'
   | 'world-never-ran'
   | 'stage-not-reached'
-  | 'frontier-not-reached';
+  | 'frontier-not-reached'
+  | 'imported-book';
 
 /** Шаги поколения книги: у старых книг поля нет — работает дефолт. */
 export function generationSteps(book: Book | null | undefined): GenerationStepId[] {
@@ -126,11 +127,19 @@ export function explainIssueSuppression(
     case 'no-brief':
     case 'no-style':
     case 'narrative-graph':
+      if (book.importSource) return 'imported-book';
       return isBookStarted(book) ? null : 'book-not-started';
 
-    case 'chapter-without-plan': {
+    case 'chapter-without-plan':
+    case 'chapter-plan-no-text': {
       const chapter = book.chapters.find(entry => entry.id === (issue.chapterId ?? chapterId));
       if (!chapter) return null;
+      // Импортированная рукопись — законченный текст без планов. Требовать план
+      // у загруженной главы значит называть норму импорта долгом генерации.
+      const importedThrough = book.importSource
+        ? (book.importSource.chapterCount ?? book.chapters.length)
+        : 0;
+      if (chapter.number <= importedThrough) return 'imported-book';
       return bookVolume([chapter]).words < CHAPTER_IN_PROGRESS_WORDS
         ? 'chapter-in-progress'
         : null;

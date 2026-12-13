@@ -123,6 +123,46 @@ describe('selectNotificationIssues', () => {
     expect(selectNotificationIssues([found], book, chapter.id)).toHaveLength(1);
   });
 
+  it('импортированная рукопись не требует планов у загруженных глав', () => {
+    const chapter = makeChapter({ number: 1, content: words(CHAPTER_IN_PROGRESS_WORDS + 50) });
+    const book = makeBook({
+      chapters: [chapter],
+      importSource: {
+        format: 'fb2',
+        fileName: 'book.fb2',
+        bytes: 1000,
+        importedAt: TEST_NOW,
+        mode: 'fast',
+        channel: 'heuristic',
+        chaptersAnalyzed: 0,
+        chapterCount: 1,
+      },
+    });
+    const found = issue('chapter-without-plan', { chapterId: chapter.id });
+    expect(explainIssueSuppression(found, book, chapter.id)).toBe('imported-book');
+    expect(selectNotificationIssues([found, issue('no-brief')], book, chapter.id)).toEqual([]);
+  });
+
+  it('новая глава после импорта снова требует плана', () => {
+    const imported = makeChapter({ number: 1, content: words(CHAPTER_IN_PROGRESS_WORDS + 50) });
+    const added = makeChapter({ number: 2, content: words(CHAPTER_IN_PROGRESS_WORDS + 50), plan: '' });
+    const book = makeBook({
+      chapters: [imported, added],
+      importSource: {
+        format: 'fb2',
+        fileName: 'book.fb2',
+        bytes: 1000,
+        importedAt: TEST_NOW,
+        mode: 'fast',
+        channel: 'heuristic',
+        chaptersAnalyzed: 0,
+        chapterCount: 1,
+      },
+    });
+    const found = issue('chapter-without-plan', { chapterId: added.id });
+    expect(explainIssueSuppression(found, book, added.id)).toBeNull();
+  });
+
   it('книга уже пишется — бриф и стиль уместны', () => {
     const book = makeBook({
       chapters: [makeChapter({ content: words(STARTED_WORDS + 50) })],

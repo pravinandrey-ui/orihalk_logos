@@ -22,6 +22,8 @@ export interface DesktopChatState {
   canGoForward: boolean;
   loading: boolean;
   visible: boolean;
+  /** Последняя ошибка загрузки: пустой view не должен выглядеть как «завис». */
+  error?: string;
 }
 
 export type DesktopChatAction = 'back' | 'forward' | 'reload' | 'external' | 'close';

@@ -126,6 +126,7 @@ export function buildImportPayload(input: BuildPayloadInput): ImportedBookPayloa
     mode: input.mode,
     channel: input.channel,
     chaptersAnalyzed: skippedAll ? 0 : countAnalyzedChapters(input.results),
+    chapterCount: input.chapters.length,
     ...(input.model ? { model: input.model } : {}),
     ...(hints ? { styleSource: hints.useStyle ? ('heuristic' as const) : ('none' as const) } : {}),
     ...(issuesCount > 0 ? { issuesCount } : {}),

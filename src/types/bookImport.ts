@@ -44,6 +44,8 @@ export interface ImportSource {
   channel: ImportChannel;
   /** Сколько глав реально прошло через анализ (могло быть меньше всех). */
   chaptersAnalyzed: number;
+  /** Сколько глав было в рукописи на момент импорта: граница «загруженное». */
+  chapterCount?: number;
   /** Модель, которой разбирали (провайдер + имя), если канал был `api`. */
   model?: string;
   /**

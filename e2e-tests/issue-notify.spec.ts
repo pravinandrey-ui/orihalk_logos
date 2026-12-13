@@ -67,6 +67,44 @@ const BOOK: BookFixture = {
   ],
 };
 
+test('у импортированной книги нет замечаний «плана нет»', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await seedBook(page, {
+    ...BOOK,
+    id: 'book-imported-issues',
+    chapters: [
+      {
+        id: 'imported-ch-1',
+        number: 1,
+        title: 'Глава первая',
+        content: 'Маяк включился сам. Виктор стоял на причале и слушал, как волна бьёт в сваи.',
+      },
+      {
+        id: 'imported-ch-2',
+        number: 2,
+        title: 'Глава вторая',
+        content: 'Утром на причале не было ни одной лодки. Только соль и следы босых ног.',
+      },
+    ],
+    importSource: {
+      format: 'fb2',
+      fileName: 'imported.fb2',
+      bytes: 1000,
+      importedAt: Date.UTC(2025, 0, 1),
+      mode: 'fast',
+      channel: 'heuristic',
+      chaptersAnalyzed: 0,
+      chapterCount: 2,
+    },
+  });
+  await gotoApp(page);
+
+  const badge = page.getByTestId('workspace-issues-badge');
+  if (await badge.count()) {
+    await expect(badge).not.toContainText('плана нет');
+  }
+});
+
 test('только начал печатать главу — бейджа нет вовсе', async ({ page }) => {
   await seedBook(page, {
     id: 'book-issue-notify-fresh',

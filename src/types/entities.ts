@@ -41,6 +41,8 @@ export type EntityImportance = 'main' | 'minor';
  * - `importance` — важность для выборки релевантных сущностей.
  */
 export interface EntityCanonFields {
+  /** Портрет/вид сущности: id вложения в `assets` (`kind: 'illustration'`). */
+  imageAssetId?: string;
   /** Проверяемые инварианты: способности, ограничения, правила (≤ ~120 симв. на факт). */
   canonFacts?: string[];
   /** Полный лор/история сущности (длинный текст, может сжиматься ИИ). */

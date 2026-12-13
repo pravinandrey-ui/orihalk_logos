@@ -83,7 +83,7 @@ export function readBooksPayload(value: unknown): Book[] | null {
   return value.books.filter(isBookJson);
 }
 
-const ASSET_KINDS = new Set(['cover', 'cover-thumb', 'illustration']);
+const ASSET_KINDS = new Set(['cover', 'cover-thumb', 'illustration', 'entity-image']);
 /** Потолки недоверенного конверта: 500 вложений по 16 МБ base64. */
 const MAX_BACKUP_ASSETS = 500;
 const MAX_ASSET_DATA = 16 * 1024 * 1024;

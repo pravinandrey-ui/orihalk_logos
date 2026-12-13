@@ -18,8 +18,8 @@ interface CoverPromptPanelProps {
   cover: BookCover;
   book: Book;
   onChange: (patch: Partial<BookCover>) => void;
-  /** Собрать промпт по книге: агент (API) или детерминированный шаблон. */
-  onCollect: () => void;
+  /** Собрать промпт: детерминированный шаблон или агент (ИИ). */
+  onCollect: (mode: 'template' | 'ai') => void;
   collecting: boolean;
   /** Пояснение к последней сборке: что именно произошло. */
   notice?: string | null;
@@ -62,17 +62,27 @@ export const CoverPromptPanel: React.FC<CoverPromptPanelProps> = ({
           <Button
             size="sm"
             variant="outline"
-            data-testid="cover-collect-prompt"
+            data-testid="cover-collect-template"
             disabled={collecting}
-            onClick={onCollect}
+            onClick={() => onCollect('template')}
+            className="h-7 gap-1 rounded-lg px-2 text-2xs"
+          >
+            По шаблону
+          </Button>
+          <Button
+            size="sm"
+            variant="default"
+            data-testid="cover-collect-ai"
+            disabled={collecting}
+            onClick={() => onCollect('ai')}
             className="h-7 gap-1 rounded-lg px-2 text-2xs"
           >
             {collecting ? (
               <Loader2 className="h-3 w-3 animate-spin" />
             ) : (
-              <Sparkles className="h-3 w-3 text-primary" />
+              <Sparkles className="h-3 w-3" />
             )}
-            Собрать промпт по книге
+            С ИИ
           </Button>
         </div>
       </header>

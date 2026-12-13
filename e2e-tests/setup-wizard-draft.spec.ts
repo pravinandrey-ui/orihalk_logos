@@ -1,6 +1,12 @@
 import { test, expect } from './fixtures/app';
 import { type Page } from '@playwright/test';
-import { gotoApp, seedBook, waitForIndexedDbValue } from './fixtures/book';
+import {
+  gotoApp,
+  readIndexedDbValue,
+  readRecordValue,
+  seedBook,
+  waitForIndexedDbValue,
+} from './fixtures/book';
 import { STORAGE_KEYS } from '../src/utils/storageKeys';
 
 /**
@@ -58,6 +64,17 @@ test('черновик мастера переживает закрытие вм
   // черновика (`buildBookIndexEntry` в utils/storage.ts). Два «Далее» — шаг 2
   // (нумерация с нуля), и «Критика» уже в наборе этапов черновика.
   await waitForIndexedDbValue(page, STORAGE_KEYS.booksIndex, '"wizardDraft":{"step":2');
+  // Состав этапов пишется тем же дебаунсом (800 мс), но в документ книги, а не
+  // в индекс: ждём фактическую запись, иначе Escape успевает раньше и «Критика»
+  // остаётся только в React-состоянии.
+  const indexRaw = await readIndexedDbValue(page, STORAGE_KEYS.booksIndex);
+  const draftMeta = JSON.parse(indexRaw).find(
+    (item: { title?: string }) => item.title === TITLE
+  ) as { id?: string } | undefined;
+  expect(draftMeta?.id).toBeTruthy();
+  await expect
+    .poll(() => readRecordValue(page, 'books', draftMeta!.id!), { timeout: 5_000 })
+    .toContain('critique');
 
   // 3. Закрытие ничего не спрашивает — мастер просто уходит.
   await page.keyboard.press('Escape');

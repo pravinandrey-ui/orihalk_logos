@@ -128,14 +128,28 @@ export const CoverDialog: React.FC<CoverDialogProps> = ({ open, onOpenChange, bo
    * тот же промпт шаблоном и пояснение, где взять «умный» вариант. Ошибка модели
    * тоже не оставляет пустое поле.
    */
-  const collectPrompt = async () => {
+  const collectPrompt = async (mode: 'template' | 'ai') => {
     if (!book) return;
     setCollecting(true);
     setNotice(null);
     try {
-      const channel = launchMetaChannel(book, 'coverArtist');
-      const suggestion =
-        channel === 'api' ? await runCoverArtist(book) : null;
+      if (mode === 'template') {
+        const fallback = buildCoverPromptFallback({ ...book, cover: draft });
+        patch({
+          prompt: fallback.imagePrompt,
+          negativePrompt: fallback.negativePrompt,
+          promptSource: 'template',
+          title: draft.title?.trim() || fallback.title,
+          author: draft.author || fallback.author,
+          // Крючок по умолчанию не заполняем: автор включает его сам.
+        });
+        setNotice('Промпт собран по шаблону: жанр, мир и композиция без обращения к модели.');
+        return;
+      }
+
+      // Явный выбор «С ИИ» не зависит от сессионного канала: если ключ/локальный
+      // провайдер настроен, агент попробует ответить даже при сегменте «Чат».
+      const suggestion = await runCoverArtist(book);
       if (suggestion) {
         patch({
           prompt: suggestion.imagePrompt,
@@ -143,7 +157,7 @@ export const CoverDialog: React.FC<CoverDialogProps> = ({ open, onOpenChange, bo
           promptSource: 'ai',
           title: draft.title?.trim() || suggestion.title || book.title,
           author: suggestion.author || draft.author,
-          tagline: suggestion.tagline || draft.tagline,
+          // Строка-крючок остаётся пустой: это решение автора, а не дефолт.
         });
         setNotice(
           suggestion.styleNotes ||
@@ -157,11 +171,11 @@ export const CoverDialog: React.FC<CoverDialogProps> = ({ open, onOpenChange, bo
           promptSource: 'template',
           title: draft.title?.trim() || fallback.title,
           author: draft.author || fallback.author,
-          tagline: draft.tagline || fallback.tagline,
         });
+        const channel = launchMetaChannel(book, 'coverArtist');
         setNotice(
           channel === 'external'
-            ? 'Канал «Внешний чат»: собран шаблон. Промпт агента «Художник обложки» можно скопировать в «Деталях → Промпт-мастерская».'
+            ? 'ИИ недоступен в текущем канале: собран шаблон. Для ответа модели выберите API-канал или настройте локальный провайдер.'
             : 'Модель не ответила — собран шаблон по жанру и миру книги. Его можно поправить вручную.'
         );
       }
@@ -478,7 +492,7 @@ export const CoverDialog: React.FC<CoverDialogProps> = ({ open, onOpenChange, bo
             cover={draft}
             book={book}
             onChange={patch}
-            onCollect={() => void collectPrompt()}
+            onCollect={mode => void collectPrompt(mode)}
             collecting={collecting}
             notice={notice}
           />

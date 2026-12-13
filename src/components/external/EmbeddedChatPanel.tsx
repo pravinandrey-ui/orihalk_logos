@@ -416,6 +416,33 @@ export const EmbeddedChatPanel: React.FC = () => {
           }}
         />
 
+        {activeState?.error ? (
+          <div
+            data-testid="embedded-chat-error"
+            className="flex flex-wrap items-center gap-2 border-b border-warning/30 bg-warning/10 px-3 py-2 text-2xs text-warning"
+          >
+            <span className="min-w-0 flex-1">Чат не загрузился: {activeState.error}</span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 rounded-lg text-2xs"
+              onClick={() => act('reload')}
+            >
+              Повторить
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 rounded-lg text-2xs"
+              onClick={() => act('external')}
+            >
+              В браузере
+            </Button>
+          </div>
+        ) : null}
+
         <div ref={bodyRef} className="min-h-0 flex-1 bg-white dark:bg-zinc-950" />
 
         <footer

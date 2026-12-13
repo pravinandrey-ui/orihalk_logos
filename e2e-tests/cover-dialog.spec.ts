@@ -65,6 +65,27 @@ test('обложка: загрузка файла, текст поверх и м
   await expect(page.getByTestId(`project-cover-${BOOK_ID}`)).toBeVisible();
 });
 
+test('промпт обложки: шаблон и ИИ — два явных выбора, крючок пуст', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await seedBook(page, BOOK);
+  await gotoApp(page);
+  await page.getByRole('navigation').getByRole('button', { name: 'Книги', exact: true }).click();
+  await pickMenuItem(page, `project-more-${BOOK_ID}`, `project-cover-action-${BOOK_ID}`);
+
+  const dialog = page.getByTestId('cover-dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByTestId('cover-collect-template')).toBeVisible();
+  await expect(dialog.getByTestId('cover-collect-ai')).toBeVisible();
+
+  await dialog.getByTestId('cover-collect-template').click();
+  await expect(dialog.getByTestId('cover-prompt-input')).not.toHaveValue('');
+  await expect(dialog.getByTestId('cover-prompt-source')).toContainText('шаблон');
+  await expect(dialog.getByTestId('cover-tagline-input')).toHaveValue('');
+
+  await dialog.getByTestId('cover-save').click();
+  await expect(dialog).toHaveCount(0);
+});
+
 test('диалог обложки открывается из рабочей зоны тем же диалогом', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedBook(page, BOOK);

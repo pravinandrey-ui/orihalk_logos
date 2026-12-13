@@ -19,6 +19,7 @@ import { emitAppCommand, subscribeAppCommands } from '../../utils/commandBus';
 import { BookSearchDialog } from './BookSearchDialog';
 import { SceneBoardDialog } from './SceneBoardDialog';
 import { WhyThisTextPanel } from './WhyThisTextPanel';
+import { ImageStudioDialog } from './ImageStudioDialog';
 import { resolveAgentMenuAction } from '../../utils/agentMenuAction';
 import { useIssueNotify } from '../../hooks/useIssueNotify';
 import { useUiDensity } from '../../hooks/useUiDensity';
@@ -145,6 +146,7 @@ export const ActionBarMenu: React.FC<ActionBarMenuProps> = ({
   const [searchOpen, setSearchOpen] = useState(false);
   const [sceneBoardOpen, setSceneBoardOpen] = useState(false);
   const [whyTextOpen, setWhyTextOpen] = useState(false);
+  const [imageStudioOpen, setImageStudioOpen] = useState(false);
   useEffect(
     () =>
       subscribeAppCommands(command => {
@@ -218,7 +220,13 @@ export const ActionBarMenu: React.FC<ActionBarMenuProps> = ({
             <MORE className="h-4 w-4" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-72 rounded-2xl p-1.5">
+        <DropdownMenuContent
+          align="end"
+          // Меню выросло: «Изображение» и иллюстрации добавили пункты, и на
+          // 900px нижний тумблер уведомлений уезжал за экран. Скролл внутри
+          // меню оставляет все действия достижимыми, а не только верхние.
+          className="max-h-[calc(100vh-4rem)] w-72 overflow-y-auto rounded-2xl p-1.5"
+        >
           <DropdownMenuSub>
             <SubTrigger icon={<AI_GENERATE className="h-4 w-4 text-primary" />} label="Генерация" />
             <DropdownMenuSubContent className="w-72 rounded-2xl p-1.5">
@@ -313,6 +321,13 @@ export const ActionBarMenu: React.FC<ActionBarMenuProps> = ({
             description="Подписи, переход к картинке в тексте и очистка неиспользуемых"
             testId="action-bar-illustrations"
             onSelect={onOpenIllustrations}
+          />
+          <MenuItem
+            icon={<ILLUSTRATION className="h-4 w-4" />}
+            title="Изображение…"
+            description="Кадр для главы, персонажа, локации или предмета — локально или файлом"
+            testId="action-bar-image-studio"
+            onSelect={() => setImageStudioOpen(true)}
           />
 
           <DropdownMenuSub>
@@ -480,6 +495,9 @@ export const ActionBarMenu: React.FC<ActionBarMenuProps> = ({
       )}
       {currentBook && (
         <WhyThisTextPanel open={whyTextOpen} onOpenChange={setWhyTextOpen} chapterId={chapterId} />
+      )}
+      {currentBook && (
+        <ImageStudioDialog open={imageStudioOpen} onOpenChange={setImageStudioOpen} />
       )}
     </>
   );

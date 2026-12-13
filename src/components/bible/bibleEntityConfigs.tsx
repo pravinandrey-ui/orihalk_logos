@@ -27,6 +27,7 @@ import {
   CompactedBadge,
   DetailDescription,
   DetailField,
+  EntityImage,
   EntityStatusBadge,
 } from './bibleEntityBlocks';
 
@@ -378,6 +379,7 @@ export const charactersTabConfig: EntityCrudTabConfig<Character> = {
   renderDetail: char => (
     <div className="space-y-4">
       <DetailDescription text={char.description} />
+      <EntityImage entity={char} />
 
       {char.location || char.goals || char.fears ? (
         // BB-1: плитки выровнены по верху и имеют фиксированную высоту — сетка не «плывёт».
@@ -502,6 +504,7 @@ export const locationsTabConfig: EntityCrudTabConfig<Location> = {
   renderDetail: loc => (
     <div className="space-y-4">
       <DetailDescription text={loc.description} placeholder="Описание отсутствует." />
+      <EntityImage entity={loc} />
       <CanonLoreDetail entity={loc} />
     </div>
   ),
@@ -665,6 +668,7 @@ export const itemsTabConfig: EntityCrudTabConfig<Item> = {
     return (
       <div className="space-y-4">
         <DetailDescription text={item.description} placeholder="Описание отсутствует." />
+        <EntityImage entity={item} />
 
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <DetailField label="Владелец" icon={<User className="w-3.5 h-3.5 text-primary" />}>

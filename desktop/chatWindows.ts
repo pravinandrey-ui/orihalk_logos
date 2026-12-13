@@ -68,6 +68,23 @@ function nextGeneration(chatId: string): number {
   return next;
 }
 
+/**
+ * Профиль подмены не должен задерживать первую загрузку: CDP-команды иногда
+ * не отвечают (занятый debugger, старый Chromium), а пустой view без URL —
+ * ровно то, что видит автор как «чат не прогружается». Ждём профиль максимум
+ * 4 секунды и всё равно грузим страницу.
+ */
+function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  return Promise.race([
+    promise.catch(() => null),
+    new Promise<null>(resolve => {
+      const timer = setTimeout(() => resolve(null), ms);
+      // Не держим event loop процессом Electron из-за диагностического таймера.
+      if (typeof timer === 'object' && timer && 'unref' in timer) timer.unref();
+    }),
+  ]);
+}
+
 const LOOPBACK_URLS = [
   'http://127.0.0.1/*',
   'https://127.0.0.1/*',
@@ -97,6 +114,7 @@ interface ChatState {
   canGoForward: boolean;
   loading: boolean;
   visible: boolean;
+  error?: string;
 }
 
 /** Дефолт main совпадает с пресетом UI, а не с отдельным списком констант. */
@@ -275,6 +293,7 @@ class EmbeddedChatController {
   readonly view: WebContentsView;
   readonly partition: string;
   private visible = false;
+  private lastError: string | null = null;
   private profile: ChatBrowserProfile;
   private debuggerAttached = false;
   /** Идентификаторы ранних скриптов подмены — их надо снимать при смене профиля. */
@@ -317,15 +336,21 @@ class EmbeddedChatController {
 
   /** Применить профиль к сессии и загрузить стартовый адрес. */
   private async applyProfileAndLoad(): Promise<void> {
-    await this.applyProfile(this.profile, false);
-    // Пока ждали CDP, чат могли закрыть и открыть заново: грузим и публикуем
-    // состояние только из текущей сессии.
+    // UA сессии ставится синхронно; CDP-подмена (client hints, timezone,
+    // navigator) — только украшение и в Electron может не отвечать вовсе.
+    // Ждать её перед первой загрузкой нельзя: пустой view без URL автор читает
+    // как «чат не прогружается».
+    this.applySessionProfile(this.profile);
     if (!this.isCurrent()) return;
+    logLine(`chat: load start ${this.target.id} ${this.target.url}`);
     await this.view.webContents.loadURL(this.target.url).catch(error => {
       if (!this.isCurrent()) return;
       logLine(`chat: page load failed ${this.target.id}: ${error instanceof Error ? error.message : String(error)}`);
       this.pushState();
     });
+    // Профиль применяем после старта загрузки: если debugger завис, страница уже
+    // грузится и автор видит чат, а не пустую панель.
+    if (this.isCurrent()) void this.applyProfile(this.profile, false);
     this.pushState();
   }
 
@@ -334,16 +359,13 @@ class EmbeddedChatController {
    * CDP выбран потому, что `Page.addScriptToEvaluateOnNewDocument` успевает до
    * скриптов страницы и не зависит от CSP; preload в isolated world их не видит.
    */
-  async applyProfile(profile: ChatBrowserProfile, reload: boolean): Promise<void> {
+  /** Только UA на сессии и webContents: без CDP, чтобы не задерживать загрузку. */
+  private applySessionProfile(profile: ChatBrowserProfile): void {
     this.profile = profile;
-    if (!this.isCurrent()) return;
     const system = profile.preset === 'system';
     const ua = userAgentForChatProfile(profile);
-    const platform = detectChatUaPlatform(profile);
     const chatSession = session.fromPartition(this.partition);
     const systemUa = systemUserAgents.get(this.partition) || '';
-    // UA и Accept-Language держим на уровне CDP: у `session.setUserAgent` нет
-    // отдельного сброса acceptLanguages, а пустой UA в CDP снимает перекрытие.
     if (system) {
       if (systemUa) chatSession.setUserAgent(systemUa);
       try {
@@ -359,55 +381,61 @@ class EmbeddedChatController {
         /* webContents мог уже закрыться */
       }
     }
+  }
+
+  async applyProfile(profile: ChatBrowserProfile, reload: boolean): Promise<void> {
+    this.profile = profile;
+    if (!this.isCurrent()) return;
+    const system = profile.preset === 'system';
+    const ua = userAgentForChatProfile(profile);
+    const platform = detectChatUaPlatform(profile);
+    // UA переставляем и здесь: applyProfile вызывается и при смене профиля,
+    // когда страница уже открыта.
+    this.applySessionProfile(profile);
     try {
       if (!this.debuggerAttached) {
         this.view.webContents.debugger.attach('1.3');
         this.debuggerAttached = true;
       }
       const dbg = this.view.webContents.debugger;
-      await dbg.sendCommand('Page.enable').catch(() => undefined);
+      // Каждая CDP-команда ограничена: зависший debugger раньше задерживал
+      // первую загрузку навсегда, и автор видел пустой view без URL.
+      const dbgSend = async (method: string, params?: Record<string, unknown>) => {
+        const result = await withDeadline(dbg.sendCommand(method, params), 500);
+        if (result === null) {
+          logLine(`chat: debugger timeout ${this.target.id} ${method}`);
+        }
+        return result;
+      };
+      await dbgSend('Page.enable');
       if (!this.isCurrent()) return;
       // Старые скрипты живут на все будущие документы: без снятия «Как в системе»
       // продолжал бы подменять navigator.platform после перезагрузки.
       for (const identifier of this.scriptIdentifiers.splice(0)) {
-        await dbg
-          .sendCommand('Page.removeScriptToEvaluateOnNewDocument', { identifier })
-          .catch(() => undefined);
+        await dbgSend('Page.removeScriptToEvaluateOnNewDocument', { identifier });
         if (!this.isCurrent()) return;
       }
       if (system) {
-        await dbg.sendCommand('Emulation.setUserAgentOverride', { userAgent: '' }).catch(() => undefined);
+        await dbgSend('Emulation.setUserAgentOverride', { userAgent: '' });
         // Без locale сбрасывает перекрытие; пустой timezone/hardwareConcurrency —
         // документированные значения «вернуть системное».
-        await dbg.sendCommand('Emulation.setLocaleOverride', {}).catch(() => undefined);
-        await dbg.sendCommand('Emulation.setTimezoneOverride', { timezoneId: '' }).catch(() => undefined);
-        await dbg
-          .sendCommand('Emulation.setHardwareConcurrencyOverride', { hardwareConcurrency: 0 })
-          .catch(() => undefined);
+        await dbgSend('Emulation.setLocaleOverride', {});
+        await dbgSend('Emulation.setTimezoneOverride', { timezoneId: '' });
       } else {
         const effectiveUa = ua || this.view.webContents.getUserAgent();
-        await dbg
-          .sendCommand('Emulation.setUserAgentOverride', {
-            userAgent: effectiveUa,
-            acceptLanguage: profile.languages.join(','),
-            platform: platform === 'mac' ? 'MacIntel' : 'Win32',
-            userAgentMetadata: chatUserAgentMetadata(effectiveUa, platform),
-          })
-          .catch(() => undefined);
+        await dbgSend('Emulation.setUserAgentOverride', {
+          userAgent: effectiveUa,
+          acceptLanguage: profile.languages.join(','),
+          platform: platform === 'mac' ? 'MacIntel' : 'Win32',
+          userAgentMetadata: chatUserAgentMetadata(effectiveUa, platform),
+        });
         if (!this.isCurrent()) return;
-        await dbg.sendCommand('Emulation.setLocaleOverride', { locale: profile.locale }).catch(() => undefined);
-        await dbg.sendCommand('Emulation.setTimezoneOverride', { timezoneId: profile.timezone }).catch(() => undefined);
-        await dbg
-          .sendCommand('Emulation.setHardwareConcurrencyOverride', {
-            hardwareConcurrency: profile.hardwareConcurrency,
-          })
-          .catch(() => undefined);
-        const added = (await dbg
-          .sendCommand('Page.addScriptToEvaluateOnNewDocument', {
-            source: profileScript(profile),
-            runImmediately: true,
-          })
-          .catch(() => null)) as { identifier?: string } | null;
+        await dbgSend('Emulation.setLocaleOverride', { locale: profile.locale });
+        await dbgSend('Emulation.setTimezoneOverride', { timezoneId: profile.timezone });
+        const added = (await dbgSend('Page.addScriptToEvaluateOnNewDocument', {
+          source: profileScript(profile),
+          runImmediately: true,
+        })) as { identifier?: string } | null;
         if (added?.identifier) this.scriptIdentifiers.push(added.identifier);
       }
     } catch (error) {
@@ -544,13 +572,24 @@ class EmbeddedChatController {
   private watchView(): void {
     const contents = this.view.webContents;
     const push = () => this.pushState();
-    contents.on('did-start-loading', push);
+    contents.on('did-start-loading', () => {
+      this.lastError = null;
+      push();
+    });
     contents.on('did-stop-loading', push);
+    contents.on('did-finish-load', () => {
+      if (!this.isCurrent()) return;
+      logLine(
+        `chat: loaded ${this.target.id} url=${contents.getURL()} title=${contents.getTitle().slice(0, 80)}`
+      );
+      push();
+    });
     contents.on('did-navigate', push);
     contents.on('did-navigate-in-page', push);
     contents.on('page-title-updated', push);
-    contents.on('did-fail-load', (_event, errorCode, _description, validatedURL, isMainFrame) => {
+    contents.on('did-fail-load', (_event, errorCode, description, validatedURL, isMainFrame) => {
       if (!isMainFrame || errorCode === -3) return;
+      this.lastError = `${description || 'Не удалось загрузить'} (${errorCode})`;
       logLine(`chat: did-fail-load ${this.target.id} ${errorCode} ${validatedURL}`);
       this.pushState();
     });
@@ -581,6 +620,7 @@ class EmbeddedChatController {
       canGoForward: contents.navigationHistory.canGoForward(),
       loading: contents.isLoading(),
       visible: this.visible,
+      ...(this.lastError ? { error: this.lastError } : {}),
     };
   }
 

@@ -5,6 +5,9 @@ import { Button } from '../ui/button';
 import { ModalShell } from '../ui/modal-shell';
 import { Archive, ListChecks, Minimize2 } from 'lucide-react';
 import { ENTITY_STATUS_BADGES, type EntityStatusKind } from './entityStatusBadges';
+import { useBookStore } from '../../stores/useBookStore';
+import { useAsset } from '../../hooks/useAsset';
+import { assetDataUri } from '../../types/cover';
 
 /**
  * Общие блоки карточек и окна «Подробнее» для всех сущностей Библии.
@@ -48,6 +51,25 @@ export const DetailDescription: React.FC<{ text?: string; placeholder?: string }
     </p>
   </div>
 );
+
+/** Изображение сущности: портрет персонажа, вид локации или предмета. */
+export const EntityImage: React.FC<{ entity: EntityCanonFields }> = ({ entity }) => {
+  const bookId = useBookStore(state => state.currentBook?.id ?? null);
+  const asset = useAsset(bookId, entity.imageAssetId ?? null);
+  if (!entity.imageAssetId || !asset) return null;
+  return (
+    <figure className="overflow-hidden rounded-xl border border-border bg-muted/30">
+      <img
+        src={assetDataUri(asset)}
+        alt={asset.name || 'Изображение'}
+        className="max-h-[280px] w-full object-cover"
+      />
+      <figcaption className="px-2 py-1 text-2xs text-muted-foreground">
+        Изображение сущности
+      </figcaption>
+    </figure>
+  );
+};
 
 /** Бейдж «сжат»: лор свёрнут в `details`, а сводка короткая. */
 export const CompactedBadge: React.FC = () => (

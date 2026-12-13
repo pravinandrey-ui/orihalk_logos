@@ -36,7 +36,7 @@ export interface BookCover {
   updatedAt: number;
 }
 
-export type BookAssetKind = 'cover' | 'cover-thumb' | 'illustration';
+export type BookAssetKind = 'cover' | 'cover-thumb' | 'illustration' | 'entity-image';
 
 export interface BookAsset {
   id: string;

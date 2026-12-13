@@ -134,7 +134,9 @@ export function buildCoverPromptFallback(book: Book): CoverPromptSuggestion {
       'text, lettering, watermark, logo, collage, cluttered composition, distorted anatomy, extra limbs, low detail, blurry',
     title: book.title?.trim() || '',
     author: book.cover?.author?.trim() || '',
-    tagline: book.synopsis?.trim() ? book.synopsis.trim().slice(0, 60) : '',
+    // Крючок — авторское решение: по умолчанию строка пустая, а не первый
+    // абзац синопсиса.
+    tagline: '',
     styleNotes:
       'Шаблон собран по жанру и миру книги. Если нужен точный кадр — запустите сборку промпта агентом: он посмотрит Библию и тон финала.',
   };
