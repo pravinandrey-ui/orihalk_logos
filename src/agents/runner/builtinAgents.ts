@@ -9,6 +9,7 @@ import {
   splitProseAndContinuation,
 } from '../../utils/proseCleaner';
 import { sanitizeText } from '../../utils/textHygiene';
+import { countWords } from '../../utils/words';
 import { mergeContinuity, runStructuralContinuity } from '../../utils/structuralContinuity';
 import { sourceQuoteMatches } from '../../utils/sourceQuoteMatch';
 import { errorMessage } from '../../utils/jsonValue';
@@ -32,6 +33,7 @@ import {
   buildCriticUserPrompt,
   buildEditorUserPrompt,
   buildEntityExtractorUserPrompt,
+  buildWriterContinuationPrompt,
   buildWriterUserPrompt,
 } from './promptBuilders';
 import type { TokenHandler } from './context';
@@ -75,7 +77,37 @@ export async function runWriter(
     // Этап, а не диалог: история прошлых вызовов агента не подмешивается.
     STAGE_CALL
   );
-  return splitProseAndContinuation(raw);
+  const first = splitProseAndContinuation(raw);
+  // Локальные модели обрывают ответ на ~700 словах. Глава на 2–3 тыс. слов —
+  // это не «модель не справилась», а несколько дозапросов с последнего абзаца.
+  // Продолжение идёт тем же маршрутом и тем же системным промптом, поэтому
+  // провенанс и расход остаются у этапа «Текст».
+  const targetMin = book.generationConfig?.chapterWordRange?.min ?? 800;
+  let prose = first.prose;
+  for (let attempt = 0; attempt < 2 && countWords(prose) < targetMin; attempt += 1) {
+    const continuationPrompt = buildWriterContinuationPrompt(
+      book,
+      targetChapterNumber,
+      chapterPlan,
+      prose
+    );
+    const continuationRaw = await callWithFallback(
+      resolveAgentSystemPrompt(agent, book),
+      continuationPrompt,
+      stageTemperature(agent, route),
+      false,
+      agent.name,
+      onToken,
+      agent.maxTokens,
+      route ?? agentCallRoute(agent.id, book),
+      book.id,
+      STAGE_CALL
+    );
+    const continuation = splitProseAndContinuation(continuationRaw).prose.trim();
+    if (continuation.length < 80) break;
+    prose = `${prose.trim()}\n\n${continuation}`;
+  }
+  return { ...first, prose };
 }
 
 // 3. Editor (Стилистический редактор)

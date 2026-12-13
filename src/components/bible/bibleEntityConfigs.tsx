@@ -12,6 +12,7 @@ import {
   GitBranch,
   Heart,
   MapPin,
+  MessageSquare,
   Package,
   Plus,
   Shield,
@@ -141,6 +142,7 @@ export const charactersTabConfig: EntityCrudTabConfig<Character> = {
     location: '',
     goals: '',
     fears: '',
+    voice: '',
     knowledgeText: '',
     inventoryText: '',
     canonFactsText: '',
@@ -159,6 +161,7 @@ export const charactersTabConfig: EntityCrudTabConfig<Character> = {
     location: char.location || '',
     goals: char.goals || '',
     fears: char.fears || '',
+    voice: char.voice || '',
     knowledgeText: factsToText(char.knowledge),
     inventoryText: (char.inventory || []).join(', '),
     canonFactsText: factsToText(char.canonFacts),
@@ -177,6 +180,7 @@ export const charactersTabConfig: EntityCrudTabConfig<Character> = {
     location: form.location.trim() || undefined,
     goals: form.goals.trim() || undefined,
     fears: form.fears.trim() || undefined,
+    voice: String(form.voice || '').trim() || undefined,
     knowledge: textToFacts(form.knowledgeText),
     inventory: toInventoryList(form.inventoryText),
     canonFacts: textToFacts(form.canonFactsText),
@@ -192,6 +196,7 @@ export const charactersTabConfig: EntityCrudTabConfig<Character> = {
     location: form.location.trim() || undefined,
     goals: form.goals.trim() || undefined,
     fears: form.fears.trim() || undefined,
+    voice: String(form.voice || '').trim() || undefined,
     knowledge: textToFacts(form.knowledgeText),
     inventory: toInventoryList(form.inventoryText),
     canonFacts: textToFacts(form.canonFactsText),
@@ -354,6 +359,20 @@ export const charactersTabConfig: EntityCrudTabConfig<Character> = {
       </div>
 
       <div className="space-y-1">
+        <Label className="text-xs">Голос, манера речи и лексикон</Label>
+        <textarea
+          value={form.voice || ''}
+          onChange={e => setForm({ ...form, voice: e.target.value })}
+          placeholder="Говорит длинными сбивчивыми фразами, перебивает, любит канцеляризмы и оговорки; никогда не заканчивает мысль без паузы."
+          rows={3}
+          className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-700 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-200"
+        />
+        <p className="text-2xs text-muted-foreground">
+          Этот текст уходит в промпт блоком голосов: ритм, словарь и способ уходить от ответа.
+        </p>
+      </div>
+
+      <div className="space-y-1">
         <Label className="text-xs">Что знает (по одному факту в строке)</Label>
         <Textarea
           value={form.knowledgeText || ''}
@@ -406,6 +425,12 @@ export const charactersTabConfig: EntityCrudTabConfig<Character> = {
             {char.fears || '—'}
           </DetailField>
         </div>
+      ) : null}
+
+      {char.voice ? (
+        <DetailField label="Голос и лексикон" icon={<MessageSquare className="w-3.5 h-3.5 text-primary" />}>
+          {char.voice}
+        </DetailField>
       ) : null}
 
       {char.inventory && char.inventory.length > 0 ? (
