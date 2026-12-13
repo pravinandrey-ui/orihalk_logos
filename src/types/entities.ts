@@ -56,6 +56,17 @@ export interface Character extends EntityCanonFields {
   status: EntityStatus;
   /** id рассказа сборника (нет — общий канон сборника или книга без рассказов). */
   storyId?: string;
+  /**
+   * Канон имени и бытовых фактов. Модель не должна выводить отчество, возраст
+   * или класс из головы: эти поля — единственный источник для `canonGate`.
+   */
+  fullName?: string;
+  patronymic?: string;
+  addressForms?: string[];
+  age?: number;
+  grade?: string;
+  school?: string;
+  class?: string;
   location?: string;
   inventory?: string[];          // IDs предметов или названия
   relationships?: {              // Связи с другими персонажами

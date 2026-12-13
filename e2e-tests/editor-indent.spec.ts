@@ -76,6 +76,15 @@ test('абзацы получают литературный отступ, ре�
   await expect(page.locator('[data-save-state="saved"]')).toBeVisible();
 
   // Текст главы живёт отдельной записью (`chapters`), а не в документе книги.
+  // Запись идёт через отложенный flush: ждём фактическое содержимое, а не только
+  // индикатор «Сохранено» — иначе тест ловит гонку автописца.
+  await expect
+    .poll(
+      async () =>
+        await readRecordValue(page, 'chapters', chapterRecordKey(BOOK.id, 'indent-ch-1')),
+      { timeout: 5_000 }
+    )
+    .toContain('Второй абзац.!');
   const stored = await readRecordValue(page, 'chapters', chapterRecordKey(BOOK.id, 'indent-ch-1'));
   expect(stored).toContain('Второй абзац.!');
   expect(stored).not.toContain('data-dialogue');

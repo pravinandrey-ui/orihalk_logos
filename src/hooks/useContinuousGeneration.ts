@@ -35,6 +35,11 @@ import { ensureBibleActualized, ensureChapter } from './continuousChapterPrep';
 import { captureMirrorBackup } from './useAutoMirror';
 import { errorMessage } from '../utils/jsonValue';
 import { countDiffItems } from '../types/revision';
+import type { ExtractedEntityDiff } from '../types/agent';
+import { filterPrematureResolutions } from '../utils/chapterContract';
+import { checkCanon } from '../utils/canonGate';
+import { countWords } from '../utils/words';
+import { resolveChapterWordRange } from '../utils/chapterVolume';
 import { flushPendingContent } from '../utils/pendingEdits';
 import { recordStageCompletion, recordStageRunMeta } from '../utils/runTelemetry';
 import { buildStageRunMeta } from '../utils/analyticsProvenance';
@@ -72,7 +77,7 @@ import {
 import { createPauseForCritique, maybePauseForCritique } from './continuousCritiquePause';
 import { createRequestQualityGate, createResumeQualityGate } from './continuousQualityGate';
 import { resolveRunStart } from './continuousStartPlan';
-import type { RevisionBrief } from '../types/revision';
+import type { RejectedDiffRecord, RevisionBrief } from '../types/revision';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { countLabel } from '../utils/pluralize';
 
@@ -86,15 +91,28 @@ import { countLabel } from '../utils/pluralize';
  * показывается браузерным уведомлением только если это пауза
  * (`utils/runNotifications.ts`).
  */
-function notifyRejectedQuotes(count: number): void {
-  if (count <= 0) return;
+/** Тонкий план — не ошибка, но сигнал: писателю не хватит контракта. */
+function notifyThinPlan(plan: string, chapterNumber: number): void {
+  const text = (plan || '').trim();
+  if (text.length === 0 || text.length >= 220) return;
   pushRunEvent({
     kind: 'warning',
-    text: `Мир: ${countLabel(count, [
+    text: `План главы ${chapterNumber} короче 220 символов — проверьте цель, поворот, цену и «что нельзя разрешать». · глава ${chapterNumber}`,
+    chapterNumber,
+  });
+}
+
+function notifyRejectedQuotes(rejected: RejectedDiffRecord[]): void {
+  if (!rejected || rejected.length === 0) return;
+  const names = Array.from(new Set(rejected.map(item => item.name).filter(Boolean))).slice(0, 5);
+  const suffix = names.length > 0 ? `: ${names.map(name => `«${name}»`).join(', ')}` : '';
+  pushRunEvent({
+    kind: 'warning',
+    text: `Мир: ${countLabel(rejected.length, [
       'запись не применена',
       'записи не применены',
       'записей не применены',
-    ])} — нет цитаты в тексте главы`,
+    ])} — нет цитаты в тексте главы${suffix}. Проверьте текст и запустите «Мир» ещё раз.`,
   });
 }
 
@@ -815,6 +833,29 @@ export function useContinuousGeneration(
     const getChapter = () => readBook()?.chapters.find(ch => ch.id === chapterId);
 
     /**
+     * Не даёт «Миру» закрыть линию раньше назначенной главы.
+     *
+     * Текст может пытаться закрыть арку сам, но канон не должен это
+     * подтверждать: иначе следующие главы увидят «resolved» и потеряют
+     * напряжение. Блокируем только закрытие; `in_progress` и заметки проходят.
+     */
+    const guardWorldDiff = (number: number, diff: ExtractedEntityDiff) => {
+      const currentBook = readBook();
+      if (!currentBook) return { diff, blocked: [] as string[] };
+      const guarded = filterPrematureResolutions(currentBook, number, diff);
+      if (guarded.blocked.length > 0) {
+        pushRunEvent({
+          kind: 'warning',
+          text: `Мир: закрытие линий отложено до назначенной главы — ${guarded.blocked
+            .map(name => `«${name}»`)
+            .join(', ')} · глава ${number}`,
+          chapterNumber: number,
+        });
+      }
+      return guarded;
+    };
+
+    /**
      * Канал «API» выбран явно, но ключ не настроен: этапы деградируют во внешний
      * чат (как `auto` без ключа), а причина паузы помечается `no-key` — UI
      * покажет предупреждение вместо нейтрального «этап во внешнем чате».
@@ -1073,7 +1114,9 @@ export function useContinuousGeneration(
           if (stopRef.current) return false;
           if (result?.kind === 'plan') {
             if (result.plan) useBookStore.getState().updateChapterPlan(target.id, result.plan);
-            if (result.title) useBookStore.getState().updateChapterTitle(target.id, result.title);
+            if (result.title) {
+              useBookStore.getState().updateChapterTitle(target.id, result.title, { source: 'ai' });
+            }
           }
           // Новый план показываем тем же окном: автор решает уже по свежему тексту.
           continue;
@@ -1089,15 +1132,17 @@ export function useContinuousGeneration(
       const worldStage = pickWorldStage(stages);
       if (!worldApplied || !worldStage || !target) return;
       setStep(worldStage);
-      const result = await runStageHere(worldStage);
+      const result = await runStageHere(worldStage, false, { autoRepairQuotes: true });
       if (result?.kind === 'world') {
-        useBookStore.getState().applyEntityDiff(target.id, result.diff, {
+        const guarded = guardWorldDiff(chapterNumber, result.diff);
+        useBookStore.getState().applyEntityDiff(target.id, guarded.diff, {
           // Все записи отброшены проверкой цитат — главу нельзя считать учтённой.
-          actualize: countDiffItems(result.diff) > 0 || result.rejected.length === 0,
+          actualize: countDiffItems(guarded.diff) > 0 || result.rejected.length === 0,
         });
         // Журнал факта: агрегат для карточки «что изменилось за прогон».
-        useRunStore.getState().addEntityChanges(chapterNumber, result.diff);
-        notifyRejectedQuotes(result.rejected.length);
+        useRunStore.getState().addEntityChanges(chapterNumber, guarded.diff);
+        useBookStore.getState().setChapterWorldRejected(target.id, result.rejected);
+        notifyRejectedQuotes(result.rejected);
         // Повтор «Мира» после ревизии — последний взгляд на текст: если он
         // принёс паспорт, это и есть итог главы, а не версия после прозы.
         const freshBook = readBook();
@@ -1138,16 +1183,36 @@ export function useContinuousGeneration(
             // Маршрут этапа передаём явно: иначе headless-«План» игнорировал
             // выбранную модель и резерв, а ручной запуск — нет.
             const route = resolveCallRoute(resolveStageModelRoute(stage));
-            const { title, plan } = await runChapterPlanner(
+            const directive = useRunStore.getState().runDirective ?? undefined;
+            let planned = await runChapterPlanner(
               currentBook,
               chapterNumber,
               append,
               prior,
               route,
-              useRunStore.getState().runDirective ?? undefined
+              directive
             );
-            if (plan) useBookStore.getState().updateChapterPlan(chapter.id, plan);
-            if (title) useBookStore.getState().updateChapterTitle(chapter.id, title);
+            // Тонкий план не отдаём писателю: один повтор без стрима в UI,
+            // берём более длинный вариант. Если и он короткий — предупреждение.
+            if (planned.plan.trim().length < 220) {
+              const retry = await runChapterPlanner(
+                currentBook,
+                chapterNumber,
+                undefined,
+                prior,
+                route,
+                directive
+              );
+              if (retry.plan.trim().length > planned.plan.trim().length) planned = retry;
+            }
+            const { title, plan } = planned;
+            if (plan) {
+              useBookStore.getState().updateChapterPlan(chapter.id, plan);
+              notifyThinPlan(plan, chapterNumber);
+            }
+            if (title) {
+              useBookStore.getState().updateChapterTitle(chapter.id, title, { source: 'ai' });
+            }
             // Провенанс плана: своим путём он не проходил `runStageHere`, поэтому
             // в аналитике у этапа плана не было ни модели, ни версии промпта.
             recordStageRunMeta(
@@ -1165,9 +1230,14 @@ export function useContinuousGeneration(
             break;
           }
           if (planResult.kind === 'plan') {
-            if (planResult.plan) useBookStore.getState().updateChapterPlan(chapter.id, planResult.plan);
+            if (planResult.plan) {
+              useBookStore.getState().updateChapterPlan(chapter.id, planResult.plan);
+              notifyThinPlan(planResult.plan, chapterNumber);
+            }
             if (planResult.title) {
-              useBookStore.getState().updateChapterTitle(chapter.id, planResult.title);
+              useBookStore
+                .getState()
+                .updateChapterTitle(chapter.id, planResult.title, { source: 'ai' });
             }
             if (!carry) carry = planResult.plan;
           }
@@ -1179,7 +1249,7 @@ export function useContinuousGeneration(
           // Пауза «план главы» стоит перед прозой: правка плана меняет весь текст.
           if (!(await runPlanPause())) return { stopped: true, carry };
           setStep(stage);
-          const result = await runStageHere(stage, true);
+          const result = await runStageHere(stage, true, { autoLearnStyle: true });
           if (!result) {
             // Этап выполнен вручную: итог берём из книги, чтобы зависимая
             // цепочка получила контекст следующей главы.
@@ -1205,6 +1275,37 @@ export function useContinuousGeneration(
                 result.continuationSuggestions,
                 result.title
               );
+            // Канон проверяем сразу после прозы: имена, классы, возраст и
+            // запрещённая лексика не должны доживать до «Мира», где их уже
+            // трудно отличить от факта. Это предупреждение, а не блок: автор
+            // видит точную цитату и решает, править текст или канон.
+            const canonBook = readBook();
+            if (canonBook) {
+              const issues = checkCanon(result.prose, canonBook);
+              if (issues.length > 0) {
+                pushRunEvent({
+                  kind: 'warning',
+                  text: `Канон: ${issues
+                    .slice(0, 3)
+                    .map(issue => issue.message)
+                    .join('; ')} · глава ${chapterNumber}`,
+                  chapterNumber,
+                });
+              }
+            }
+            if (canonBook) {
+              const range = resolveChapterWordRange(canonBook);
+              const words = countWords(result.prose);
+              const low = Math.round(range.min * 0.85);
+              const high = Math.round(range.max * 1.15);
+              if (words < low || words > high) {
+                pushRunEvent({
+                  kind: 'warning',
+                  text: `Объём главы ${words} слов вне диапазона ${range.min}–${range.max} (±15%). Сожмите или расширьте сцену · глава ${chapterNumber}`,
+                  chapterNumber,
+                });
+              }
+            }
             // Паспорт собирается в конце главы, когда текст уже прошёл ревизию
             // и «Мир». Сборка сразу после прозы фиксировала итог черновика.
           }
@@ -1219,7 +1320,7 @@ export function useContinuousGeneration(
           // отсутствовала.
           const contentBeforeWorld = getChapter()?.content ?? '';
           setStep(stage);
-          const result = await runStageHere(stage);
+          const result = await runStageHere(stage, false, { autoRepairQuotes: true });
           if (!result) {
             if (stopRef.current) return { stopped: true, carry };
             // Внешний «Мир»: дифф применил автор в чате, и прогон продолжился
@@ -1254,11 +1355,13 @@ export function useContinuousGeneration(
               });
               throw new Error(WORLD_TEXT_CHANGED_MESSAGE);
             }
-            useBookStore.getState().applyEntityDiff(chapter.id, result.diff, {
-              actualize: countDiffItems(result.diff) > 0 || result.rejected.length === 0,
+            const guarded = guardWorldDiff(chapterNumber, result.diff);
+            useBookStore.getState().applyEntityDiff(chapter.id, guarded.diff, {
+              actualize: countDiffItems(guarded.diff) > 0 || result.rejected.length === 0,
             });
-            useRunStore.getState().addEntityChanges(chapterNumber, result.diff);
-            notifyRejectedQuotes(result.rejected.length);
+            useRunStore.getState().addEntityChanges(chapterNumber, guarded.diff);
+            useBookStore.getState().setChapterWorldRejected(chapter.id, result.rejected);
+            notifyRejectedQuotes(result.rejected);
             // Паспорт из того же ответа: «Мир» последний и видит финальный
             // текст, поэтому его итог и есть паспорт главы. Сбой паспорта не
             // отменяет канон — `result.meta` просто `null`.

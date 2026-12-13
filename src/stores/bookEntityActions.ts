@@ -30,7 +30,8 @@ type EntityActionKey =
   | 'addPlotLine'
   | 'updatePlotLine'
   | 'deleteEntityCascade'
-  | 'applyEntityDiff';
+  | 'applyEntityDiff'
+  | 'setChapterWorldRejected';
 
 type EntityActions = Pick<BookState, EntityActionKey>;
 
@@ -222,6 +223,25 @@ export function createEntityActions(
         entities: { characters, locations, items, plotLines },
         updatedAt: Date.now(),
       };
+      invalidateContextCache(current.id);
+      saveBookToStorage(updated);
+      set({ currentBook: updated });
+    },
+
+    setChapterWorldRejected: (chapterId, rejected) => {
+      const current = get().currentBook;
+      if (!current) return;
+      let found = false;
+      const chapters = current.chapters.map(ch => {
+        if (ch.id !== chapterId) return ch;
+        found = true;
+        return {
+          ...ch,
+          worldRejected: rejected.length > 0 ? rejected : undefined,
+        };
+      });
+      if (!found) return;
+      const updated: Book = { ...current, chapters, updatedAt: Date.now() };
       invalidateContextCache(current.id);
       saveBookToStorage(updated);
       set({ currentBook: updated });

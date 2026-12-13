@@ -12,8 +12,10 @@ import {
 import { ModalShell } from '../ui/modal-shell';
 import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
-import { Sparkles, Check, TrendingUp, ArrowRight } from 'lucide-react';
+import { Sparkles, Check, TrendingUp, ArrowRight, Copy } from 'lucide-react';
 import { EntityDiffSections, EntityRejectedSection } from './EntityDiffSections';
+import { copyTextToClipboard } from '../../utils/clipboard';
+import { buildQuoteRepairPrompt } from '../../agents/runner/quoteRepair';
 
 interface EntityChangesDialogProps {
   open: boolean;
@@ -32,6 +34,8 @@ interface EntityChangesDialogProps {
    * автоматическое доверие модели.
    */
   rejected?: RejectedDiffRecord[];
+  /** Текст главы: нужен для промпта ремонта цитат в чате. */
+  chapterContent?: string;
   /** Применить выбранные изменения и закрыть диалог. Не нужен в `readOnly`. */
   onApply?: (diff: ExtractedEntityDiff) => void;
   /**
@@ -64,6 +68,7 @@ export const EntityChangesDialog: React.FC<EntityChangesDialogProps> = ({
   chapterTitle,
   targetChapterLabel,
   rejected = [],
+  chapterContent = '',
   onApply,
   readOnly = false,
   onApplyAndContinue,
@@ -71,6 +76,7 @@ export const EntityChangesDialog: React.FC<EntityChangesDialogProps> = ({
   const allKeys = useMemo(() => (diff ? allDiffKeys(diff) : []), [diff]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [manual, setManual] = useState<Set<string>>(new Set());
+  const [repairCopied, setRepairCopied] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -78,6 +84,7 @@ export const EntityChangesDialog: React.FC<EntityChangesDialogProps> = ({
     // Ручные подтверждения сбрасываются при каждом открытии: чужой прогон не
     // должен молча приехать в Библию галочкой прошлого раза.
     setManual(new Set());
+    setRepairCopied(false);
   }, [open, allKeys]);
 
   if (!diff) return null;
@@ -226,6 +233,30 @@ export const EntityChangesDialog: React.FC<EntityChangesDialogProps> = ({
           }}
           onToggle={toggleManual}
         />
+
+        {!readOnly && rejected.length > 0 && chapterContent.trim() ? (
+          <div className="rounded-xl border border-border bg-card p-3">
+            <p className="text-2xs leading-snug text-muted-foreground">
+              В чат-режиме можно не подтверждать записи вручную: скопируйте промпт ремонта,
+              вставьте его в тот же чат и верните точные цитаты.
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-2 rounded-xl"
+              data-testid="entity-quote-repair-copy"
+              onClick={async () => {
+                const ok = await copyTextToClipboard(
+                  buildQuoteRepairPrompt(chapterContent, rejected)
+                );
+                setRepairCopied(ok);
+              }}
+            >
+              <Copy className="mr-1.5 h-3.5 w-3.5" />
+              {repairCopied ? 'Промпт скопирован' : 'Скопировать промпт ремонта'}
+            </Button>
+          </div>
+        ) : null}
       </div>
     </ModalShell>
   );

@@ -34,7 +34,7 @@ export const ChapterTitleField: React.FC<{ chapter: Chapter; compact?: boolean }
     const normalized = normalizeChapterTitle(title, chapter.title);
     if (normalized !== title) setTitle(normalized);
     if (normalized && normalized !== chapter.title) {
-      updateChapterTitle(chapter.id, normalized);
+      updateChapterTitle(chapter.id, normalized, { source: 'author' });
     }
   };
 

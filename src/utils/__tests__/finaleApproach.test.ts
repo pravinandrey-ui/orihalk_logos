@@ -18,6 +18,20 @@ describe('assessFinaleApproach', () => {
     expect(approach.reason).not.toBe('');
   });
 
+  it('не срабатывает, когда цель достигнута и финальная глава уже написана', () => {
+    const book = makeBook({
+      lines: [plotLine('Главный конфликт', 'in_progress', 'main')],
+      chapterCount: 10,
+      writtenChapters: 10,
+      targetChapterCount: 10,
+    });
+
+    const approach = assessFinaleApproach(book, 10);
+    expect(approach.shouldFinalize).toBe(false);
+    expect(approach.phase).toBeNull();
+    expect(approach.reason).toBe('');
+  });
+
   it('не срабатывает, пока текст главы не написан (регрессия: финализация «вместо» текста)', () => {
     // Написано 9 из 10 глав (пред-финальная — последняя с текстом), но главы 9
     // среди них нет: план без текста финализацию не запускает.

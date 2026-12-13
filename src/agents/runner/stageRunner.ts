@@ -18,7 +18,7 @@ import {
 import type { StageRunMeta } from '../../types/analysis';
 import { buildStageRunMeta } from '../../utils/analyticsProvenance';
 
-import { enforceSourceQuotes, readWorldPassport, runBetaReader, runContinuityChecker, runCritic, runEditor, runEntityExtractorDetailed, runWriter } from './builtinAgents';
+import { enforceSourceQuotes, readWorldPassport, repairRejectedQuotes, runBetaReader, runContinuityChecker, runCritic, runEditor, runEntityExtractorDetailed, runWriter } from './builtinAgents';
 import type { ChapterMeta } from './chapterMetaAgent';
 import type { RejectedDiffRecord } from '../../types/revision';
 import { findEffectiveAgentConfig } from './config';
@@ -145,6 +145,10 @@ export interface StageRunOptions {
   critiqueSummary?: string;
   /** Указание на прогон: сессионное влияние автора, в книгу не пишется. */
   runDirective?: string;
+  /** Непрерывный API-прогон: один авторемонт цитат «Мира». */
+  autoRepairQuotes?: boolean;
+  /** Непрерывный прогон: «не повторять» из P0/P1 прошлой главы без вопроса. */
+  autoLearnStyle?: boolean;
 }
 
 async function runStageApi(
@@ -193,7 +197,16 @@ async function runStageApi(
           repaired = isJsonRepaired(raw);
         },
       });
-      const enforced = enforceSourceQuotes(diff, chapter?.content || '');
+      let enforced = enforceSourceQuotes(diff, chapter?.content || '');
+      if (opts.autoRepairQuotes && enforced.rejected.length > 0) {
+        enforced = await repairRejectedQuotes(
+          book,
+          chapter?.content || '',
+          diff,
+          enforced.rejected,
+          route
+        );
+      }
       return {
         kind: 'world',
         diff: enforced.diff,
@@ -246,7 +259,8 @@ async function runStageApi(
         chapter?.plan || '',
         onToken,
         route,
-        opts.runDirective
+        opts.runDirective,
+        opts.autoLearnStyle === true
       );
       return {
         kind: 'prose',
@@ -273,7 +287,8 @@ async function runStageApi(
         book,
         chapter?.content || '',
         chapterNumber,
-        route
+        route,
+        { autoRepairQuotes: opts.autoRepairQuotes }
       );
       return { kind: 'world', diff, rejected, meta, repaired };
     }

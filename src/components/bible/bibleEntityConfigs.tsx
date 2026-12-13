@@ -83,6 +83,24 @@ const renderCanonLoreFields = (form: EntityForm, setForm: React.Dispatch<React.S
   </div>
 );
 
+/** Поля канона имени и быта из формы персонажа. */
+function canonFieldsFromForm(form: EntityForm): Partial<Character> {
+  const age = Number(form.age);
+  const grade = String(form.grade || '').trim();
+  return {
+    fullName: String(form.fullName || '').trim() || undefined,
+    patronymic: String(form.patronymic || '').trim() || undefined,
+    addressForms: String(form.addressFormsText || '')
+      .split(/[;\n]/)
+      .map(item => item.trim())
+      .filter(Boolean),
+    age: Number.isFinite(age) && age > 0 ? Math.round(age) : undefined,
+    grade: grade || undefined,
+    class: grade || undefined,
+    school: String(form.school || '').trim() || undefined,
+  };
+}
+
 export const charactersTabConfig: EntityCrudTabConfig<Character> = {
   entityType: 'characters',
   collection: book => book?.entities.characters || [],
@@ -126,6 +144,12 @@ export const charactersTabConfig: EntityCrudTabConfig<Character> = {
     inventoryText: '',
     canonFactsText: '',
     details: '',
+    fullName: '',
+    patronymic: '',
+    addressFormsText: '',
+    age: '',
+    grade: '',
+    school: '',
   }),
   toForm: char => ({
     name: char.name,
@@ -138,6 +162,12 @@ export const charactersTabConfig: EntityCrudTabConfig<Character> = {
     inventoryText: (char.inventory || []).join(', '),
     canonFactsText: factsToText(char.canonFacts),
     details: char.details || '',
+    fullName: char.fullName || '',
+    patronymic: char.patronymic || '',
+    addressFormsText: (char.addressForms || []).join('; '),
+    age: char.age ? String(char.age) : '',
+    grade: char.grade || char.class || '',
+    school: char.school || '',
   }),
   toCreate: form => ({
     name: form.name.trim(),
@@ -151,6 +181,7 @@ export const charactersTabConfig: EntityCrudTabConfig<Character> = {
     canonFacts: textToFacts(form.canonFactsText),
     details: String(form.details || '').trim(),
     relationships: [],
+    ...canonFieldsFromForm(form),
   }),
   toUpdate: (form, editing) => ({
     ...editing,
@@ -164,6 +195,7 @@ export const charactersTabConfig: EntityCrudTabConfig<Character> = {
     inventory: toInventoryList(form.inventoryText),
     canonFacts: textToFacts(form.canonFactsText),
     details: String(form.details || '').trim(),
+    ...canonFieldsFromForm(form),
   }),
   renderFormExtras: renderCanonLoreFields,
   renderForm: (form, setForm) => (
@@ -205,6 +237,77 @@ export const charactersTabConfig: EntityCrudTabConfig<Character> = {
           rows={3}
           className="rounded-xl text-xs"
         />
+      </div>
+
+      <div className="space-y-2 rounded-xl border border-zinc-200 bg-zinc-50/60 p-3 dark:border-zinc-800 dark:bg-zinc-900/40">
+        <div>
+          <p className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Канон имени и быта
+          </p>
+          <p className="mt-0.5 text-2xs text-muted-foreground">
+            Эти поля проверяет канон-гейт: отчество, возраст, класс и школу модель не должна
+            выводить из головы.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <Label className="text-xs">Полное имя</Label>
+            <Input
+              value={form.fullName || ''}
+              onChange={e => setForm({ ...form, fullName: e.target.value })}
+              placeholder="Аркадий Семенович Сомов"
+              className="rounded-xl text-xs"
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Отчество</Label>
+            <Input
+              value={form.patronymic || ''}
+              onChange={e => setForm({ ...form, patronymic: e.target.value })}
+              placeholder="Семенович"
+              className="rounded-xl text-xs"
+            />
+          </div>
+        </div>
+        <div className="space-y-1">
+          <Label className="text-xs">Формы обращения (через ;)</Label>
+          <Input
+            value={form.addressFormsText || ''}
+            onChange={e => setForm({ ...form, addressFormsText: e.target.value })}
+            placeholder="Аркадий Семенович (ученики); пап (Полина)"
+            className="rounded-xl text-xs"
+          />
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="space-y-1">
+            <Label className="text-xs">Возраст</Label>
+            <Input
+              value={form.age || ''}
+              onChange={e => setForm({ ...form, age: e.target.value })}
+              placeholder="41"
+              inputMode="numeric"
+              className="rounded-xl text-xs"
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Класс</Label>
+            <Input
+              value={form.grade || ''}
+              onChange={e => setForm({ ...form, grade: e.target.value })}
+              placeholder="11-Б"
+              className="rounded-xl text-xs"
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Школа</Label>
+            <Input
+              value={form.school || ''}
+              onChange={e => setForm({ ...form, school: e.target.value })}
+              placeholder="школа №6"
+              className="rounded-xl text-xs"
+            />
+          </div>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

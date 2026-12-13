@@ -25,9 +25,15 @@ import { buildStyleMemoryBlock } from '../../utils/styleMemory';
 import {
   buildProseQualityBlock,
   buildProseQualityReport,
-  proseThresholdsForLevel,
 } from '../../utils/proseQuality';
 import { buildGenreCraftBlock } from '../../data/genreCraft';
+import { buildChapterContractBlock } from '../../utils/chapterContract';
+import { buildCanonBlock } from '../../utils/canonGate';
+import {
+  buildQualityProfileBlock,
+  resolveQualityProfile,
+  toProseQualityOptions,
+} from '../../utils/qualityProfile';
 import { buildScenePlanBlock } from '../../utils/scenePlan';
 import { resolveChapterWordRange } from '../../utils/chapterVolume';
 import { ancestorsOf, branchOf, buildNarrativeGraph } from '../../utils/narrativeGraph';
@@ -449,6 +455,8 @@ export function buildOutlinerUserPrompt(
     buildFinaleRoadBlock(book, targetChapterNumber),
     planBlock,
   ]);
+  const contractBlock = buildChapterContractBlock(book, targetChapterNumber);
+  const canonBlock = buildCanonBlock(book);
   // План завершения — обязательство, а не пожелание: без этой строки планировщик
   // перезаписывает вшитые закрытия «более удачной» главой.
   const planDirective = planBlock
@@ -472,8 +480,10 @@ export function buildOutlinerUserPrompt(
 
   return withStableLead(book, 'outliner', [
     context,
+    canonBlock,
     buildRunDirectiveBlock(runDirective),
     finaleBlocks,
+    contractBlock,
     ideasBlock,
     continuation,
     scenePlanBlock,
@@ -496,23 +506,49 @@ function proseTerms(book: Book): string[] {
   return (book.terms ?? []).map(term => term.term.trim()).filter(Boolean);
 }
 
-function buildWriterProseMemoryBlock(book: Book, targetChapterNumber: number): string {
+function buildWriterProseMemoryBlock(
+  book: Book,
+  targetChapterNumber: number,
+  autoLearnStyle: boolean
+): string {
   const source = sourceChapterFor(book, targetChapterNumber);
   const text = source?.content ?? '';
   if (!text.trim()) return '';
-  const thresholds = proseThresholdsForLevel(resolveHumanizationLevel(book));
-  const report = buildProseQualityReport(text, { terms: proseTerms(book), thresholds });
+  const options = toProseQualityOptions(resolveQualityProfile(book));
+  const simileBudget = options.thresholds?.similesPer1000Words ?? 9;
+  const report = buildProseQualityReport(text, { terms: proseTerms(book), ...options });
   const lines: string[] = [];
 
-  if (report.metrics.similesPer1000Words >= thresholds.similesPer1000Words) {
+  if (report.metrics.similesPer1000Words >= simileBudget) {
     lines.push(
-      `- Сравнений было ${report.metrics.similesPer1000Words} на 1 000 слов (бюджет ${thresholds.similesPer1000Words}).`
+      `- Сравнений было ${report.metrics.similesPer1000Words} на 1 000 слов (бюджет ${simileBudget}).`
     );
   }
   const ngrams = report.metrics.repeatedNgrams.slice(0, 3);
   if (ngrams.length > 0) {
     lines.push(
       `- Повторялись конструкции: ${ngrams.map(item => `«${item.text}» ×${item.count}`).join(', ')}.`
+    );
+  }
+  // Стилевая память: конкретные P0/P1-находки прошлой главы важнее общей
+  // статистики. Писатель видит цитату и не переносит тот же приём.
+  const flagged = autoLearnStyle
+    ? report.issues
+        .filter(issue =>
+          ['abstract-sensory', 'appositive-triad', 'double-qualifier', 'paragraph-simile-overload', 'latex-math', 'tense-shift'].includes(
+            issue.kind
+          )
+        )
+        .slice(0, 3)
+    : [];
+  if (flagged.length > 0) {
+    lines.push(
+      `- Так не писать (прошлая глава): ${flagged
+        .map(issue => {
+          const quote = (issue.quote || '').trim().replace(/\s+/g, ' ');
+          return quote ? `«${quote.slice(0, 140)}»` : issue.message;
+        })
+        .join('; ')}.`
     );
   }
   if (lines.length === 0) return '';
@@ -524,7 +560,9 @@ export function buildWriterUserPrompt(
   targetChapterNumber: number,
   chapterPlan: string,
   /** Указание на прогон: сессионное, в книгу не пишется (`buildRunDirectiveBlock`). */
-  runDirective?: string
+  runDirective?: string,
+  /** Непрерывный прогон: авто-«не повторять» из P0/P1 прошлой главы. */
+  autoLearnStyle = false
 ): string {
   const context = getRelevantContext(book, targetChapterNumber, {
     // Полный мир — осознанный контракт прозы (см. комментарий в
@@ -540,6 +578,9 @@ export function buildWriterUserPrompt(
     buildFinaleRoadBlock(book, targetChapterNumber),
     planBlock,
   ]);
+  const contractBlock = buildChapterContractBlock(book, targetChapterNumber);
+  const canonBlock = buildCanonBlock(book);
+  const qualityProfileBlock = buildQualityProfileBlock(resolveQualityProfile(book));
 
   // Стилевой профиль — не часть плана, а стабильный блок выше контекста:
   // стиль книги между главами не меняется, и его место в кэшируемом префиксе.
@@ -550,7 +591,7 @@ export function buildWriterUserPrompt(
   // Память о зачинах и финалах прошлых глав — только писателю: он один начинает
   // новую главу. Считается из текста, без нового поля и без вызова модели.
   const styleMemory = buildStyleMemoryBlock(book, targetChapterNumber);
-  const proseMemory = buildWriterProseMemoryBlock(book, targetChapterNumber);
+  const proseMemory = buildWriterProseMemoryBlock(book, targetChapterNumber, autoLearnStyle);
   const genreCraftBlock = buildGenreCraftBlock(book.genre);
   const scenePlanBlock = buildScenePlanBlock(targetChapter?.scenePlan);
   const continuation = buildContinuationBlock(book);
@@ -565,7 +606,10 @@ export function buildWriterUserPrompt(
 
   return withStableLead(book, 'writer', [
     context,
+    canonBlock,
+    qualityProfileBlock,
     finaleBlocks,
+    contractBlock,
     povBlock,
     branchBlock,
     styleMemory,
@@ -762,7 +806,7 @@ export function buildCriticUserPrompt(
   const qualityBlock = buildProseQualityBlock(chapterContent, {
     audience: 'critic',
     terms: proseTerms(book),
-    thresholds: proseThresholdsForLevel(resolveHumanizationLevel(book)),
+    ...toProseQualityOptions(resolveQualityProfile(book)),
   });
   const genreCraftBlock = buildGenreCraftBlock(book.genre);
   // Структурированное подтверждение измеренного: необязательное поле, чтобы
@@ -861,7 +905,7 @@ export function buildReviserUserPrompt(
   const qualityBlock = buildProseQualityBlock(chapterContent, {
     audience: 'reviser',
     terms: proseTerms(book),
-    thresholds: proseThresholdsForLevel(resolveHumanizationLevel(book)),
+    ...toProseQualityOptions(resolveQualityProfile(book)),
   });
 
   return withStableLead(book, 'reviser', [

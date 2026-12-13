@@ -19,7 +19,7 @@ import {
   StageSummaryColumns,
 } from './PipelineStageFields';
 import { resolveStageMode, stageMode } from '../../utils/pipelineResolve';
-import { describeStageRoute } from '../../utils/stageModelRouting';
+import { describeStageRoute, stageModelRecommendation } from '../../utils/stageModelRouting';
 import { emitAppCommand } from '../../utils/commandBus';
 import { usePipelineStore } from '../../stores/usePipelineStore';
 import { useAgentConfigs } from '../../stores/useAgentConfigs';
@@ -229,6 +229,7 @@ export const PipelineStageCard: React.FC<PipelineStageCardProps> = ({
       {readOnly ? (
         <StageSummaryColumns doing={doingText} route={routeText} />
       ) : (
+        <>
         <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <AgentField
             value={stage.agentId}
@@ -265,6 +266,13 @@ export const PipelineStageCard: React.FC<PipelineStageCardProps> = ({
             </StageField>
           )}
         </div>
+        <p
+          data-testid="stage-model-recommendation"
+          className="mt-2 text-2xs leading-snug text-muted-foreground"
+        >
+          {stageModelRecommendation(stage)}
+        </p>
+        </>
       )}
 
       {/* Только то, чего нет в полях: цена и вход в обёртку. Модель и резерв

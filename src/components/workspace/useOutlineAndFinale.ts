@@ -57,7 +57,9 @@ export function useOutlineAndFinale(args: {
       if (!chapter) continue;
       useBookStore.getState().updateChapterPlan(chapter.id, item.plan);
       // Планировщик возвращает короткое название вместе с планом — показываем его в дереве.
-      if (item.title) useBookStore.getState().updateChapterTitle(chapter.id, item.title);
+      if (item.title) {
+        useBookStore.getState().updateChapterTitle(chapter.id, item.title, { source: 'ai' });
+      }
       plannedNumbers.push(item.number);
     }
     return plannedNumbers;

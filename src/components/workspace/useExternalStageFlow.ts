@@ -283,7 +283,7 @@ export function useExternalStageFlow(args: {
           if (!plan.trim()) throw new Error('План пуст');
           markExternalRun(activeBook, chapter.id, s);
           updateChapterPlan(chapter.id, plan);
-          if (title) updateChapterTitle(chapter.id, title);
+          if (title) updateChapterTitle(chapter.id, title, { source: 'ai' });
           showSuccess('План главы из внешнего чата применён');
           return true;
         }

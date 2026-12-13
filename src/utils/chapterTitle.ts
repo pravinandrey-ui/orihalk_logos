@@ -32,6 +32,9 @@ const TRAILING_QUOTES = /["'«»„“”‘’]+$/;
 /** Хвостовая пунктуация, включая многоточие и тире. */
 const TRAILING_PUNCTUATION = /[\s.,;:!?…—–-]+$/;
 
+/** Придаточное с «где/который» отделяется запятой: «Лес, где лжёт вероятность». */
+const CLAUSE_COMMA = /([А-Яа-яЁё0-9»"'])\s+(где|который|которая|которое|которые)(?![А-Яа-яЁё])/gi;
+
 /** Снимает разметку, нумерацию и обрамляющие кавычки, склеивая пробелы. */
 function stripDecorations(raw: string): string {
   let text = (raw ?? '').replace(INLINE_MARKUP, ' ');
@@ -77,6 +80,7 @@ export function normalizeChapterTitle(
     text = lastSpace > 0 ? cut.slice(0, lastSpace) : cut;
   }
 
+  text = text.replace(CLAUSE_COMMA, '$1, $2');
   const trimmed = stripEdges(text);
   if (!trimmed) return fallback;
   // Капитализация — последним шагом: снятие разметки и кавычек могло открыть

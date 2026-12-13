@@ -20,6 +20,12 @@ const ISSUE_LABEL: Record<ProseIssue['kind'], string> = {
   'repeated-ngram': 'Повторы',
   'unexplained-term': 'Термин без опоры',
   'cliche-ending': 'Финал-клише',
+  'abstract-sensory': 'Абстракция в сенсорике',
+  'appositive-triad': 'Аппозиция-триада',
+  'double-qualifier': 'Двойной усилитель',
+  'paragraph-simile-overload': 'Сравнения в абзаце',
+  'latex-math': 'Формула в тексте',
+  'tense-shift': 'Смена времени',
 };
 
 function chapterLabel(report: BookProseQualityReport, issue: ProseIssue): string {

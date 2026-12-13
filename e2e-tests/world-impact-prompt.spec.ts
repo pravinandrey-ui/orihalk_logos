@@ -100,9 +100,10 @@ test('обычный контур: вопрос один раз на главу,
 
   const nav = page.getByTestId('app-nav-desktop');
 
-  // В обычном контуре незакрытый «Мир» остаётся статусом главы — правило P3
-  // касается только ручного контура, а не свежести Библии вообще.
-  await expect(page.getByTestId('chapter-status')).toHaveAttribute('data-status', 'in_progress');
+  // Текст есть — «Готово»; незакрытый «Мир» едет отдельной отметкой. Вопрос
+  // про мир при уходе остаётся: свежесть Библии всё ещё видна и важна.
+  await expect(page.getByTestId('chapter-status')).toHaveAttribute('data-status', 'done');
+  await expect(page.getByTestId('chapter-world-pending')).toBeVisible();
 
   // Первый уход: глава не учтена в Библии — приложение обязано спросить.
   await nav.getByTestId('app-tab-bible').click();

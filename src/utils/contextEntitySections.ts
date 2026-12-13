@@ -84,6 +84,15 @@ export function buildEntitySections(
                 ? '❓ ПРОПАЛ'
                 : '🟢 АКТИВЕН';
             const loc = c.location ? ` | Локация: ${c.location}` : '';
+            const full = c.fullName && c.fullName !== c.name ? ` | Полное имя: ${c.fullName}` : '';
+            const forms =
+              c.addressForms && c.addressForms.length > 0
+                ? ` | Обращение: ${c.addressForms.join('; ')}`
+                : '';
+            const age = c.age ? ` | Возраст: ${c.age}` : '';
+            const grade = c.grade || c.class;
+            const classInfo = grade ? ` | Класс: ${grade}` : '';
+            const school = c.school ? ` | Школа: ${c.school}` : '';
             const inv =
               c.inventory && c.inventory.length > 0
                 ? ` | Инвентарь: ${c.inventory.join(', ')}`
@@ -95,7 +104,7 @@ export function buildEntitySections(
                 ? ` | Знает: ${c.knowledge.join('; ')}`
                 : '';
             const facts = renderFacts(c.canonFacts);
-            return `- ${c.name} [${statusLabel}${loc}${inv}${goals}${fears}${knows}${facts}]: ${c.description}${renderDetails(c.details, detailsCap)}`;
+            return `- ${c.name} [${statusLabel}${full}${forms}${age}${classInfo}${school}${loc}${inv}${goals}${fears}${knows}${facts}]: ${c.description}${renderDetails(c.details, detailsCap)}`;
           })
           .join('\n')
       : '[ПЕРСОНАЖИ: Пока не добавлены в Библию]';

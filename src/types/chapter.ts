@@ -2,6 +2,7 @@ import type { ChapterAnalysis, ChapterRunInfo } from './analysis';
 import type { ChapterStyleFeedback } from './styleFeedback';
 import type { ScenePlan } from './scenePlan';
 import type { ReviewComment } from './reviewComment';
+import type { RejectedDiffRecord } from './revision';
 
 /**
  * Глава и её журнал: всё, что описывает одну главу книги.
@@ -132,6 +133,8 @@ export interface Chapter {
   id: string;
   number: number;
   title: string;
+  /** Автор правил название — Plan/World не перезаписывают его автоматически. */
+  titleLocked?: boolean;
   plan: string;
   /** Карточка сцены: цель, препятствие, поворот, решение, цена. */
   scenePlan?: ScenePlan;
@@ -160,6 +163,11 @@ export interface Chapter {
    */
   predecessorIds?: string[];
   entitiesChanged: EntityChangeLog[];
+  /**
+   * Записи «Мира», отброшенные проверкой цитат. Храним, а не теряем: автор
+   * может подтвердить их вручную или поправить текст и перезапустить этап.
+   */
+  worldRejected?: RejectedDiffRecord[];
   /**
    * Журнал версий текста. В памяти открытой книги может лежать только «хвост»
    * цепочки: полный журнал живёт отдельными записями (`storage/snapshotStore.ts`)

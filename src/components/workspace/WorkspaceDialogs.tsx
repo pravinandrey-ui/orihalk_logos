@@ -429,6 +429,7 @@ export function WorkspaceDialogs({
         }}
         diff={agents.entityDiff}
         rejected={agents.entityRejected}
+        chapterContent={diffChapter?.content || ''}
         chapterTitle={chapterTitleOf(diffChapter)}
         targetChapterLabel={targetNoteOf(diffChapter)}
         onApply={diff => {

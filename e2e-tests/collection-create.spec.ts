@@ -61,7 +61,9 @@ test('мастер создаёт сборник с группировкой г�
     await page.getByRole('button', { name: 'Далее' }).click();
   }
   await expect(page.getByRole('button', { name: /Шаг 4 из 4/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Создать сборник' }).click();
+  // Подпись зависит от «новая / незавершённая настройка», а действие одно:
+  // цепляемся за стабильный testid, а не за глагол.
+  await page.getByTestId('wizard-finish').click();
 
   // Рабочая зона сборника: дерево рассказов и позиция главы внутри рассказа.
   const tree = page.getByTestId('chapter-tree-stories');

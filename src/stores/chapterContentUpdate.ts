@@ -65,7 +65,7 @@ export function applyContentUpdate(chapter: Chapter, update: ContentUpdateInput)
       })
     : '';
   const title =
-    autoTitle && isDefaultChapterTitle(chapter.title, chapter.number)
+    autoTitle && !chapter.titleLocked && isDefaultChapterTitle(chapter.title, chapter.number)
       ? autoTitle
       : normalizeChapterTitle(chapter.title, chapter.title);
 

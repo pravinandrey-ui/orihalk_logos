@@ -35,6 +35,7 @@ import {
   Globe2,
   Clock,
   History,
+  AlertTriangle,
   PanelLeftClose,
   X,
 } from 'lucide-react';
@@ -291,6 +292,7 @@ const ChapterTreeSidebarComponent: React.FC<ChapterTreeSidebarProps> = ({
               const isExpanded = expandedIds.has(ch.id);
               const { status, worldPending } = getChapterStatus(ch, currentBook);
               const worldChanges = ch.entitiesChanged?.length || 0;
+              const worldRejected = ch.worldRejected?.length || 0;
               const branchMark = branchMarks.get(ch.id);
 
               return (
@@ -441,6 +443,15 @@ const ChapterTreeSidebarComponent: React.FC<ChapterTreeSidebarProps> = ({
                         />
                         <span>{changesLabel(worldChanges)}</span>
                       </div>
+                      {worldRejected > 0 && (
+                        <div
+                          className="flex items-center gap-1.5 text-warning"
+                          title="Записи «Мира» без дословной цитаты: они сохранены, но не применены. Запустите «Мир» ещё раз или подтвердите вручную."
+                        >
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                          <span className="tabular-nums">{worldRejected} не применено</span>
+                        </div>
+                      )}
                       {/* План из дерева убран: он живёт в правой панели, где его
                           читают и правят. Здесь — след текста: когда правился и
                           сколько у него версий. */}

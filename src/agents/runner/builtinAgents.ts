@@ -10,12 +10,19 @@ import {
 } from '../../utils/proseCleaner';
 import { sanitizeText } from '../../utils/textHygiene';
 import { mergeContinuity, runStructuralContinuity } from '../../utils/structuralContinuity';
-import { normalizeForQuoteMatch } from '../../utils/entityFields';
+import { sourceQuoteMatches } from '../../utils/sourceQuoteMatch';
 import { errorMessage } from '../../utils/jsonValue';
 import type { RejectedDiffRecord } from '../../types/revision';
 import { agentCallRoute, type CallRoute } from '../../utils/stageModelRouting';
 
-import { STAGE_CALL, callJsonAgent, callWithFallback, isUserAbort } from './call';
+import { STAGE_CALL, callJsonAgent, callWithFallback, cleanJsonString, isUserAbort } from './call';
+import {
+  applyQuoteRepairs,
+  buildQuoteRepairPrompt,
+  parseQuoteRepairs,
+  QUOTE_REPAIR_SYSTEM_PROMPT,
+  shouldAutoRepairQuotes,
+} from './quoteRepair';
 import { isJsonRepaired } from '../jsonStage';
 import { getEffectiveAgentConfig, resolveAgentSystemPrompt, stageTemperature } from './config';
 import { normalizeChapterMeta, type ChapterMeta } from './chapterMetaAgent';
@@ -42,10 +49,18 @@ export async function runWriter(
   /** Маршрут модели этапа: он важнее маршрута «по агенту». */
   route?: CallRoute | null,
   /** Указание на прогон: сессионное, в книгу не пишется. */
-  runDirective?: string
+  runDirective?: string,
+  /** Непрерывный прогон: P0/P1-цитаты прошлой главы идут в «не повторять» без вопроса. */
+  autoLearnStyle = false
 ): Promise<ProseGenerationResult> {
   const agent = getEffectiveAgentConfig('writer', book);
-  const userPrompt = buildWriterUserPrompt(book, targetChapterNumber, chapterPlan, runDirective);
+  const userPrompt = buildWriterUserPrompt(
+    book,
+    targetChapterNumber,
+    chapterPlan,
+    runDirective,
+    autoLearnStyle
+  );
 
   const raw = await callWithFallback(
     resolveAgentSystemPrompt(agent, book),
@@ -167,7 +182,6 @@ export function enforceSourceQuotes(
   diff: ExtractedEntityDiff,
   chapterContent: string
 ): EntityExtractionResult {
-  const haystack = normalizeForQuoteMatch(chapterContent);
   const result: ExtractedEntityDiff = { ...diff };
   const buckets = result as unknown as Record<string, unknown>;
   const rejected: RejectedDiffRecord[] = [];
@@ -184,7 +198,7 @@ export function enforceSourceQuotes(
         rejected.push({ category: key, name, reason: 'missing-quote', record });
         continue;
       }
-      if (!haystack.includes(normalizeForQuoteMatch(quote))) {
+      if (!sourceQuoteMatches(quote, chapterContent)) {
         rejected.push({ category: key, name, reason: 'quote-not-found', record });
         continue;
       }
@@ -200,13 +214,54 @@ export function enforceSourceQuotes(
   return { diff: result, rejected };
 }
 
+/**
+ * Один дешёвый запрос «верни точные цитаты» для rejected-записей.
+ *
+ * Работает только в API-контуре: в чате автор копирует `buildQuoteRepairPrompt`
+ * сам. Любая ошибка ремонта не отменяет канон — записи остаются rejected.
+ */
+export async function repairRejectedQuotes(
+  book: Book,
+  chapterContent: string,
+  diff: ExtractedEntityDiff,
+  rejected: RejectedDiffRecord[],
+  route?: CallRoute | null
+): Promise<{ diff: ExtractedEntityDiff; rejected: RejectedDiffRecord[] }> {
+  if (rejected.length === 0 || !shouldAutoRepairQuotes(route)) return { diff, rejected };
+
+  try {
+    const raw = await callWithFallback(
+      QUOTE_REPAIR_SYSTEM_PROMPT,
+      buildQuoteRepairPrompt(chapterContent, rejected),
+      0.1,
+      true,
+      'Корректор цитат',
+      undefined,
+      1200,
+      route ?? null,
+      book.id,
+      { reuseContext: false }
+    );
+    const repairs = parseQuoteRepairs(cleanJsonString(raw));
+    if (repairs.length === 0) return { diff, rejected };
+    const merged = applyQuoteRepairs(diff, rejected, repairs);
+    return enforceSourceQuotes(merged, chapterContent);
+  } catch (error: unknown) {
+    if (isUserAbort(errorMessage(error, ''))) throw error;
+    // Ремонт — попытка, а не обязательство: сбой не должен ронять «Мир».
+    return { diff, rejected };
+  }
+}
+
 // 4. Entity Extractor (Хранитель мира) — JSON + ретрай через общий хелпер
 export async function runEntityExtractorDetailed(
   book: Book,
   chapterContent: string,
   chapterNumber?: number,
   /** Маршрут модели этапа: он важнее маршрута «по агенту». */
-  route?: CallRoute | null
+  route?: CallRoute | null,
+  /** Непрерывный API-прогон: один авторемонт цитат вместо молчаливого отказа. */
+  options?: { autoRepairQuotes?: boolean }
 ): Promise<WorldExtractionResult> {
   const agent = getEffectiveAgentConfig('entityExtractor', book);
   const userPrompt = buildEntityExtractorUserPrompt(book, chapterContent, chapterNumber);
@@ -224,7 +279,10 @@ export async function runEntityExtractorDetailed(
     },
   });
   // Проверка цитат паспорт не трогает: она проходит по массивам записей диффа.
-  const cleaned = enforceSourceQuotes(diff, chapterContent);
+  let cleaned = enforceSourceQuotes(diff, chapterContent);
+  if (options?.autoRepairQuotes && cleaned.rejected.length > 0) {
+    cleaned = await repairRejectedQuotes(book, chapterContent, diff, cleaned.rejected, route);
+  }
   return { ...cleaned, meta: readWorldPassport(diff), repaired };
 }
 

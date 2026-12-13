@@ -5,6 +5,7 @@ import {
   buildProseQualityBlock,
   buildProseQualityReport,
   compareProseQuality,
+  detectTenseShift,
   proseThresholdsForLevel,
 } from '../proseQuality';
 import { NOVEL_CH1_EXCERPT } from './fixtures/novelCh1';
@@ -187,5 +188,108 @@ describe('buildBookProseQualityReport', () => {
       issues: [],
       chapters: [],
     });
+  });
+});
+
+describe('buildProseQualityReport: новые детекторы P0-4', () => {
+  const BAD_SENSORY_PHRASE =
+    'Кухня на Полевой, 44, пахла остывшим чаем и тем специфическим, ни с чем не спутаемым запахом усталости — смесью линолеума, чужой пыли и надежды, что завтра будет лучше.';
+  const GOOD_SENSORY_PHRASE =
+    'Кухня пахла остывшим чаем и мокрой тряпкой. На столе лежала стопка тетрадей, у чашки был отбит край.';
+
+  it('перегруженная фраза даёт abstract-sensory + appositive-triad + double-qualifier', () => {
+    const report = buildProseQualityReport(BAD_SENSORY_PHRASE);
+    const kinds = report.issues.map(issue => issue.kind);
+
+    expect(kinds).toContain('abstract-sensory');
+    expect(kinds).toContain('appositive-triad');
+    expect(kinds).toContain('double-qualifier');
+
+    const sensory = report.issues.find(issue => issue.kind === 'abstract-sensory');
+    expect(sensory?.severity).toBe('P1');
+    expect(sensory?.quote).toContain('запахом усталости');
+    expect(sensory?.quote?.startsWith('Кухня на Полевой')).toBe(true);
+
+    const triad = report.issues.find(issue => issue.kind === 'appositive-triad');
+    expect(triad?.quote).toContain('смесью линолеума, чужой пыли и надежды');
+
+    const qualifier = report.issues.find(issue => issue.kind === 'double-qualifier');
+    expect(qualifier?.quote).toContain('ни с чем не спутаемым');
+    expect(qualifier?.severity).toBe('P2');
+  });
+
+  it('исправленная фраза не даёт новых замечаний', () => {
+    const report = buildProseQualityReport(GOOD_SENSORY_PHRASE);
+    const kinds = report.issues.map(issue => issue.kind);
+
+    expect(kinds).not.toContain('abstract-sensory');
+    expect(kinds).not.toContain('appositive-triad');
+    expect(kinds).not.toContain('double-qualifier');
+    expect(kinds).not.toContain('paragraph-simile-overload');
+    expect(kinds).not.toContain('latex-math');
+    expect(kinds).not.toContain('tense-shift');
+  });
+
+  it('options поднимают abstract-sensory до P0 или выключают его', () => {
+    const strict = buildProseQualityReport(BAD_SENSORY_PHRASE, {
+      abstractSensorySeverity: 'P0',
+    });
+    const off = buildProseQualityReport(BAD_SENSORY_PHRASE, {
+      abstractSensorySeverity: 'off',
+    });
+
+    expect(strict.issues.find(issue => issue.kind === 'abstract-sensory')?.severity).toBe('P0');
+    expect(off.issues.map(issue => issue.kind)).not.toContain('abstract-sensory');
+    // Остальные детекторы при `off` продолжают работать.
+    expect(off.issues.map(issue => issue.kind)).toContain('appositive-triad');
+  });
+
+  it('два сравнения в абзаце дают paragraph-simile-overload', () => {
+    const overloaded = buildProseQualityReport('Он вошёл, как тень, и сел, как гость, у окна.');
+    const single = buildProseQualityReport('Он вошёл, как тень, и сел у окна.');
+
+    expect(overloaded.issues.map(issue => issue.kind)).toContain('paragraph-simile-overload');
+    expect(single.issues.map(issue => issue.kind)).not.toContain('paragraph-simile-overload');
+  });
+
+  it('формула $P(A \\cup B)$ даёт latex-math с серьёзностью P0', () => {
+    const text = String.raw`Подстановка $P(A \cup B)$ дала ответ.`;
+    const issue = buildProseQualityReport(text).issues.find(item => item.kind === 'latex-math');
+
+    expect(issue).toBeDefined();
+    expect(issue?.severity).toBe('P0');
+    expect(issue?.quote).toContain('P(A');
+  });
+
+  it('обычный текст в прошедшем времени не даёт tense-shift', () => {
+    const past =
+      'Она вошла в комнату и села у окна. Он поднял глаза и посмотрел на неё. Она положила папку на стол и вышла.';
+
+    expect(detectTenseShift(past)).toBeNull();
+    expect(buildProseQualityReport(past).issues.map(issue => issue.kind)).not.toContain(
+      'tense-shift'
+    );
+  });
+
+  it('сильное смешение времён даёт tense-shift с цитатой настоящего времени', () => {
+    const mixed =
+      'Она вошла в комнату. Он сел у окна. Она смотрит на дверь. Он пишет письмо.';
+    const info = detectTenseShift(mixed);
+
+    expect(info).not.toBeNull();
+    expect(info?.dominant).toBe('past');
+    expect(info?.quote).toBe('Она смотрит на дверь.');
+
+    const issue = buildProseQualityReport(mixed).issues.find(item => item.kind === 'tense-shift');
+    expect(issue?.severity).toBe('P1');
+    expect(issue?.quote).toContain('смотрит');
+  });
+
+  it('блок промпта показывает новые группы', () => {
+    const block = buildProseQualityBlock(BAD_SENSORY_PHRASE);
+
+    expect(block).toContain('Сенсорная абстракция:');
+    expect(block).toContain('Аппозиции-триады:');
+    expect(block).toContain('Двойные усилители:');
   });
 });

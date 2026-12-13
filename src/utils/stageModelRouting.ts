@@ -14,7 +14,7 @@
 
 import type { LLMProvider, ProviderConfig } from '../types/api';
 import type { Book } from '../types/book';
-import type { PipelineStage, StageModelRoute } from '../types/pipeline';
+import type { PipelineStage, PipelineStageKind, StageModelRoute } from '../types/pipeline';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { resolveEffectivePipeline } from './pipelineResolve';
 import { PROVIDER_SHORT_LABELS } from '../data/providers';
@@ -188,3 +188,28 @@ export function describeStageRoute(route: StageModelRoute | null | undefined): s
 
 /** Подписи провайдеров для маршрута этапа — общий справочник (`data/providers`). */
 export const ROUTE_PROVIDER_LABELS: Record<LLMProvider, string> = PROVIDER_SHORT_LABELS;
+
+/**
+ * Рекомендация для карточки этапа: какую модель и какой канал выбрать.
+ *
+ * Это ориентир, а не запрет: сильная модель на плане/финале и быстрая на прозе
+ * обычно дают лучший результат за те же деньги. Для внешнего чата рекомендация
+ * меняется — там важна не модель, а размер контекста и ручная правка.
+ */
+export function stageModelRecommendation(stage: Pick<PipelineStage, 'kind' | 'mode'>): string {
+  const byKind: Record<PipelineStageKind, string> = {
+    plan: 'План: модель с сильным рассуждением, температура 0.3–0.5. В чат — если API не держит структуру.',
+    prose: 'Текст: быстрая модель с сильным русским, температура 0.7–0.8. В чат — для больших правок.',
+    world: 'Мир: точная JSON-модель, температура 0.1–0.2. В чат — только если API не отвечает.',
+    analysis: 'Критика: сильная модель, низкая температура. В чат — для второго мнения.',
+    revision: 'Ревизия: сильная модель, низкая температура. В чат — для ручной правки.',
+  };
+  const base = byKind[stage.kind] ?? 'Модель этапа: как в настройках API.';
+  if (stage.mode === 'external') {
+    return `${base} Сейчас выбран внешний чат: промпт копируется вручную, API не тратится.`;
+  }
+  if (stage.mode === 'auto') {
+    return `${base} Авто: API, если есть ключ/адрес, иначе внешний чат.`;
+  }
+  return base;
+}

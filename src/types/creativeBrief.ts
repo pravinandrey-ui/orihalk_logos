@@ -80,9 +80,62 @@ function headingRemainder(line: string): string {
   return match[1].replace(/[*_`]/g, '').trim();
 }
 
+/**
+ * Местоимения, союзы и предлоги, с которых начинается продолжение описания,
+ * а не имя новой сущности. Общие для разбора брифа и гигиены сида.
+ */
+export const SENTENCE_START_WORDS = new Set([
+  'он', 'она', 'они', 'его', 'её', 'ее', 'их', 'это', 'этот', 'эта', 'эти',
+  'себя', 'себе', 'через', 'поэтому', 'потому', 'но', 'а', 'и', 'когда',
+  'пока', 'чтобы', 'так', 'также', 'затем', 'потом', 'однако', 'ведь',
+  'хотя', 'если', 'не', 'ни', 'уже', 'ещё', 'еще',
+]);
+
+/** Маркер пункта списка в начале строки: «1.», «2)», «-», «•». */
+const LIST_ITEM_MARKER = /^\s*(?:\d{1,2}\s*[.)\]:-]|[-–—*•·])\s+/;
+
+/**
+ * Консервативное узнавание строки-продолжения: строчное начало, местоимение
+ * или союз в начале и признаки настоящего предложения. Пункты со списочным
+ * маркером и явная структура «Имя — описание» продолжением не считаются —
+ * новые нумерованные/маркированные элементы остаются отдельными.
+ */
+export function isContinuationLine(line: string): boolean {
+  const text = line.replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
+  if (!text || LIST_ITEM_MARKER.test(text)) return false;
+
+  const firstToken = (text.match(/^[\p{L}][\p{L}\p{N}-]*/u)?.[0] || '').toLowerCase();
+  if (!firstToken) return false;
+  if (!/^\p{Ll}/u.test(text) && !SENTENCE_START_WORDS.has(firstToken)) return false;
+
+  // «Вера — хранительница…» — новый элемент, даже если первое слово совпало
+  // с местоимением/союзом («Аня — …», «И — …»).
+  if (/^.{1,60}?\s*(?:—|–|:|\()\s+/.test(text)) return false;
+
+  // Признак предложения: знак в конце, точка/многоточие внутри или запятая.
+  return /[.!?…,;:]$/.test(text) || /[.!?…]/.test(text.slice(0, -1)) || /,/.test(text);
+}
+
+/** Приклеивает строки-продолжения к предыдущей физической строке. */
+function mergeContinuationLines(lines: string[]): string[] {
+  const merged: string[] = [];
+  for (const line of lines) {
+    const text = line.trim();
+    if (!text) continue;
+    if (merged.length > 0 && isContinuationLine(text)) {
+      merged[merged.length - 1] += ` ${text}`;
+    } else {
+      merged.push(text);
+    }
+  }
+  return merged;
+}
+
 /** Делит тело раздела на под-элементы: строки, нумерация, маркеры, `;` и `·`. */
 function toListItems(lines: string[]): string[] {
-  const joined = lines.join('\n').trim();
+  // 0) Многосоставное описание может продолжаться на следующей строке без
+  //    маркера. Такая строка — не новая сущность, а хвост предыдущего пункта.
+  const joined = mergeContinuationLines(lines).join('\n').trim();
   if (!joined) return [];
 
   // 1) Нумерация «1.», «2)» и маркеры «-», «•», «·» — каждый элемент отдельно.

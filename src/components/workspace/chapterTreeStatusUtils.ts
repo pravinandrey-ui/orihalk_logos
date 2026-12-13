@@ -1,6 +1,5 @@
 import type { Book, Chapter } from '../../types/book';
 import { isChapterActualized } from '../../hooks/useBibleFreshness';
-import { isAssistantBook } from '../../utils/pipelineResolve';
 
 /**
  * Статусы глав: метаданные и вычисление статуса.
@@ -69,24 +68,16 @@ export interface ChapterStatusInfo {
 }
 
 /**
- * Статус главы: «Готово» — не про число изменений мира, а про провенанс Библии.
- * Пустой дифф Хранителя мира — валидный ответ («изменений нет»), поэтому
- * `entitiesChanged.length` оставлял такую главу навсегда «в процессе».
+ * Статус главы: текст и Библия — два разных факта.
  *
- * В контуре «Я пишу сам» критерий другой, и это не поблажка: текст пишет автор,
- * поэтому «Готово» = «текст есть», а отставшая Библия едет отдельной отметкой
- * `worldPending`. Прежнее правило делало каждую написанную главу вечной задачей —
- * ровно то, что автор ручного контура и не собирался решать.
+ * Раньше в обычном контуре «Готово» означало «Библия актуализирована», а текст
+ * без «Мира» висел «В процессе». Из-за этого ручная правка главы или отброшенная
+ * цитата делали готовую главу вечной задачей. Теперь «Готово» = «текст есть», а
+ * отставший «Мир» едет отдельной отметкой `worldPending`; подсказка объясняет,
+ * что запустить. Пустой дифф Хранителя мира — валидный ответ «изменений нет»,
+ * поэтому `entitiesChanged.length` по-прежнему не участвует.
  */
 export function getChapterStatus(chapter: Chapter, book: Book): ChapterStatusInfo {
   if (!chapter.content?.trim()) return { status: 'draft', worldPending: false };
-
-  if (isAssistantBook(book)) {
-    return { status: 'done', worldPending: !isChapterActualized(book, chapter) };
-  }
-
-  return {
-    status: isChapterActualized(book, chapter) ? 'done' : 'in_progress',
-    worldPending: false,
-  };
+  return { status: 'done', worldPending: !isChapterActualized(book, chapter) };
 }

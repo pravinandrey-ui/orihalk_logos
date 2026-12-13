@@ -161,3 +161,99 @@ describe('buildBriefSeed', () => {
     ]);
   });
 });
+
+/**
+ * Обрывки из реального брифа: продолжение описания пришло отдельными
+ * элементами. Они не должны стать новыми сущностями — только хвостом
+ * предыдущего описания.
+ */
+const FRAGMENTED_BRIEF: CreativeBrief = {
+  characters: [
+    'Аркадий — учитель математики, отец Полины.',
+    'Вера — хранительница памяти.',
+    'через её потерю снов он понимает цену «исправления».',
+    'Кира — наставница, знающая цену чистовика.',
+    'она не враг, а живая шкала потери.',
+    'Марина — коллега Аркадия.',
+    'Полина — дочь Аркадия.',
+    'Гриша — одноклассник Полины.',
+    'Аскольд — странник из исчезнувшего мира.',
+  ],
+  locations: [
+    'Школа №6 — место работы Аркадия.',
+    'Полевая, 44 — кухня.',
+    'Причал Теоремы — место договора.',
+    'Марена — город, платящий памятью.',
+    'Клиника — хранилище снов.',
+    'Кладбище — место встречи.',
+  ],
+};
+
+describe('buildBriefSeed: гигиена сущностей', () => {
+  const seed = buildBriefSeed(FRAGMENTED_BRIEF);
+  const fragmentStart = /^(он|она|они|его|её|ее|их|это|через|поэтому|но|а|и|когда|пока|чтобы)\b/i;
+
+  it('даёт ровно 7 персонажей и 6 локаций', () => {
+    expect(seed.characters).toHaveLength(7);
+    expect(seed.locations).toHaveLength(6);
+  });
+
+  it('не создаёт сущностей с пустым именем или именем-предложением', () => {
+    for (const entity of [...seed.characters, ...seed.locations]) {
+      expect(entity.name.trim().length).toBeGreaterThan(0);
+      expect(entity.name).toMatch(/^\p{Lu}/u);
+      expect(entity.name).not.toMatch(fragmentStart);
+      expect(entity.name).not.toMatch(/[.!?…]/);
+    }
+    expect(seed.characters.map(character => character.name)).toEqual([
+      'Аркадий',
+      'Вера',
+      'Кира',
+      'Марина',
+      'Полина',
+      'Гриша',
+      'Аскольд',
+    ]);
+  });
+
+  it('сохраняет продолжение в описании предыдущей сущности', () => {
+    expect(seed.characters.find(character => character.name === 'Вера')?.description).toContain(
+      'через её потерю снов он понимает цену «исправления».'
+    );
+    expect(seed.characters.find(character => character.name === 'Кира')?.description).toContain(
+      'она не враг, а живая шкала потери.'
+    );
+  });
+
+  it('схлопывает дубли по имени и выбрасывает обрывок без предыдущей сущности', () => {
+    const deduped = buildBriefSeed({
+      characters: [
+        'через её потерю снов он понимает цену «исправления».',
+        'Ирис — следователь',
+        'Ирис — знает цену чистовика',
+        'она не враг, а живая шкала потери.',
+      ],
+      locations: ['Порт', 'Порт — гавань'],
+    });
+
+    expect(deduped.characters.map(character => character.name)).toEqual(['Ирис']);
+    const description = deduped.characters[0].description;
+    expect(description).toContain('следователь');
+    expect(description).toContain('знает цену чистовика');
+    expect(description).toContain('она не враг');
+    expect(deduped.locations).toEqual([{ name: 'Порт', description: 'гавань' }]);
+  });
+
+  it('не считает именем предложение, но снимает типографскую точку с названия', () => {
+    expect(
+      splitNameAndDescription('через её потерю снов он понимает цену «исправления».')
+    ).toEqual({
+      name: '',
+      description: 'через её потерю снов он понимает цену «исправления».',
+    });
+    expect(splitNameAndDescription('Порт Кальвейн.')).toEqual({
+      name: 'Порт Кальвейн',
+      description: '',
+    });
+  });
+});

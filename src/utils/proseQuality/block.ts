@@ -18,6 +18,12 @@ const GROUPS: Array<{ label: string; kinds: ProseIssue['kind'][] }> = [
   { label: 'Клише и сравнения', kinds: ['simile-density', 'repeated-ngram'] },
   { label: 'Термины без опоры', kinds: ['unexplained-term'] },
   { label: 'Финал', kinds: ['cliche-ending'] },
+  { label: 'Сенсорная абстракция', kinds: ['abstract-sensory'] },
+  { label: 'Аппозиции-триады', kinds: ['appositive-triad'] },
+  { label: 'Двойные усилители', kinds: ['double-qualifier'] },
+  { label: 'Сравнения в абзаце', kinds: ['paragraph-simile-overload'] },
+  { label: 'Формулы в тексте', kinds: ['latex-math'] },
+  { label: 'Время повествования', kinds: ['tense-shift'] },
 ];
 
 function quoteFor(issue: ProseIssue): string {

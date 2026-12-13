@@ -170,9 +170,10 @@ export const ContinuousGenerationDialog: React.FC<DialogProps> = ({
     // Стартуем с фактических этапов книги; внутри прогона их можно снять.
     setStageIds(resolveRunStages(book).map(stage => stage.id));
     // Дефолт — до финала: пользователь открывает диалог с готовым размером прогона.
-    setChaptersToGenerate(
-      book ? Math.max(1, assessFinaleDistance(book).remaining) : Math.max(1, base.targetChapterCount)
-    );
+    const remaining = book
+      ? Math.max(1, assessFinaleDistance(book).remaining)
+      : Math.max(1, base.targetChapterCount);
+    setChaptersToGenerate(remaining);
     // Старт — с первой главы без текста, а не с активной.
     setStartNumber(resolveFrontierChapterNumber(book));
     setPauseBetweenChapters(base.pauseBetweenChapters);
@@ -180,7 +181,9 @@ export const ContinuousGenerationDialog: React.FC<DialogProps> = ({
       base.pauseBeforeRevision ?? useSettingsStore.getState().pauseBeforeRevision
     );
     setPauseBeforeProse(base.pauseBeforeProse === true);
-    setPassAllIdeas(false);
+    // Полный прогон не должен вставать на «Идеи → глава N»: автор уже выбрал
+    // генерацию книги, а не пошаговый разбор идей. Один чекбокс можно снять.
+    setPassAllIdeas(remaining > 1);
     setSkipRevisionWhenClean(getSkipRevisionWhenClean());
     // Режим — из книги: второго источника (пункта «Зависимая цепочка») нет.
     setMode(base.dependentMode ? 'dependent' : 'static');

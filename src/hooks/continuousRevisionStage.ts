@@ -32,8 +32,8 @@ import { MAX_PATCHES } from '../utils/patchApplier';
 import { acceptRevision } from '../utils/revisionAccept';
 import { checkRevisionIntegrity } from '../utils/revisionIntegrity';
 import { checkRevisionBudget } from '../utils/revisionBudget';
-import { compareProseQuality, proseThresholdsForLevel } from '../utils/proseQuality';
-import { resolveHumanizationLevel } from '../utils/humanizationLevel';
+import { compareProseQuality } from '../utils/proseQuality';
+import { resolveQualityProfile, toProseQualityOptions } from '../utils/qualityProfile';
 import { resolveBookPipeline } from '../utils/pipelineResolve';
 import { LEAN_PIPELINE_ID } from '../data/pipelines';
 import { filterBriefToDefaultTriage } from '../utils/revisionTriage';
@@ -400,9 +400,11 @@ export async function runRevisionStage(
   // Детерминированный стоп-сигнал: даже если критик не вызван, автор видит в
   // журнале, что ревизия добавила сравнений/клише. Это предупреждение, а не
   // запрет: решение всё равно за автором.
-  const proseDelta = compareProseQuality(contentBeforeRevision, revised, {
-    thresholds: proseThresholdsForLevel(resolveHumanizationLevel(book)),
-  });
+  const proseDelta = compareProseQuality(
+    contentBeforeRevision,
+    revised,
+    toProseQualityOptions(resolveQualityProfile(book))
+  );
   if (proseDelta.worse) {
     pushRunEvent({
       kind: 'warning',

@@ -28,6 +28,7 @@ import type { ReviewComment, ReviewCommentStatus } from '../types/reviewComment'
 import { BriefSeed } from '../utils/briefSeed';
 import { applyBriefSeedToBook } from '../utils/briefSeedApply';
 import { ExtractedEntityDiff } from '../types/agent';
+import type { RejectedDiffRecord } from '../types/revision';
 import { BookSummaries } from '../types/summary';
 import { ContinuationOptions, buildContinuationSeed } from '../utils/bookSummary';
 import { Pipeline } from '../types/pipeline';
@@ -409,7 +410,11 @@ export interface BookState
   deleteChapter: (chapterId: string) => void;
   /** Изменяет порядок глав (drag-and-drop в дереве глав). */
   reorderChapters: (fromIndex: number, toIndex: number) => void;
-  updateChapterTitle: (chapterId: string, title: string) => void;
+  updateChapterTitle: (
+    chapterId: string,
+    title: string,
+    options?: { source?: 'author' | 'ai' }
+  ) => void;
 
   // Actions: Провенанс прогона и оценки (раздел «Аналитика»)
   /**
@@ -464,6 +469,8 @@ export interface BookState
     diff: ExtractedEntityDiff,
     options?: { actualize?: boolean }
   ) => void;
+  /** Сохранить/очистить записи «Мира», отброшенные проверкой цитат. */
+  setChapterWorldRejected: (chapterId: string, rejected: RejectedDiffRecord[]) => void;
   /**
    * Отменить последнее применение изменений мира: возвращает снимок `entities`,
    * лог главы и маркеры Библии. `false` — отменять нечего.
@@ -1135,7 +1142,7 @@ export const useBookStore = create<BookState>((set, get) => ({
           })
         : '';
       const title =
-        autoTitle && isDefaultChapterTitle(ch.title, ch.number)
+        autoTitle && !ch.titleLocked && isDefaultChapterTitle(ch.title, ch.number)
           ? autoTitle
           : normalizeChapterTitle(ch.title, ch.title);
       return withReconciledIdeas(
@@ -1712,15 +1719,21 @@ export const useBookStore = create<BookState>((set, get) => ({
     });
   },
 
-  updateChapterTitle: (chapterId, title) => {
+  updateChapterTitle: (chapterId, title, options) => {
     const current = get().currentBook;
     if (!current) return;
 
-    const chapters = current.chapters.map(ch =>
-      ch.id === chapterId
-        ? { ...ch, title: normalizeChapterTitle(title, ch.title) }
-        : ch
-    );
+    const chapters = current.chapters.map(ch => {
+      if (ch.id !== chapterId) return ch;
+      // Авторское название — контракт: Plan/World могут предложить своё, но не
+      // перезаписать уже выбранное. Правка автором снова разрешает и фиксирует.
+      if (options?.source === 'ai' && ch.titleLocked) return ch;
+      return {
+        ...ch,
+        title: normalizeChapterTitle(title, ch.title),
+        ...(options?.source === 'author' ? { titleLocked: true } : {}),
+      };
+    });
 
     const updated: Book = { ...current, chapters, updatedAt: Date.now() };
     saveBookToStorage(updated);

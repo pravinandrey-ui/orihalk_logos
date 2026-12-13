@@ -13,7 +13,19 @@ export type ProseIssueKind =
   | 'simile-density'
   | 'repeated-ngram'
   | 'unexplained-term'
-  | 'cliche-ending';
+  | 'cliche-ending'
+  /** Сенсорный маркер рядом с абстрактным существительным. */
+  | 'abstract-sensory'
+  /** «— смесью A, B и C», где хотя бы один элемент абстрактный. */
+  | 'appositive-triad'
+  /** «тот самый», «ни с чем не спутаемый», «особенный», «уникальный». */
+  | 'double-qualifier'
+  /** Больше similePerParagraph сравнений в одном абзаце. */
+  | 'paragraph-simile-overload'
+  /** `$...$`, `\cup`, `\frac`, `P(A` и подобная формульная нотация. */
+  | 'latex-math'
+  /** Смесь прошедшего и настоящего времени выше порога. */
+  | 'tense-shift';
 
 export type ProseSeverity = 'P0' | 'P1' | 'P2';
 
@@ -81,6 +93,12 @@ export interface ProseQualityThresholds {
   repeatedNgramSize: number;
   /** Окно после термина, в котором ищем объяснение. */
   unexplainedTermWindow: number;
+  /** Окно в токенах между сенсорным маркером и абстрактным существительным. */
+  abstractSensoryWindow?: number;
+  /** Сколько сравнений в одном абзаце считать перегрузом. */
+  similePerParagraph?: number;
+  /** Доля времени меньшинства, при которой сообщаем о смешении времён. */
+  tenseShiftRatio?: number;
 }
 
 export interface ProseQualityOptions {
@@ -91,6 +109,11 @@ export interface ProseQualityOptions {
    * механизм на конкретном «продление на неопределённый срок».
    */
   terms?: string[];
+  /**
+   * Серьёзность `abstract-sensory`. По умолчанию P1; жанр/профиль может
+   * поднять до P0 или полностью выключить проверку (`off`).
+   */
+  abstractSensorySeverity?: 'P0' | 'P1' | 'off';
 }
 
 export interface ProseChapterInput {

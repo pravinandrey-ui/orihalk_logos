@@ -4,10 +4,16 @@ import {
   countSmellMarkers,
   countSmellTemplates,
   countWords,
+  detectTenseShift,
   findAbstractOpening,
+  findAbstractSensory,
+  findAppositiveTriads,
   findClicheEnding,
+  findDoubleQualifiers,
   findFirstSmellTemplate,
+  findLatexMath,
   findRepeatedNgrams,
+  findSimileOverloadedParagraphs,
   findUnexplainedTerms,
   splitSentences,
 } from './patterns';
@@ -34,6 +40,9 @@ export const DEFAULT_PROSE_THRESHOLDS: ProseQualityThresholds = {
   repeatedNgramMinCount: 3,
   repeatedNgramSize: 4,
   unexplainedTermWindow: 220,
+  abstractSensoryWindow: 8,
+  similePerParagraph: 1,
+  tenseShiftRatio: 0.25,
 };
 
 function resolveThresholds(options: ProseQualityOptions): ProseQualityThresholds {
@@ -175,6 +184,83 @@ export function buildProseQualityReport(
       quote: ending.quote,
       start: ending.start,
       end: ending.end,
+    });
+  }
+
+  // Новые детекторы P0-4. Жанр управляет только серьёзностью и порогами —
+  // сами признаки остаются общими для всех профилей.
+  const abstractSensorySeverity = options.abstractSensorySeverity ?? 'P1';
+  if (abstractSensorySeverity !== 'off') {
+    for (const location of findAbstractSensory(text, thresholds.abstractSensoryWindow)) {
+      issues.push({
+        kind: 'abstract-sensory',
+        severity: abstractSensorySeverity,
+        message:
+          'Сенсорный образ описан абстрактным понятием. Запах/вкус/звук должен вести к физической детали, а не к «усталости» или «надежде».',
+        quote: location.quote,
+        start: location.start,
+        end: location.end,
+      });
+    }
+  }
+
+  for (const location of findAppositiveTriads(text)) {
+    issues.push({
+      kind: 'appositive-triad',
+      severity: 'P1',
+      message:
+        'Аппозиция «— смесь/сочетание … A, B и C» перегружена и содержит абстракцию. Разбейте её на конкретные наблюдаемые детали.',
+      quote: location.quote,
+      start: location.start,
+      end: location.end,
+    });
+  }
+
+  for (const location of findDoubleQualifiers(text)) {
+    issues.push({
+      kind: 'double-qualifier',
+      severity: 'P2',
+      message:
+        'Двойной усилитель («тот самый», «ни с чем не спутаемый», «особенный», «уникальный») не заменяет точную деталь. Оставьте одно определение или покажите признак.',
+      quote: location.quote,
+      start: location.start,
+      end: location.end,
+    });
+  }
+
+  for (const location of findSimileOverloadedParagraphs(text, thresholds.similePerParagraph)) {
+    issues.push({
+      kind: 'paragraph-simile-overload',
+      severity: 'P1',
+      message: `В абзаце больше ${thresholds.similePerParagraph} сравнения. Сравнения в одном абзаце спорят друг с другом — оставьте одно самое точное.`,
+      quote: location.quote,
+      start: location.start,
+      end: location.end,
+    });
+  }
+
+  for (const location of findLatexMath(text)) {
+    issues.push({
+      kind: 'latex-math',
+      severity: 'P0',
+      message:
+        'В прозе формульная нотация ($...$, \\cup, \\frac, P(A …)). Перепишите словами или вынесите в приложение.',
+      quote: location.quote,
+      start: location.start,
+      end: location.end,
+    });
+  }
+
+  const tenseShift = detectTenseShift(text, thresholds.tenseShiftRatio);
+  if (tenseShift) {
+    const share = Math.round(tenseShift.ratio * 100);
+    issues.push({
+      kind: 'tense-shift',
+      severity: 'P1',
+      message: `Доминирующее время — ${tenseShift.dominant === 'past' ? 'прошедшее' : 'настоящее'}, но форм другого времени ${share}%. Проверьте, не сбилось ли время повествования.`,
+      quote: tenseShift.quote,
+      start: tenseShift.start,
+      end: tenseShift.end,
     });
   }
 

@@ -2,6 +2,7 @@ import { EntitiesState } from './entities';
 import { CreativeBrief } from './creativeBrief';
 import { Pipeline } from './pipeline';
 import { FinaleConfig } from './finale';
+import type { BookCanon } from './canon';
 import { BookSummaries } from './summary';
 import type { Chapter } from './chapter';
 import type { AuthorStyleProfile } from '../data/schemas';
@@ -287,6 +288,8 @@ export interface Book {
    * нормализуется в `autoFinalize: true`.
    */
   finaleConfig?: FinaleConfig;
+  /** Канон книги: время, POV, лексикон и жёсткие бытовые факты. */
+  canon?: BookCanon;
   /** Per-book переопределение пайплайна (порядок/состав/промпты этапов). */
   pipeline?: Pipeline;
   /**

@@ -1,4 +1,4 @@
-import { CreativeBrief } from '../types/creativeBrief';
+import { CreativeBrief, SENTENCE_START_WORDS } from '../types/creativeBrief';
 
 /**
  * Детерминированная «структура из брифа»: болванки глав, сюжетные линии/арки,
@@ -36,21 +36,114 @@ function shortTitle(text: string, fallback: string): string {
 }
 
 /**
+ * Похоже ли имя на имя, а не на обрывок предложения.
+ *
+ * Имя — 1–4 слова с заглавной, без знаков предложения и без местоимений/союзов
+ * в начале. Декоративная точка («Порт Кальвейн.») снимается вызывающим кодом
+ * до проверки, чтобы не терять нормальные названия из брифа.
+ */
+export function isPlausibleEntityName(name: string): boolean {
+  const text = name.replace(/\s+/g, ' ').trim().replace(/[.!?…]+$/, '').trim();
+  if (!text) return false;
+
+  const words = text.split(' ');
+  if (words.length > 4) return false;
+  if (!/^\p{Lu}/u.test(text)) return false;
+  if (SENTENCE_START_WORDS.has(words[0].toLowerCase())) return false;
+  if (/[.!?…]/.test(text)) return false;
+  return true;
+}
+
+/**
  * Делит элемент списка на «имя» и «описание» по разделителям `—`, `–`, `:` и `(`.
  * «Иван — протагонист» → `{ name: 'Иван', description: 'протагонист' }`. Если
- * разделителя нет, описание пустое, а вся строка остаётся именем.
+ * разделителя нет, описание пустое. Строка, которая похожа на продолжение
+ * предложения, именем не становится: она возвращается как описание без имени
+ * и приклеивается к предыдущей сущности в `buildBriefSeed`.
  */
 export function splitNameAndDescription(item: string): { name: string; description: string } {
   const text = (item || '').replace(/\s+/g, ' ').trim();
   if (!text) return { name: '', description: '' };
 
   const match = text.match(/^(.+?)\s*(?:—|–|:|\(|\s-\s)\s*(.+)$/);
-  if (!match) return { name: text, description: '' };
+  let name = text;
+  let description = '';
+  if (match) {
+    const candidateName = match[1].trim();
+    const candidateDescription = match[2].replace(/\)\s*$/, '').trim();
+    if (candidateName && candidateDescription) {
+      name = candidateName;
+      description = candidateDescription;
+    }
+  }
 
-  const name = match[1].trim();
-  const description = match[2].replace(/\)\s*$/, '').trim();
-  if (!name || !description) return { name: text, description: '' };
+  // Точка в конце названия — типографский мусор, а не часть имени.
+  name = name.replace(/\s*[.!?…]+$/, '').trim();
+  if (!isPlausibleEntityName(name)) {
+    return { name: '', description: text };
+  }
   return { name, description };
+}
+
+/** Ключ имени для дедупа: регистр, `ё/е` и знаки не различают дубли. */
+function entityNameKey(name: string): string {
+  return name
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/[.,;:!?…«»"'`]/g, '')
+    .trim();
+}
+
+/** Склеивает описания, не теряя текст. */
+function joinDescriptions(...parts: string[]): string {
+  return parts.map(part => (part || '').trim()).filter(Boolean).join(' ').trim();
+}
+
+/**
+ * Нормализация списка именованных сущностей: обрывки без имени приклеиваются
+ * к предыдущему описанию, дубли по имени схлопываются, пустые имена не
+ * создают сущность. Порядок и `Book.creativeBrief` не меняются.
+ */
+export function dedupeEntities(
+  items: Array<{ name: string; description: string }>
+): Array<{ name: string; description: string }> {
+  const result: Array<{ name: string; description: string }> = [];
+  for (const item of items) {
+    const rawName = (item.name || '').trim();
+    const description = (item.description || '').trim();
+    const name = rawName.replace(/\s*[.!?…]+$/, '').trim();
+
+    if (!name || !isPlausibleEntityName(name)) {
+      // Нет имени — это хвост предыдущего описания. Если предыдущего нет,
+      // обрывок выбрасывается: новой сущности из него не будет.
+      const orphan = joinDescriptions(name || rawName, description);
+      if (orphan && result.length > 0) {
+        const prev = result[result.length - 1];
+        prev.description = joinDescriptions(prev.description, orphan);
+      }
+      continue;
+    }
+
+    const key = entityNameKey(name);
+    const existing = result.find(entity => entityNameKey(entity.name) === key);
+    if (existing) {
+      existing.description = joinDescriptions(existing.description, description);
+      continue;
+    }
+    result.push({ name, description });
+  }
+  return result;
+}
+
+/** Гигиена сида: убирает имена-предложения и дубли в персонажах и локациях. */
+export function normalizeBriefSeed(seed: BriefSeed): BriefSeed {
+  return {
+    ...seed,
+    characters: dedupeEntities(seed.characters),
+    locations: dedupeEntities(seed.locations),
+  };
 }
 
 /** Доводит список глав до точного числа, оставляя финал последним. */
@@ -161,19 +254,19 @@ export function buildBriefSeed(
 
   // --- Персонажи / локации ---
   // Элементы вида «Иван — протагонист» раскладываются на имя и роль; первому
-  // персонажу в описание идёт арка, если своей роли в брифе не было.
-  const arcText = brief.arc?.trim();
-  seed.characters = (brief.characters || [])
-    .map(item => splitNameAndDescription(item))
-    .filter(item => !!item.name)
-    .map((item, idx) => ({
-      name: item.name,
-      description: item.description || (idx === 0 && arcText ? arcText : ''),
-    }));
+  // персонажу в описание идёт арка, если своей роли в брифе не было. Перед этим
+  // нормализуем список: обрывки приклеиваются к предыдущему описанию, дубли
+  // схлопываются, сущности с пустым именем не создаются.
+  seed.characters = (brief.characters || []).map(item => splitNameAndDescription(item));
+  seed.locations = (brief.locations || []).map(item => splitNameAndDescription(item));
 
-  seed.locations = (brief.locations || [])
-    .map(item => splitNameAndDescription(item))
-    .filter(item => !!item.name);
+  const normalized = normalizeBriefSeed(seed);
+  const arcText = brief.arc?.trim();
+  seed.characters = normalized.characters.map((item, idx) => ({
+    name: item.name,
+    description: item.description || (idx === 0 && arcText ? arcText : ''),
+  }));
+  seed.locations = normalized.locations;
 
   return seed;
 }

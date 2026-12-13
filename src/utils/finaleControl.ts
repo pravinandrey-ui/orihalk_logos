@@ -339,8 +339,12 @@ export function assessFinaleApproach(book: Book, chapterNumber: number): FinaleA
   const hasText = chapterText.length > 0;
   const share = distance.target > 0 ? distance.written / distance.target : 0;
 
+  // Цель достигнута и последняя глава уже написана: план завершения больше не
+  // нужен. Без этого финализатор повторно открывался после главы 16, хотя
+  // финальная глава уже была на месте.
+  const targetReached = distance.target > 0 && distance.written >= distance.target;
   const phase: FinaleApproachPhase | null =
-    openMainThreads === 0 || !hasText
+    targetReached || openMainThreads === 0 || !hasText
       ? null
       : distance.written >= distance.target - 1
         ? 'finale'

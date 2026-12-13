@@ -34,6 +34,15 @@ describe('normalizeChapterTitle', () => {
     expect(normalizeChapterTitle('  «тихий маяк»')).toBe('Тихий маяк');
   });
 
+  it('ставит запятую перед придаточным «где/который»', () => {
+    expect(normalizeChapterTitle('Лес где лжёт вероятность')).toBe(
+      'Лес, где лжёт вероятность'
+    );
+    expect(normalizeChapterTitle('Лес, где лжёт вероятность')).toBe(
+      'Лес, где лжёт вероятность'
+    );
+  });
+
   it('режет название до семи слов по границе слова', () => {
     const raw = 'Та ночь когда всё изменилось и никто не пожалел о случившемся';
     const title = normalizeChapterTitle(raw);

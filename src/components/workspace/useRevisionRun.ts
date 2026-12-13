@@ -24,8 +24,8 @@ import type {
 } from '../../types/revision';
 import { checkRevisionIntegrity } from '../../utils/revisionIntegrity';
 import { checkRevisionBudget } from '../../utils/revisionBudget';
-import { compareProseQuality, proseThresholdsForLevel } from '../../utils/proseQuality';
-import { resolveHumanizationLevel } from '../../utils/humanizationLevel';
+import { compareProseQuality } from '../../utils/proseQuality';
+import { resolveQualityProfile, toProseQualityOptions } from '../../utils/qualityProfile';
 import { checkRevisionApplyTarget } from '../../utils/revisionApplyGuard';
 import { isMarkupOnlyChange } from '../../utils/textVersion';
 import { applyRevisionPatches } from '../../utils/patchApplier';
@@ -255,7 +255,7 @@ export function useRevisionRun(args: {
       };
       // Симптомы прозы — второй, детерминированный судья рядом с критиком.
       const prose = compareProseQuality(original, revised, {
-        thresholds: proseThresholdsForLevel(resolveHumanizationLevel(currentBook)),
+        ...toProseQualityOptions(resolveQualityProfile(currentBook)),
       });
 
       // Сравнение текста без оценок: ревизия — главное, оценка — надстройка.

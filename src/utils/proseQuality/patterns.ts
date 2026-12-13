@@ -10,7 +10,7 @@ import type { ProseLocation, RepeatedNgram } from './types';
 
 const WORD_RE = /[\p{L}\p{M}\d-]+/gu;
 const SENTENCE_RE = /[^.!?…]+[.!?…]*/gu;
-const PARAGRAPH_RE = /\n{2,}/u;
+const PARAGRAPH_RE = /\n{2,}/gu;
 
 const SMILE_TOKENS = new Set([
   'как',
@@ -23,6 +23,9 @@ const SMILE_TOKENS = new Set([
   'похожи',
   'наподобие',
 ]);
+
+/** «напоминать» и формы — тоже сравнение, даже без «как». */
+const SIMILE_STEM = 'напомина';
 
 /**
  * Абстрактные существительные, с которых начинать книгу рискованно: читатель
@@ -179,7 +182,9 @@ export function countSmellTemplates(text: string): number {
 }
 
 export function countSimiles(text: string): number {
-  return tokenizeWords(text).filter(word => SMILE_TOKENS.has(word)).length;
+  return tokenizeWords(text).filter(
+    word => SMILE_TOKENS.has(word) || word.startsWith(SIMILE_STEM)
+  ).length;
 }
 
 export function findAbstractOpening(text: string): ProseLocation | null {
@@ -271,4 +276,417 @@ export function findRepeatedNgrams(
     .filter(([, count]) => count >= minCount)
     .map(([textValue, count]) => ({ text: textValue, count }))
     .sort((left, right) => right.count - left.count || left.text.localeCompare(right.text));
+}
+
+/* ------------------------------------------------------------------------- *
+ * Детекторы P0-4.
+ *
+ * Всё ниже — детерминированные признаки на той же чистой строке: никаких
+ * сторов, моделей и жанровых данных. Жанр решает только пороги и серьёзность
+ * через `ProseQualityOptions`, а не через содержимое этих функций.
+ * ------------------------------------------------------------------------- */
+
+interface TextSpan {
+  text: string;
+  start: number;
+  end: number;
+}
+
+interface OffsetToken extends TextSpan {
+  word: string;
+}
+
+function tokenizeWordsWithOffsets(text: string): OffsetToken[] {
+  const tokens: OffsetToken[] = [];
+  for (const match of text.matchAll(WORD_RE)) {
+    const start = match.index ?? 0;
+    tokens.push({
+      word: match[0].toLocaleLowerCase('ru-RU'),
+      text: match[0],
+      start,
+      end: start + match[0].length,
+    });
+  }
+  return tokens;
+}
+
+function trimmedMatch(text: string, match: RegExpMatchArray): TextSpan | null {
+  const raw = match[0];
+  const offset = match.index ?? 0;
+  const leading = raw.length - raw.trimStart().length;
+  const trailing = raw.length - raw.trimEnd().length;
+  const start = offset + leading;
+  const end = offset + raw.length - trailing;
+  if (end <= start) return null;
+  return { text: text.slice(start, end), start, end };
+}
+
+function splitSentencesWithOffsets(text: string): TextSpan[] {
+  const spans: TextSpan[] = [];
+  for (const match of text.matchAll(SENTENCE_RE)) {
+    const span = trimmedMatch(text, match);
+    if (span) spans.push(span);
+  }
+  return spans;
+}
+
+function splitParagraphsWithOffsets(text: string): TextSpan[] {
+  const spans: TextSpan[] = [];
+  for (const match of text.matchAll(PARAGRAPH_RE)) {
+    const span = trimmedMatch(text, match);
+    if (span) spans.push(span);
+  }
+  // `split` returns the whole string when there is no separator — `matchAll`
+  // returns nothing. Keep the same behaviour for the offset-based variant.
+  if (spans.length === 0 && text.trim()) {
+    const leading = text.length - text.trimStart().length;
+    const trailing = text.length - text.trimEnd().length;
+    spans.push({ text: text.trim(), start: leading, end: text.length - trailing });
+  }
+  return spans;
+}
+
+function matchesStems(word: string, stems: readonly string[]): boolean {
+  return stems.some(stem => word.startsWith(stem));
+}
+
+/**
+ * Маркеры физического ощущения. Сюда намеренно не попадают «красиво»,
+ * «странно» и прочие оценки: сенсорная позиция — только то, что можно
+ * увидеть/услышать/почувствовать телом.
+ */
+const SENSORY_STEMS = [
+  'пахн',
+  'пахл',
+  'запах',
+  'аромат',
+  'вкус',
+  'звук',
+  'тишин',
+  'холод',
+  'тепл',
+  'шум',
+  'шепот',
+  'эхо',
+] as const;
+
+/**
+ * Абстрактные существительные в сенсорной позиции. Основа слова suffices:
+ * «запах усталости», «вкус надежды», «тишина одиночества».
+ */
+const ABSTRACT_SENSORY_STEMS = [
+  'усталост',
+  'надежд',
+  'одиночеств',
+  'страх',
+  'врем',
+  'памят',
+  'тишин',
+  'радост',
+  'судьб',
+  'тоск',
+  'тревог',
+  'груст',
+  'печал',
+  'отчая',
+  'счасть',
+  'страдан',
+  'сочувств',
+  'удивл',
+  'восторг',
+  'гнев',
+  'ярост',
+  'ужас',
+  'стыд',
+  'свобод',
+  'мысл',
+  'чувств',
+  'правд',
+  'власт',
+  'выбор',
+  'решени',
+  'приказ',
+  'жизн',
+  'смерт',
+  'вечност',
+  'смысл',
+  'мечт',
+] as const;
+
+/** Короткие и омонимичные слова задаём точными формами. */
+const ABSTRACT_SENSORY_WORDS = new Set([
+  'любовь',
+  'любви',
+  'любовью',
+  'любови',
+  'боль',
+  'боли',
+  'болью',
+  'болей',
+  'вина',
+  'вины',
+  'вине',
+  'вину',
+  'виной',
+  'воля',
+  'воли',
+  'волю',
+  'волей',
+  'цена',
+  'цены',
+  'цене',
+  'цену',
+  'ценой',
+  'год',
+  'года',
+  'году',
+  'годов',
+  'сон',
+  'сна',
+  'сну',
+  'сном',
+]);
+
+/** «страховка», «памятник» и т. п. — не абстракции в сенсорной позиции. */
+const ABSTRACT_SENSORY_EXCLUDES = ['страхов', 'памятник'] as const;
+
+function isAbstractSensoryWord(word: string): boolean {
+  if (!word) return false;
+  if (ABSTRACT_SENSORY_WORDS.has(word)) return true;
+  if (matchesStems(word, ABSTRACT_SENSORY_EXCLUDES)) return false;
+  return matchesStems(word, ABSTRACT_SENSORY_STEMS);
+}
+
+export const DEFAULT_ABSTRACT_SENSORY_WINDOW = 8;
+
+/**
+ * «пахло … усталости»: сенсорный маркер и абстрактное существительное в
+ * окне нескольких токенов. Цитируем всё предложение — автору важно увидеть
+ * всю перегруженную конструкцию, а не только два слова.
+ */
+export function findAbstractSensory(
+  text: string,
+  window = DEFAULT_ABSTRACT_SENSORY_WINDOW
+): ProseLocation[] {
+  const found: ProseLocation[] = [];
+
+  for (const sentence of splitSentencesWithOffsets(text)) {
+    const tokens = tokenizeWordsWithOffsets(sentence.text);
+    const sensoryIndices = tokens.flatMap((token, index) =>
+      matchesStems(token.word, SENSORY_STEMS) ? [index] : []
+    );
+    const abstractIndices = tokens.flatMap((token, index) =>
+      isAbstractSensoryWord(token.word) ? [index] : []
+    );
+
+    const hit = sensoryIndices.some(sensory =>
+      abstractIndices.some(
+        abstract => abstract !== sensory && Math.abs(abstract - sensory) <= window
+      )
+    );
+    if (hit) {
+      found.push({ quote: sentence.text, start: sentence.start, end: sentence.end });
+    }
+  }
+
+  return found;
+}
+
+const APPOSITIVE_RE =
+  /(?<![\p{L}\p{M}])(?:—|–)\s*(?:смесь|сочетание|комбинация|букет)[а-яё]*/giu;
+const CLAUSE_START_RE = /^(?:что|чтобы|где|когда|если|хотя|потому|зачем)(?![а-яё])/iu;
+
+/**
+ * «— смесью линолеума, чужой пыли и надежды»: три и более элемента после
+ * «смесь/сочетание/комбинация/букет», хотя бы один — абстракция. Без
+ * абстракции это бытовая конкретика и замечания нет.
+ */
+export function findAppositiveTriads(text: string): ProseLocation[] {
+  const found: ProseLocation[] = [];
+
+  for (const sentence of splitSentencesWithOffsets(text)) {
+    for (const match of sentence.text.matchAll(APPOSITIVE_RE)) {
+      const tail = sentence.text.slice((match.index ?? 0) + match[0].length);
+      const items = tail
+        .split(/\s*,\s*|\s+и\s+/u)
+        .map(item => item.trim())
+        .filter(item => item.length > 0 && !CLAUSE_START_RE.test(item));
+      if (items.length < 3) continue;
+      if (!items.some(item => tokenizeWords(item).some(isAbstractSensoryWord))) continue;
+
+      found.push({ quote: sentence.text, start: sentence.start, end: sentence.end });
+      break;
+    }
+  }
+
+  return found;
+}
+
+const DOUBLE_QUALIFIER_RE =
+  /(?<![\p{L}\p{M}])(?:тот\s+самый|ни\s+с\s+чем\s+не\s+спутаем[а-яё]*|особенн[а-яё]*|уникальн[а-яё]*)(?![\p{L}\p{M}])/giu;
+
+/** Двойной усилитель: фраза целиком, без предложения вокруг. */
+export function findDoubleQualifiers(text: string): ProseLocation[] {
+  return [...text.matchAll(DOUBLE_QUALIFIER_RE)].map(match => {
+    const start = match.index ?? 0;
+    return { quote: match[0], start, end: start + match[0].length };
+  });
+}
+
+/**
+ * Бюджет сравнений на абзац: «как … как …» в одном абзаце уже перегруз,
+ * даже если общая плотность по главе в норме.
+ */
+export function findSimileOverloadedParagraphs(
+  text: string,
+  maxPerParagraph = 1
+): ProseLocation[] {
+  return splitParagraphsWithOffsets(text)
+    .filter(paragraph => countSimiles(paragraph.text) > maxPerParagraph)
+    .map(paragraph => ({
+      quote: paragraph.text,
+      start: paragraph.start,
+      end: paragraph.end,
+    }));
+}
+
+const LATEX_PATTERNS: readonly RegExp[] = [
+  /\$[^$\n]+\$/g,
+  /\\(?:cup|cap|cdot|frac|sqrt|sum|int|prod|geq|leq|neq|times|infty|alpha|beta|gamma|delta|pi|theta|lambda|mu|sigma|phi|omega|in|notin|subset|subseteq|supset|forall|exists|partial|nabla)\b/g,
+  /\bP\s*\(/g,
+];
+
+/** Формульная нотация в прозе. Перекрывающиеся совпадения склеиваем в одно. */
+export function findLatexMath(text: string): ProseLocation[] {
+  const spans: TextSpan[] = [];
+
+  for (const pattern of LATEX_PATTERNS) {
+    for (const match of text.matchAll(pattern)) {
+      const start = match.index ?? 0;
+      spans.push({ text: match[0], start, end: start + match[0].length });
+    }
+  }
+
+  spans.sort((left, right) => left.start - right.start || right.end - left.end);
+  const merged: TextSpan[] = [];
+  for (const span of spans) {
+    const last = merged.at(-1);
+    if (last && span.start <= last.end) {
+      last.end = Math.max(last.end, span.end);
+      continue;
+    }
+    merged.push({ ...span });
+  }
+
+  return merged.map(({ text: quote, start, end }) => ({ quote, start, end }));
+}
+
+const PAST_VERB_RE =
+  /(?<![\p{L}\p{M}])(?:[а-яё]{2,}(?:лся|лась|лось|лись)|[а-яё]{2,}(?:л|ла|ло|ли))(?![\p{L}\p{M}])/giu;
+// `-ем` намеренно исключено: «чаем», «крем» и т. п. — не глаголы.
+const PRESENT_VERB_RE =
+  /(?<![\p{L}\p{M}])(?:есть|[а-яё]{2,}(?:ет|ут|ют|ат|ят|ит|ешь|ете|ите))(?![\p{L}\p{M}])/giu;
+
+/** Существительные с теми же окончаниями, что у глаголов. */
+const PAST_NON_VERBS = new Set([
+  'стул',
+  'стол',
+  'пол',
+  'кол',
+  'угол',
+  'мал',
+  'гол',
+  'дол',
+  'вол',
+  'зал',
+  'вал',
+  'бокал',
+  'канал',
+  'терминал',
+  'кристалл',
+  'пенал',
+]);
+const PRESENT_NON_VERBS = new Set([
+  'институт',
+  'результат',
+  'автомат',
+  'аппарат',
+  'сенат',
+  'формат',
+  'комплект',
+  'контакт',
+  'экспонат',
+  'будет',
+  'будут',
+  'буду',
+  'будешь',
+  'будете',
+  // Причастия на -ит — не формы настоящего времени.
+  'отбит',
+  'убит',
+  'забит',
+  'набит',
+  'прибит',
+]);
+
+function countVerbForms(text: string, pattern: RegExp, exclude: Set<string>): number {
+  let count = 0;
+  for (const match of text.matchAll(pattern)) {
+    if (!exclude.has(match[0].toLocaleLowerCase('ru-RU'))) count += 1;
+  }
+  return count;
+}
+
+export interface TenseShiftInfo {
+  dominant: 'past' | 'present';
+  past: number;
+  present: number;
+  /** Доля времени меньшинства среди всех найденных глагольных форм. */
+  ratio: number;
+  /** Первое предложение в настоящем времени — якорь для замечания. */
+  quote: string;
+  start: number;
+  end: number;
+}
+
+/**
+ * Эвристика доминирующего времени. Повтор отчёт делает только при сильном
+ * смешении: обе формы представлены минимум два раза и меньшинство даёт не
+ * меньше `minRatio`. Одиночное «будет» в прошедшем тексте не срабатывает.
+ */
+export function detectTenseShift(text: string, minRatio = 0.25): TenseShiftInfo | null {
+  let past = 0;
+  let present = 0;
+  let firstPast: TextSpan | null = null;
+  let firstPresent: TextSpan | null = null;
+
+  for (const sentence of splitSentencesWithOffsets(text)) {
+    const pastInSentence = countVerbForms(sentence.text, PAST_VERB_RE, PAST_NON_VERBS);
+    const presentInSentence = countVerbForms(sentence.text, PRESENT_VERB_RE, PRESENT_NON_VERBS);
+    past += pastInSentence;
+    present += presentInSentence;
+    if (pastInSentence > 0 && !firstPast) firstPast = sentence;
+    if (presentInSentence > 0 && !firstPresent) firstPresent = sentence;
+  }
+
+  const total = past + present;
+  const minority = Math.min(past, present);
+  if (total < 4 || minority < 2) return null;
+
+  const ratio = minority / total;
+  if (ratio < minRatio) return null;
+
+  const anchor = firstPresent ?? firstPast;
+  if (!anchor) return null;
+
+  return {
+    // При равенстве считаем доминирующим прошедшее: это консервативнее.
+    dominant: past >= present ? 'past' : 'present',
+    past,
+    present,
+    ratio,
+    quote: anchor.text,
+    start: anchor.start,
+    end: anchor.end,
+  };
 }

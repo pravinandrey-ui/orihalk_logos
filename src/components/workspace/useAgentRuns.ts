@@ -209,7 +209,7 @@ export function useAgentRuns(args: {
       if (plan && plan.trim()) {
         recordAgentRun(activeChapter.id, 'outliner', 'plan');
         updateChapterPlan(activeChapter.id, plan);
-        if (title) updateChapterTitle(activeChapter.id, title);
+        if (title) updateChapterTitle(activeChapter.id, title, { source: 'ai' });
         showSuccess('План главы готов');
       } else {
         showError(ctx.emptyOutputMessage('Архитектор сюжета'));
@@ -549,7 +549,7 @@ export function useAgentRuns(args: {
         }
         recordAgentRun(chapter?.id ?? '', agentId, 'plan');
         if (chapter) updateChapterPlan(chapter.id, plan);
-        if (chapter && title) updateChapterTitle(chapter.id, title);
+        if (chapter && title) updateChapterTitle(chapter.id, title, { source: 'ai' });
         showSuccess('План главы от своего агента готов');
         return;
       }
