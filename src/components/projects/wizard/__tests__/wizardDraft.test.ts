@@ -1,0 +1,142 @@
+import { describe, expect, it } from 'vitest';
+import {
+  clampDraftStep,
+  fromWizardDraft,
+  isWizardDraftMeaningful,
+  toWizardDraft,
+} from '../wizardDraft';
+import { DEFAULT_CHAPTER_WORD_RANGE } from '../../../../utils/chapterVolume';
+import type { WizardDraft, WizardDraftFields } from '../../../../types/wizardDraft';
+
+/**
+ * Правила черновика мастера — чистые, поэтому проверяются без React.
+ *
+ * Главное здесь — «значимость»: пустая форма не должна создавать книгу-черновик
+ * (иначе список книг засоряется), а любой осознанный выбор автора — должен.
+ * Второе — версия схемы: черновик v3 читается, запись прежней версии — нет.
+ */
+function fields(overrides: Partial<WizardDraftFields> = {}): WizardDraftFields {
+  return {
+    title: '',
+    synopsis: '',
+    kind: 'book',
+    audience: {},
+    style: { selectedGenres: [], selectedAuthors: [], customToneInstructions: '' },
+    briefRaw: '',
+    creativeBrief: null,
+    targetChapterCount: 5,
+    outlineMode: 'agent',
+    storyCount: 3,
+    chaptersPerStory: 2,
+    chapterWordRange: { ...DEFAULT_CHAPTER_WORD_RANGE },
+    defaultProvider: 'deepseek',
+    fallbackProvider: 'none',
+    tempPreset: 'balanced',
+    steps: ['plan', 'text', 'world'],
+    pauseBetweenChapters: true,
+    generateStructure: true,
+    startNow: false,
+    adaptPrompts: false,
+    refineSeedWithAi: false,
+    promptSetOverride: null,
+    customStages: [],
+    stageModes: { plan: 'api', text: 'api', world: 'api', critique: 'api', revision: 'api' },
+    stageModePreset: 'custom',
+    ...overrides,
+  };
+}
+
+describe('isWizardDraftMeaningful', () => {
+  it('пустая форма черновик не создаёт', () => {
+    expect(isWizardDraftMeaningful(fields())).toBe(false);
+    expect(isWizardDraftMeaningful(null)).toBe(false);
+  });
+
+  it('название, синопсис или замысел — уже значимый ввод', () => {
+    expect(isWizardDraftMeaningful(fields({ title: 'Тихий город' }))).toBe(true);
+    expect(isWizardDraftMeaningful(fields({ synopsis: 'О чём книга' }))).toBe(true);
+    expect(isWizardDraftMeaningful(fields({ briefRaw: '## Конфликт\nЧто-то' }))).toBe(true);
+  });
+
+  it('выбранный стиль и сдвиг объёма тоже значимы', () => {
+    expect(
+      isWizardDraftMeaningful(
+        fields({ style: { selectedGenres: ['детектив'], selectedAuthors: [], customToneInstructions: '' } })
+      )
+    ).toBe(true);
+    expect(
+      isWizardDraftMeaningful(
+        fields({ chapterWordRange: { min: 1000, max: DEFAULT_CHAPTER_WORD_RANGE.max } })
+      )
+    ).toBe(true);
+  });
+});
+
+describe('toWizardDraft / fromWizardDraft', () => {
+  it('черновик читается тем же составом полей', () => {
+    const restored = fromWizardDraft(toWizardDraft(fields({ title: 'Тихий город' }), 3, 42));
+    expect(restored?.title).toBe('Тихий город');
+    expect(restored?.steps).toEqual(['plan', 'text', 'world']);
+  });
+
+  it('версия схемы — 3, и набор промптов со своими агентами переживает round-trip', () => {
+    const source = fields({
+      title: 'Тихий город',
+      promptSetOverride: 'darkFantasy',
+      customStages: [
+        {
+          id: 'custom:mine',
+          agentId: 'mine',
+          kind: 'analysis',
+          label: 'Мой агент',
+          icon: 'message',
+          enabled: true,
+          mode: 'external',
+        },
+      ],
+      stageModes: { plan: 'external', text: 'external', world: 'api', critique: 'api', revision: 'api' },
+      stageModePreset: 'economy',
+    });
+    const draft = toWizardDraft(source, 2, 1);
+    expect(draft.version).toBe(3);
+
+    const restored = fromWizardDraft(draft);
+    expect(restored?.promptSetOverride).toBe('darkFantasy');
+    expect(restored?.customStages.map(stage => stage.id)).toEqual(['custom:mine']);
+    expect(restored?.stageModes.plan).toBe('external');
+    expect(restored?.stageModePreset).toBe('economy');
+  });
+
+  it('черновик другой версии схемы не восстанавливается', () => {
+    // Запись прежней версии схемы: восстанавливать её нельзя — поля могли
+    // переехать, а «почти правильно» здесь хуже, чем пустая форма.
+    const old = { version: 2, step: 0, savedAt: 0, fields: fields() } as unknown as WizardDraft;
+    expect(fromWizardDraft(old)).toBeNull();
+    expect(fromWizardDraft(undefined)).toBeNull();
+  });
+
+  it('недостающие поля не роняют чтение черновика v3', () => {
+    // Терпимость к неполной записи — не миграция: поля v3 просто получают
+    // нейтральные значения, а не «полувосстановленный» мастер.
+    const partial = {
+      version: 3,
+      step: 0,
+      savedAt: 0,
+      fields: { ...fields(), promptSetOverride: undefined, customStages: undefined },
+    } as unknown as WizardDraft;
+    const restored = fromWizardDraft(partial);
+    expect(restored?.promptSetOverride).toBeNull();
+    expect(restored?.customStages).toEqual([]);
+    expect(restored?.stageModes.plan).toBeTruthy();
+  });
+});
+
+describe('clampDraftStep', () => {
+  it('не выходит за пределы мастера при испорченном шаге', () => {
+    expect(clampDraftStep(0, 5)).toBe(0);
+    expect(clampDraftStep(4, 5)).toBe(4);
+    expect(clampDraftStep(99, 5)).toBe(4);
+    expect(clampDraftStep(-3, 5)).toBe(0);
+    expect(clampDraftStep(Number.NaN, 5)).toBe(0);
+  });
+});

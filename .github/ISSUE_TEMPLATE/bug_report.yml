@@ -1,0 +1,63 @@
+name: Ошибка
+description: Что-то работает не так — с шагами воспроизведения
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Спасибо за отчёт. Пожалуйста, не вставляйте сюда ключи API и полные тексты
+        рукописей: для ключей и уязвимостей есть приватный канал (`SECURITY.md`).
+  - type: textarea
+    id: what
+    attributes:
+      label: Что произошло
+      description: Одно-два предложения: что вы делали и что получилось вместо ожидаемого.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Шаги воспроизведения
+      placeholder: |
+        1. Открыть «Книги» → создать книгу
+        2. Запустить этап «Текст»
+        3. …
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Где запущено
+      options:
+        - Браузер (веб-версия)
+        - Установленное приложение (PWA)
+        - Десктоп: Windows
+        - Десктоп: macOS
+        - Десктоп: Linux
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Версия
+      description: «Настройки → О приложении», бейдж версии.
+      placeholder: 0.5.1
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Журнал ошибок
+      description: |
+        «Настройки → Журнал ошибок» → скопировать записи. Ключи и промпты там не
+        сохраняются, но проверьте текст перед отправкой.
+      render: text
+    validations:
+      required: false
+  - type: textarea
+    id: extra
+    attributes:
+      label: Дополнительно
+      description: Скриншоты, провайдер модели, канал этапа (API/внешний чат).
+    validations:
+      required: false

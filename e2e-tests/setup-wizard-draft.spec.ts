@@ -1,0 +1,109 @@
+import { test, expect } from './fixtures/app';
+import { type Page } from '@playwright/test';
+import { gotoApp, seedBook, waitForIndexedDbValue } from './fixtures/book';
+import { STORAGE_KEYS } from '../src/utils/storageKeys';
+
+/**
+ * Мастер создания книги — не одноразовая форма: значимый ввод автосохраняется
+ * в книгу-черновик, закрытие ничего не спрашивает, а «Продолжить настройку»
+ * возвращает мастер на сохранённом шаге вместе с введёнными данными.
+ *
+ * Черновик — схема v3: кроме текста шага он держит набор промптов, режимы этапов
+ * и свои агенты. Ввод ищется по `wizard-title-input`: плитка названия —
+ * единственное поле шага, и тест-идентификатор устойчивее плейсхолдера.
+ */
+const TITLE = 'Хроники Пепельной марки';
+
+const BOOK = {
+  id: 'book-draft-fixture',
+  title: 'Книга основы',
+  genre: 'фэнтези',
+  synopsis: 'Книга, с которой открывается раздел «Книги».',
+  chapters: [{ id: 'ch-1', title: 'Пролог', plan: 'Вводная сцена.', content: '' }],
+};
+
+/** Открывает мастер настройки новой книги из раздела «Книги». */
+async function openWizard(page: Page): Promise<void> {
+  await page
+    .getByRole('navigation')
+    .getByRole('button', { name: 'Книги', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Создать книгу', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Шаг 1 из 4/ })).toBeVisible();
+}
+
+test('черновик мастера переживает закрытие вместе с набором и этапами', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await seedBook(page, BOOK);
+  await gotoApp(page);
+  await openWizard(page);
+
+  // 1. Значимый ввод — название книги.
+  const titleInput = page.getByTestId('wizard-title-input');
+  await titleInput.fill(TITLE);
+
+  // 2. Набор промптов и состав этапов: то, что раньше терялось при возврате.
+  await page.getByTestId('wizard-prompt-set-select').click();
+  await page.getByRole('option', { name: 'Детектив и процедурал' }).click();
+  const status = page.getByTestId('wizard-draft-status');
+  await expect(status).toContainText('Черновик сохраняется');
+
+  for (let i = 0; i < 2; i += 1) {
+    await page.getByRole('button', { name: 'Далее' }).click();
+  }
+  await page.getByRole('checkbox', { name: 'Критика' }).click();
+  await expect(page.getByTestId('wizard-step-row-critique')).toBeVisible();
+  // Автосохранение идёт с дебаунсом (`WIZARD_SAVE_DEBOUNCE_MS` = 800), поэтому
+  // ждём не время, а факт записи: в индексе книг появляется сохранённый шаг
+  // черновика (`buildBookIndexEntry` в utils/storage.ts). Два «Далее» — шаг 2
+  // (нумерация с нуля), и «Критика» уже в наборе этапов черновика.
+  await waitForIndexedDbValue(page, STORAGE_KEYS.booksIndex, '"wizardDraft":{"step":2');
+
+  // 3. Закрытие ничего не спрашивает — мастер просто уходит.
+  await page.keyboard.press('Escape');
+  await expect(status).toHaveCount(0);
+
+  // 4. В «Книгах» появился черновик с номером сохранённого шага.
+  await expect(page.getByText('Мастер не завершён').first()).toBeVisible();
+  await expect(page.getByText(/шаг \d+ из \d+ · сохранено/)).toBeVisible();
+
+  // 5. Вход в черновик — кнопка «Мастер» его карточки: тот же мастер, шаг сохранён.
+  await page.getByRole('button', { name: 'Мастер', exact: true }).first().click();
+  await expect(page.getByTestId('wizard-draft-status')).toBeVisible();
+
+  // 6. Мастер открылся на сохранённом шаге, и состав этапов на месте: «Критика»
+  // не входит в стартовый набор — её добавил автор.
+  await expect(page.getByTestId('wizard-step-row-critique')).toBeVisible();
+
+  // 7. Название и набор промптов вернулись тоже: два «Назад» до «Идеи и стиля».
+  for (let i = 0; i < 2; i += 1) {
+    await page.getByRole('button', { name: 'Назад' }).click();
+  }
+  await expect(page.getByTestId('wizard-title-input')).toHaveValue(TITLE);
+  await expect(page.getByTestId('wizard-prompt-set-label')).toHaveText('Детектив и процедурал');
+});
+
+test('повторный вход в мастер предлагает продолжить черновик из Библиотеки', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await seedBook(page, BOOK);
+  await gotoApp(page);
+  await openWizard(page);
+
+  await page.getByTestId('wizard-title-input').fill(TITLE);
+  await expect(page.getByTestId('wizard-draft-status')).toContainText('Черновик сохраняется');
+
+  // Крестик закрывает мастер (как и Escape в предыдущем тесте) и чистит форму.
+  await page.getByTestId('dialog-close').click();
+  await expect(page.getByTestId('wizard-draft-offer')).toHaveCount(0);
+
+  // Но черновик остался в Библиотеке: новый вход предлагает продолжить его,
+  // а не заставляет искать карточку с кнопкой «Мастер».
+  await openWizard(page);
+  const offer = page.getByTestId('wizard-draft-offer');
+  await expect(offer).toBeVisible();
+  await expect(offer).toContainText(TITLE);
+
+  await offer.getByTestId('wizard-draft-offer-resume').click();
+  await expect(page.getByTestId('wizard-draft-status')).toBeVisible();
+  await expect(page.getByTestId('wizard-title-input')).toHaveValue(TITLE);
+});

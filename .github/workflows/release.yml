@@ -1,0 +1,264 @@
+name: release
+
+# Релиз по тегу `vX.Y.Z`: сначала гейт, затем веб-архив и установщики нативной
+# оболочки (Electron) для Linux/Windows/macOS, потом черновик релиза.
+#
+# `workflow_dispatch` — только проверки/сборка: все три релизные джоба
+# (`web`, `desktop`, `publish`) гейтятся по `github.ref_type == 'tag'` и
+# префиксу `refs/tags/v`, поэтому с ветки ни архивы, ни релиз не создаются.
+#
+# Подписей нет: установщики собираются как есть. Проверка обновлений в приложении
+# всё равно ходит только в официальный репозиторий (`desktop/updateGuard.ts`).
+#
+# Права даются на уровень джоба: только `publish` может писать в репозиторий.
+# Actions зафиксированы по полным SHA плавающих тегов — тег можно перенаправить.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  verify:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Tag matches package.json and APP_VERSION
+        shell: bash
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          PKG="$(node -p "require('./package.json').version")"
+          APP="$(node -e "const fs=require('fs');const m=fs.readFileSync('src/data/appReleases.ts','utf8').match(/version:\s*'([^']+)'/);if(!m)process.exit(1);process.stdout.write(m[1]);")"
+          echo "package.json=$PKG APP_VERSION=$APP"
+          test "$PKG" = "$APP" || { echo "Версии package.json и APP_VERSION расходятся"; exit 1; }
+          if [ "$REF_TYPE" = "tag" ]; then
+            # Релизный тег — v<версия>; предрелизная проверка конвейера — v<версия>-rc.N.
+            case "$REF_NAME" in
+              "v$PKG"|"v$PKG"-rc.*) ;;
+              *) echo "Тег $REF_NAME не соответствует версии v$PKG (или v$PKG-rc.N)"; exit 1 ;;
+            esac
+          fi
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run verify
+      # Ручной прогон — build-only: полезно проверить сборку, не создавая релиз.
+      - name: Build check (workflow_dispatch only)
+        if: github.event_name == 'workflow_dispatch'
+        run: pnpm run build
+
+  prepare:
+    # Черновик создаётся до сборок: веб и установщики кладут файлы прямо в него.
+    # Раньше они шли через `upload-artifact`, но квота артефактов GitHub общая
+    # на аккаунт и упирается в гигабайты; релизные файлы — не промежуточные.
+    if: github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
+    needs: verify
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Ensure draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if VIEW="$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft 2>&1)"; then
+            if [ "$VIEW" != "true" ]; then
+              echo "Релиз $RELEASE_TAG не черновик (isDraft=$VIEW): отказываюсь менять его файлы." >&2
+              exit 1
+            fi
+            echo "Черновик $RELEASE_TAG уже есть."
+          else
+            if ! printf '%s' "$VIEW" | grep -Eqi 'release not found|not found|404'; then
+              echo "Не удалось проверить состояние релиза $RELEASE_TAG: $VIEW" >&2
+              exit 1
+            fi
+            if [[ "$RELEASE_TAG" == *-rc.* ]]; then PRE=--prerelease; else PRE=; fi
+            gh release create "$RELEASE_TAG" \
+              --draft ${PRE:+"$PRE"} \
+              --title "Орихалк Логос $RELEASE_TAG" \
+              --notes "Черновик $RELEASE_TAG: заметки и файлы обновляются конвейером."
+          fi
+
+  web:
+    # Веб-сборка: архив `orichalc-logos-<версия>-web.zip` — единственный способ
+    # поставить свою копию без установщика (распаковал и открыл у себя).
+    if: github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
+    needs: [verify, prepare]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - name: Pack dist
+        # Имя архива — из package.json, а не из имени ветки/тега: ручной прогон
+        # всё равно собирал бы `main`, и «версия» в архиве была бы ложью.
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          cd dist && zip -r "../orichalc-logos-${VERSION}-web.zip" .
+      - name: Upload web archive to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: gh release upload "$RELEASE_TAG" orichalc-logos-*-web.zip --clobber
+
+  desktop:
+    # Нативная оболочка: AppImage/deb, nsis/portable, dmg/zip. Без подписи —
+    # SmartScreen и Gatekeeper могут предупредить, но артефакты собираются
+    # штатно. `--publish never`: файлы кладёт отдельный шаг в черновик.
+    if: github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
+    needs: [verify, prepare]
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux
+            artifact: desktop-linux
+            files: |
+              release-desktop/*.AppImage
+              release-desktop/*.deb
+              release-desktop/latest-linux.yml
+          - os: windows-latest
+            target: win
+            artifact: desktop-windows
+            files: |
+              release-desktop/*.exe
+              release-desktop/latest.yml
+          - os: macos-latest
+            target: mac
+            artifact: desktop-macos
+            files: |
+              release-desktop/*.dmg
+              release-desktop/*.zip
+              release-desktop/latest-mac.yml
+    runs-on: ${{ matrix.os }}
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - run: pnpm run desktop:build
+      - run: pnpm exec electron-builder --${{ matrix.target }} --publish never
+      - name: Upload installers to release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          FILES=()
+          while IFS= read -r file; do
+            [ -n "$file" ] && FILES+=("$file")
+          done <<< "${{ matrix.files }}"
+          gh release upload "$RELEASE_TAG" "${FILES[@]}" --clobber
+
+  publish:
+    # Заметки те же, что в карточке «О приложении». Повторный прогон не падает:
+    # draft переиспользуется, файлы докладываются с `--clobber`. Опубликованный
+    # (не-draft) релиз не трогаем вообще — это чужая уже зафиксированная страница.
+    if: github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
+    needs: [web, desktop]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Download release assets for checksums
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          mkdir -p artifacts
+          gh release download "$RELEASE_TAG" --dir artifacts --clobber
+      - name: Checksums
+        run: |
+          # Контрольные суммы — часть релиза: их можно сверить с файлами на
+          # странице, не собирая установщики заново. SHA256SUMS не хешируем.
+          cd artifacts
+          find . -maxdepth 1 -type f ! -name 'SHA256SUMS*' -print0 \
+            | LC_ALL=C sort -z \
+            | xargs -0 sha256sum \
+            | sed 's#  \./#  #' > SHA256SUMS
+          cat SHA256SUMS
+      - name: Release notes
+        id: notes
+        shell: bash
+        run: |
+          {
+            echo 'body<<RELEASE_NOTES_EOF'
+            node scripts/release-notes.mjs
+            echo 'RELEASE_NOTES_EOF'
+          } >> "$GITHUB_OUTPUT"
+      - name: Create or update draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_NOTES: ${{ steps.notes.outputs.body }}
+        run: |
+          set -euo pipefail
+          ls -R artifacts
+          # Право на запись дано только этому джобу, и даже оно не должно
+          # перезаписывать уже опубликованный релиз: такая страница — финальная.
+          if VIEW="$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft 2>&1)"; then
+            if [ "$VIEW" != "true" ]; then
+              echo "Релиз $RELEASE_TAG не черновик (isDraft=$VIEW): отказываюсь менять его файлы." >&2
+              exit 1
+            fi
+            echo "Переиспользуем черновик $RELEASE_TAG."
+          else
+            # `gh` меняет формулировку между версиями: принимаем и текст, и
+            # HTTP-код, но не глотаем сетевые/правовые ошибки.
+            if ! printf '%s' "$VIEW" | grep -Eqi 'release not found|not found|404'; then
+              echo "Не удалось проверить состояние релиза $RELEASE_TAG: $VIEW" >&2
+              exit 1
+            fi
+            if [[ "$RELEASE_TAG" == *-rc.* ]]; then PRE=--prerelease; else PRE=; fi
+            gh release create "$RELEASE_TAG" \
+              --draft ${PRE:+"$PRE"} \
+              --title "Орихалк Логос $RELEASE_TAG" \
+              --notes "$RELEASE_NOTES"
+          fi
+          gh release edit "$RELEASE_TAG" --draft --notes "$RELEASE_NOTES"
+          gh release upload "$RELEASE_TAG" artifacts/* --clobber

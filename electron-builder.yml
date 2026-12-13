@@ -1,0 +1,62 @@
+# Сборка нативной оболочки (Electron).
+#
+# Подписи не используются: пользователь получает установщик и сам решает, доверять
+# ли файлу. Обновления проверяются только по официальному репозиторию
+# (`desktop/main.ts`), а скачивание остаётся ручным — без подписи автоустановка
+# была бы доверием на слово.
+appId: dev.pravinandrey.orichalclogos
+productName: Орихалк Логос
+copyright: Copyright © 2025-2026 pravinandrey-ui
+
+directories:
+  output: release-desktop
+  buildResources: public
+
+files:
+  - dist/**/*
+  - dist-desktop/**/*
+  - package.json
+  - LICENSE
+  - NOTICE
+
+asar: true
+npmRebuild: false
+
+extraMetadata:
+  main: dist-desktop/main.cjs
+
+win:
+  target:
+    - nsis
+  icon: icon-512.png
+  artifactName: orichalc-logos-${version}-win-${arch}.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+
+mac:
+  target:
+    - dmg
+    - zip
+  icon: icon-512.png
+  category: public.app-category.productivity
+  artifactName: orichalc-logos-${version}-mac-${arch}.${ext}
+
+linux:
+  target:
+    - AppImage
+    - deb
+  icon: icon-512.png
+  category: Office
+  maintainer: pravinandrey-ui
+  syncDesktopName: true
+  artifactName: orichalc-logos-${version}-linux-${arch}.${ext}
+
+publish:
+  provider: github
+  owner: pravinandrey-ui
+  repo: orihalk_logos
