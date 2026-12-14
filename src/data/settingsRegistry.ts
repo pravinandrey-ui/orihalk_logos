@@ -137,6 +137,14 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
     route: { kind: 'command', command: { type: 'open-api-stats' } },
   },
   {
+    id: 'image-provider',
+    title: 'Генератор изображений',
+    description: 'Локальный FLUX, OpenAI Images или свой OpenAI-совместимый сервер',
+    keywords: ['изображения', 'картинки', 'иллюстрации', 'flux', 'openai images', 'провайдер', 'ключ', 'модель'],
+    section: 'service',
+    route: { kind: 'anchor', anchor: settingsAnchor('image-provider') },
+  },
+  {
     id: 'local-models',
     title: 'Локальные модели',
     description: 'Свой сервер на устройстве: адрес, список моделей и тест-чат',

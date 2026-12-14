@@ -17,6 +17,15 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { ChatPromptBlock } from '../external/ChatPromptBlock';
+import { ExternalChatCards } from '../external/ExternalChatCards';
+import { SegmentedControl } from '../ui/segmented-control';
+import { DEFAULT_EXTERNAL_CHAT_ID } from '../../data/externalChats';
+import { getString, setString } from '../../utils/localStore';
+import { STORAGE_KEYS } from '../../utils/storageKeys';
+import { sessionOrDefaultChannel } from '../../utils/launchChannel';
+import { useSettingsStore } from '../../stores/useSettingsStore';
+import { buildSeriesPlanExternalPrompt } from '../../agents/runner';
+import { runSeriesPlan } from '../../agents/runner';
 import { useBookStore } from '../../stores/useBookStore';
 import {
   AUTHOR_SHEET_CHARS,
@@ -24,10 +33,9 @@ import {
   SERIES_CHAPTERS_MIN,
   SERIES_VOLUMES_MAX,
   SERIES_VOLUMES_MIN,
-  buildSeriesPlanPrompt,
-  buildSeriesSourceDigest,
   parseSeriesPlan,
   seriesPlanStats,
+  seriesPlanWarnings,
   type SeriesPlan,
 } from '../../utils/bookSeries';
 import { countWords } from '../../utils/words';
@@ -35,6 +43,8 @@ import { chaptersLabel, countLabel } from '../../utils/pluralize';
 import { cn } from '@/lib/utils';
 import { LIBRARY } from '../icons/semantics';
 import { BUSY, WARNING } from '../icons/uiGlyphs';
+
+type SeriesChannel = 'manual' | 'api' | 'external';
 
 interface CreateSeriesDialogProps {
   open: boolean;
@@ -63,7 +73,11 @@ export const CreateSeriesDialog: React.FC<CreateSeriesDialogProps> = ({
   const [answer, setAnswer] = useState('');
   const [plan, setPlan] = useState<SeriesPlan | null>(null);
   const [isCreating, setIsCreating] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [channel, setChannel] = useState<SeriesChannel>('manual');
+  const [chatId, setChatId] = useState(DEFAULT_EXTERNAL_CHAT_ID);
   // Свежий источник для префилла: диалог не должен сбрасывать уже введённые
   // значения на каждой перерисовке стора, поэтому эффект зависит от id.
   const sourceRef = useRef<Book | null>(sourceBook);
@@ -85,23 +99,38 @@ export const CreateSeriesDialog: React.FC<CreateSeriesDialogProps> = ({
     setAnswer('');
     setPlan(null);
     setIsCreating(false);
+    setIsGenerating(false);
     setError(null);
+    setNotice(null);
+    const savedChat = getString(STORAGE_KEYS.externalFavoriteChat) || DEFAULT_EXTERNAL_CHAT_ID;
+    setChatId(savedChat);
+    const store = useSettingsStore.getState();
+    const wantsApi = sessionOrDefaultChannel() === 'api';
+    setChannel(
+      wantsApi && store.hasKeyForProvider(store.getActiveConfig().provider)
+        ? 'api'
+        : 'external'
+    );
   }, [open, sourceBook?.id]);
 
-  const prompt = useMemo(
+  const externalPrompt = useMemo(
     () =>
       sourceBook
-        ? buildSeriesPlanPrompt(sourceBook, {
-            volumes,
-            chaptersPerVolume,
-            authorSheetsPerVolume: authorSheets,
-            sourceDigest: buildSeriesSourceDigest(sourceBook),
-          })
+        ? buildSeriesPlanExternalPrompt(
+            sourceBook,
+            {
+              volumes,
+              chaptersPerVolume,
+              authorSheetsPerVolume: authorSheets,
+            },
+            chatId
+          ).prompt
         : '',
-    [sourceBook, volumes, chaptersPerVolume, authorSheets]
+    [sourceBook, volumes, chaptersPerVolume, authorSheets, chatId]
   );
 
   const stats = plan ? seriesPlanStats(plan) : null;
+  const warnings = useMemo(() => (plan ? seriesPlanWarnings(plan) : []), [plan]);
   const expectedChapters = volumes * chaptersPerVolume;
   const expectedSheets = Math.round(
     ((expectedChapters * 2_300 * 6) / AUTHOR_SHEET_CHARS) * 10
@@ -112,6 +141,43 @@ export const CreateSeriesDialog: React.FC<CreateSeriesDialogProps> = ({
     const parsed = parseSeriesPlan(value, sourceBook?.title ? `${sourceBook.title}: серия` : '');
     setPlan(parsed);
     setError(parsed ? null : value.trim() ? 'План пока не разбирается: нужен JSON по формату.' : null);
+  };
+
+  const selectChannel = (next: SeriesChannel) => {
+    setChannel(next);
+    setError(null);
+    setNotice(null);
+  };
+
+  const selectChat = (next: string) => {
+    setChatId(next);
+    setString(STORAGE_KEYS.externalFavoriteChat, next);
+  };
+
+  const generateWithApi = async () => {
+    if (!sourceBook) return;
+    setIsGenerating(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const generated = await runSeriesPlan(sourceBook, {
+        volumes,
+        chaptersPerVolume,
+        authorSheetsPerVolume: authorSheets,
+      });
+      if (!generated) {
+        setError('Модель вернула план, который не разобрался. Попробуйте ещё раз или вставьте JSON вручную.');
+        return;
+      }
+      const serialized = JSON.stringify(generated, null, 2);
+      setAnswer(serialized);
+      setPlan(generated);
+      setNotice(`План готов: ${generated.volumes.length} томов. Проверьте даты и канон перед созданием.`);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Не удалось получить план серии.');
+    } finally {
+      setIsGenerating(false);
+    }
   };
 
   const handleCreate = async () => {
@@ -190,6 +256,21 @@ export const CreateSeriesDialog: React.FC<CreateSeriesDialogProps> = ({
             </p>
           </div>
 
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-2xs font-semibold text-muted-foreground">Как заполнить план</span>
+            <SegmentedControl
+              value={channel}
+              onChange={selectChannel}
+              ariaLabel="Канал плана серии"
+              size="sm"
+              options={[
+                { id: 'manual', label: 'Сам', testId: 'series-channel-manual' },
+                { id: 'api', label: 'API', testId: 'series-channel-api' },
+                { id: 'external', label: 'Чат', testId: 'series-channel-external' },
+              ]}
+            />
+          </div>
+
           <div className="grid gap-3 sm:grid-cols-3">
             <label className="space-y-1">
               <Label className="text-2xs">Книг в серии</Label>
@@ -254,13 +335,43 @@ export const CreateSeriesDialog: React.FC<CreateSeriesDialogProps> = ({
             {expectedSheets} авторских листов. Фактический объём зависит от генерации.
           </p>
 
-          <ChatPromptBlock
-            prompt={prompt}
-            label="Промпт для модели"
-            testId="series-prompt-block"
-            promptTestId="series-prompt"
-            copyTestId="series-prompt-copy"
-          />
+          {channel === 'api' ? (
+            <div className="flex flex-col gap-2 rounded-2xl border border-border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-2xs leading-snug text-muted-foreground">
+                Модель соберёт весь план серии: тома, даты, канон и голоса. Проверьте даты и
+                сущности перед созданием.
+              </p>
+              <Button
+                size="sm"
+                className="shrink-0 gap-1 rounded-lg text-2xs"
+                data-testid="series-generate-api"
+                disabled={isGenerating || !sourceBook}
+                onClick={() => void generateWithApi()}
+              >
+                {isGenerating ? <BUSY className="h-3 w-3 animate-spin" /> : null}
+                {isGenerating ? 'Собираю…' : 'Собрать план'}
+              </Button>
+            </div>
+          ) : null}
+
+          {channel === 'external' ? (
+            <>
+              <ChatPromptBlock
+                prompt={externalPrompt}
+                label="Промпт для модели"
+                testId="series-prompt-block"
+                promptTestId="series-prompt"
+                copyTestId="series-prompt-copy"
+              />
+              <ExternalChatCards
+                selectedChatId={chatId}
+                onSelect={selectChat}
+                title="Рекомендованные чаты"
+                defaultExpanded
+                hideSearch={false}
+              />
+            </>
+          ) : null}
 
           <label className="block space-y-1">
             <Label className="text-2xs">Ответ модели: JSON плана серии</Label>
@@ -272,6 +383,15 @@ export const CreateSeriesDialog: React.FC<CreateSeriesDialogProps> = ({
               className="h-32 w-full resize-y rounded-xl border border-border bg-card p-2 font-mono text-2xs leading-relaxed"
             />
           </label>
+
+          {notice ? (
+            <p
+              className="rounded-xl border border-success/40 bg-success/10 p-2.5 text-2xs text-success"
+              data-testid="series-plan-notice"
+            >
+              {notice}
+            </p>
+          ) : null}
 
           {error ? (
             <p
@@ -289,6 +409,16 @@ export const CreateSeriesDialog: React.FC<CreateSeriesDialogProps> = ({
                 Разобрано: {stats.volumes} томов · {stats.chapters} глав · ≈ {stats.authorSheets}{' '}
                 а.л.
               </p>
+              {warnings.length > 0 ? (
+                <ul
+                  className="space-y-1 rounded-xl border border-warning/40 bg-warning/10 p-2.5 text-2xs text-warning"
+                  data-testid="series-plan-warnings"
+                >
+                  {warnings.map(warning => (
+                    <li key={warning}>· {warning}</li>
+                  ))}
+                </ul>
+              ) : null}
               {mismatch ? (
                 <p className="text-2xs leading-snug text-muted-foreground">
                   План не совпадает с ориентиром по числу глав — это нормально: ориентир нужен
@@ -315,7 +445,15 @@ export const CreateSeriesDialog: React.FC<CreateSeriesDialogProps> = ({
                     ) : null}
                     <p className="mt-1.5 text-muted-foreground">
                       Глав: {volume.chapters.length}
+                      {volume.period ? ` · период: ${volume.period}` : ''}
                     </p>
+                    {volume.canonEntities ? (
+                      <p className="mt-0.5 text-muted-foreground">
+                        Канон: персонажей {volume.canonEntities.characters?.length ?? 0}, мест{' '}
+                        {volume.canonEntities.locations?.length ?? 0}, предметов{' '}
+                        {volume.canonEntities.items?.length ?? 0}
+                      </p>
+                    ) : null}
                     <ul className="mt-1 space-y-0.5 text-muted-foreground">
                       {volume.chapters.slice(0, 3).map((chapter, chapterIndex) => (
                         <li key={`${chapter.title}:${chapterIndex}`} className="truncate">

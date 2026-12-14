@@ -14,6 +14,7 @@ import { importMetaAnalystAgent } from './importMetaAnalyst';
 import { styleSecretaryAgent } from './styleSecretary';
 import { chapterMetaAgent } from './chapterMeta';
 import { coverArtistAgent } from './coverArtist';
+import { illustrationArtistAgent } from './illustrationArtist';
 import { proofreaderAgent } from './proofreader';
 
 /**
@@ -39,5 +40,6 @@ export const META_AGENT_CONFIGS: Record<MetaAgentId, AgentConfig> = {
   styleSecretary: styleSecretaryAgent,
   chapterMeta: chapterMetaAgent,
   coverArtist: coverArtistAgent,
+  illustrationArtist: illustrationArtistAgent,
   proofreader: proofreaderAgent,
 };

@@ -81,6 +81,19 @@ export const EmbeddedChatPanel: React.FC = () => {
     }
   })();
   const chatName = isCustom ? customHost : chat?.name ?? 'Чат';
+  const chatStatus =
+    activeState?.status ??
+    (activeState?.error ? 'error' : activeState?.loading ? 'loading' : 'loaded');
+  const statusMessage =
+    chatStatus === 'region-ban'
+      ? 'Сервис недоступен в вашем регионе или заблокирован. Откройте его в браузере либо через прокси.'
+      : chatStatus === 'login'
+        ? 'Открылся экран входа. Войдите в сервис — профиль сохранится между запусками.'
+        : chatStatus === 'network'
+          ? 'Нет связи с сервисом. Проверьте сеть или прокси и повторите.'
+          : activeState?.error
+            ? `Чат не загрузился: ${activeState.error}`
+            : null;
 
   useEffect(() => {
     setWidth(widthSetting);
@@ -416,12 +429,13 @@ export const EmbeddedChatPanel: React.FC = () => {
           }}
         />
 
-        {activeState?.error ? (
+        {statusMessage ? (
           <div
             data-testid="embedded-chat-error"
+            data-chat-status={chatStatus}
             className="flex flex-wrap items-center gap-2 border-b border-warning/30 bg-warning/10 px-3 py-2 text-2xs text-warning"
           >
-            <span className="min-w-0 flex-1">Чат не загрузился: {activeState.error}</span>
+            <span className="min-w-0 flex-1">{statusMessage}</span>
             <Button
               type="button"
               size="sm"

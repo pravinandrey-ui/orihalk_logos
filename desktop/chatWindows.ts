@@ -34,6 +34,7 @@ import {
   isAllowedCustomChatUrl,
   type ChatTarget,
 } from './chatPolicy';
+import { classifyChatStatus } from './chatPolicy';
 
 const controllers = new Map<string, EmbeddedChatController>();
 const configuredPartitions = new Set<string>();
@@ -115,6 +116,7 @@ interface ChatState {
   loading: boolean;
   visible: boolean;
   error?: string;
+  status?: 'loading' | 'loaded' | 'login' | 'region-ban' | 'network' | 'error';
 }
 
 /** Дефолт main совпадает с пресетом UI, а не с отдельным списком констант. */
@@ -612,15 +614,19 @@ class EmbeddedChatController {
         visible: this.visible,
       };
     }
+    const title = contents.getTitle() || this.target.name;
+    const url = contents.getURL() || this.target.url;
+    const loading = contents.isLoading();
     return {
       chatId: this.target.id,
-      title: contents.getTitle() || this.target.name,
-      url: contents.getURL() || this.target.url,
+      title,
+      url,
       canGoBack: contents.navigationHistory.canGoBack(),
       canGoForward: contents.navigationHistory.canGoForward(),
-      loading: contents.isLoading(),
+      loading,
       visible: this.visible,
       ...(this.lastError ? { error: this.lastError } : {}),
+      status: classifyChatStatus({ title, url, loading, ...(this.lastError ? { error: this.lastError } : {}) }),
     };
   }
 

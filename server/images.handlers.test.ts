@@ -1,0 +1,99 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { handleImages, handleImageModels } from './images';
+
+const realFetch = globalThis.fetch;
+
+afterEach(() => {
+  vi.stubGlobal('fetch', realFetch);
+});
+
+function post(body: unknown, headers: Record<string, string> = {}): Request {
+  return new Request('http://127.0.0.1:32103/api/images', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  });
+}
+
+describe('handleImages', () => {
+  it('локальный FLUX работает без ключа и отдаёт base64', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ data: [{ b64_json: 'aGVsbG8=' }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const response = await handleImages(
+      post({ provider: 'local', model: 'FLUX.2-klein-4B', prompt: 'a room' })
+    );
+    expect(response.status).toBe(200);
+    const data = (await response.json()) as { data: Array<{ b64_json: string }> };
+    expect(data.data[0].b64_json).toBe('aGVsbG8=');
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('http://127.0.0.1:19002/v1/images/generations');
+    expect((init.headers as Record<string, string>).Authorization).toBeUndefined();
+  });
+
+  it('OpenAI без ключа — понятная ошибка до сети', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const response = await handleImages(
+      post({ provider: 'openai', model: 'gpt-image-1', prompt: 'a room' })
+    );
+    expect(response.status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('скачивает URL-ответ в base64', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes('/images/generations')) {
+        return new Response(JSON.stringify({ data: [{ url: 'http://127.0.0.1:19002/file.png' }] }), {
+          status: 200,
+        });
+      }
+      return new Response(new Uint8Array([104, 105]), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const response = await handleImages(post({ provider: 'local', prompt: 'a room' }));
+    expect(response.status).toBe(200);
+    const data = (await response.json()) as { data: Array<{ b64_json: string }> };
+    expect(data.data[0].b64_json).toBe(btoa('hi'));
+  });
+
+  it('не пропускает чужой хост в локальном провайдере', async () => {
+    const response = await handleImages(
+      post({ provider: 'local', baseUrl: 'https://example.com', prompt: 'a room' })
+    );
+    expect(response.status).toBe(400);
+  });
+
+  it('возвращает причину недоступного сервера', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('ECONNREFUSED');
+      })
+    );
+    const response = await handleImages(post({ provider: 'local', prompt: 'a room' }));
+    expect(response.status).toBe(502);
+    const data = (await response.json()) as { code?: string };
+    expect(data.code).toBe('image-provider-unavailable');
+  });
+});
+
+describe('handleImageModels', () => {
+  it('проксирует список моделей', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(JSON.stringify({ data: [{ id: 'FLUX.2-klein-4B' }] }), { status: 200 })
+      )
+    );
+    const response = await handleImageModels(
+      new Request('http://127.0.0.1:32103/api/images/models?provider=local')
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: [{ id: 'FLUX.2-klein-4B' }] });
+  });
+});

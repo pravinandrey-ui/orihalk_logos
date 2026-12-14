@@ -10,6 +10,7 @@ import {
   detectProxyUrl,
   ProxyEnv,
 } from '../server/providers';
+import { handleImages, handleImageModels } from '../server/images';
 
 const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'transfer-encoding', 'content-length']);
 
@@ -268,6 +269,19 @@ export function createApiMiddleware(
         if (pathname === '/api/diagnose') {
           const webReq = await toWebRequest(req);
           await pipeResponse(res, await handleDiagnose(webReq, env));
+          return;
+        }
+
+        if (pathname === '/api/images') {
+          const body = await readBodyWithLimit(req);
+          const webReq = await toWebRequest(req, body);
+          await pipeResponse(res, await handleImages(webReq));
+          return;
+        }
+
+        if (pathname === '/api/images/models') {
+          const webReq = await toWebRequest(req);
+          await pipeResponse(res, await handleImageModels(webReq));
           return;
         }
 

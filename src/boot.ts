@@ -33,6 +33,12 @@ export async function bootApp(): Promise<BootResult> {
   const { backfillBookIndex } = await import('./utils/storage');
   backfillBookIndex();
 
+  // 3a. Импортированные до появления `chapterCount` книги получают границу
+  // загруженных глав один раз: без неё новые главы могли прятаться за старым
+  // fallback «текущее число глав».
+  const { backfillImportChapterCounts } = await import('./utils/bookImport/backfill');
+  backfillImportChapterCounts();
+
   // 4. Только теперь — приложение и сторы.
   const { default: App } = await import('./App');
 

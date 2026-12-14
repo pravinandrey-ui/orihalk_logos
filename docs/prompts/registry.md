@@ -354,6 +354,7 @@ JSON-объект» — прозой и не может объявить `respon
 | `styleSecretary` | Обобщение меток «Хорошо/Плохо» и заметок главы в правила стиля книги и «избегать» (JSON `rules` / `avoid`). Возвращает операторы, а не пересказ фрагмента; нормализация (лимиты, дедуп, отброс пересказов) — в `runner/styleAgents.ts`, запись в книгу — только после подтверждения в `StyleRulesDialog` | `runStyleSecretary` | `src/agents/prompts/meta/styleSecretary.ts` |
 | `chapterMeta` | Паспорт главы по готовому тексту: название (3–6 слов), итог в 2–3 предложениях и идеи продолжения — **столько, сколько сказано в задании (3–9)**, число приходит user-блоком `[ЗАДАНИЕ]` из `generationPrefs` (system остаётся статичным). Заменяет служебный блок `---МЕТАДАННЫЕ_ГЛАВЫ---`, который раньше писала сама проза; применяется через `updateChapterSummaryAndSuggestions` (название — только к главе с заглушкой), сбой не ломает главу | `runChapterMeta` (канал — `chapterMetaChannel`, настройка «Собирать название и итог главы после текста») | `src/agents/prompts/meta/chapterMeta.ts` |
 | `proofreader` | Корректор: только механика — орфография, пунктуация, согласование. Возвращает полный текст главы с минимальными правками; стиль, ритм, факты, голос и авторская разметка неприкосновенны, при сомнении — не трогает. Запускается по кнопке в редакторе и перед выгрузкой; канал и модель — те же, что у книги | `runProofreader` (кнопка «Вычитать» в редакторе, проверка перед экспортом) | `src/agents/prompts/meta/proofreader.ts` |
+| `illustrationArtist` | Заказ на иллюстрацию главы, персонажа, локации или предмета: JSON `{ prompt, negativePrompt, styleNotes }` (`IllustrationArtistSchema`). Кадр без текста, один главный объект; `prompt`/`negativePrompt` — по-английски. Картинку рисует локальный FLUX или внешний сервис, агент только собирает заказ | `runIllustrationArtist` (+ `buildIllustrationArtistUserPrompt`, внешний чат — `buildIllustrationExternalPrompt`; UI — «Изображение…» в рабочей зоне) | `src/agents/prompts/meta/illustrationArtist.ts` |
 | `coverArtist` | Заказ на обложку: JSON `{ imagePrompt, negativePrompt, title, author, tagline, styleNotes }` (`CoverArtistSchema` в `agents/schemas.ts`) по метаданным книги, стилю, сущностям Библии и тону финала. `imagePrompt` и `negativePrompt` — по-английски (так их понимают генераторы изображений), остальное — по-русски; картинку приложение **не рисует**, автор загружает её сам | `runCoverArtist` (+ `buildCoverPromptFallback` — тот же заказ без модели, кнопка «Собрать промпт» работает без ключа и сети; разбор — `parseCoverArtistAnswer`, канал — `coverArtistChannel`; UI — «Обложка книги») | `src/agents/prompts/meta/coverArtist.ts` |
 
 У `finalizer`, `finaleAuditor`, `bibleCompactor`, `styleSecretary` и `chapterMeta`
@@ -515,6 +516,20 @@ JSON-объект» — прозой и не может объявить `respon
 `reviser` получает `[ПЛАН ГЛАВЫ]` и фокусный контекст (`context`, `plan` в
 `requiredBlocks`; кап лора 400, бюджет индекса 500): правка должна опираться на
 факты главы, а не только на тон.
+
+## Художник иллюстрации (`illustrationArtist`, v1)
+
+Служебный агент `src/agents/prompts/meta/illustrationArtist.ts` собирает заказ
+на кадр для главы или сущности: JSON `{ prompt, negativePrompt, styleNotes }`
+(`IllustrationArtistSchema`). Пользовательская часть —
+`agents/runner/illustrationAgent.ts`: факты книги, стиль, имена Библии и
+выбранный субъект (тип, имя, краткое описание). Промпт и негативный промпт —
+по-английски, заметка автору — по-русски.
+
+Если модель не ответила, диалог «Изображение…» остаётся на шаблоне
+`buildIllustrationPrompt` и честно сообщает причину; загрузка файла работает
+всегда. Внешний чат получает тот же user-промпт через
+`buildIllustrationExternalPrompt`.
 
 ## Художник обложки (`coverArtist`, v38)
 

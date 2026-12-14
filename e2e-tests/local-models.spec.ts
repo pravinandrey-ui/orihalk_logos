@@ -248,6 +248,7 @@ test('история тест-чата живёт в сессии, но не с�
 
   // Закрытие панели не обрывает сессию: история остаётся в смонтированном модале.
   await page.getByTestId('dialog-close').click();
+  await expect(page.getByTestId('local-models-dialog')).toHaveCount(0);
   await page.getByTestId('settings-open-local-models').click();
   await expect(page.getByTestId('local-models-dialog')).toBeVisible();
   await expect(page.getByTestId('local-chat-message-0')).toContainText('Запомни меня');

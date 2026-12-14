@@ -15,6 +15,12 @@ import type { CreativeBrief } from '../../types/creativeBrief';
 import { BriefIdeaPromptContext, buildBriefIdeaPrompt } from '../../utils/externalPrompt';
 import { BriefSeed, buildBriefSeed, mergeBriefSeedPlotLines } from '../../utils/briefSeed';
 import { BriefSeedResultSchema, BriefGrillResultSchema, WorkSummaryResultSchema } from '../schemas';
+import {
+  buildSeriesPlanPrompt,
+  buildSeriesSourceDigest,
+  parseSeriesPlan,
+  type SeriesPlan,
+} from '../../utils/bookSeries';
 import type { BriefDoctorGap } from '../../utils/briefDoctor';
 import { getGenreCraftProfileForBook } from '../../data/genreCraft';
 import type { WorkSummary } from '../../types/summary';
@@ -107,6 +113,41 @@ export async function runBookArchitect(
     book.id
   );
   return parseBookOutlineText(raw, chapterCount);
+}
+
+/**
+ * API-канал плана серии: тот же промпт и тот же парсер, что у внешнего чата.
+ *
+ * Системный промпт берём у «Архитектора книги»: он уже отвечает за структуру и
+ * редактируется в «Детали → Агенты». Отдельный агент-дубль не нужен — план
+ * серии отличается только заданием, а не ролью.
+ */
+export async function runSeriesPlan(
+  book: Book,
+  options: {
+    volumes: number;
+    chaptersPerVolume: number;
+    authorSheetsPerVolume?: number;
+  },
+  onToken?: TokenHandler
+): Promise<SeriesPlan | null> {
+  const agent = getEffectiveAgentConfig('bookArchitect', book);
+  const prompt = buildSeriesPlanPrompt(book, {
+    ...options,
+    sourceDigest: buildSeriesSourceDigest(book),
+  });
+  const raw = await callWithFallback(
+    resolveAgentSystemPrompt(agent, book),
+    prompt,
+    agent.temperature,
+    true,
+    agent.name,
+    onToken,
+    agent.maxTokens,
+    agentCallRoute(agent.id, book),
+    book.id
+  );
+  return parseSeriesPlan(raw, `${book.title}: серия`);
 }
 
 /**

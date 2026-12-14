@@ -18,6 +18,12 @@ import { agentCallRoute, type CallRoute } from '../../utils/stageModelRouting';
 
 import { STAGE_CALL, callJsonAgent, callWithFallback, cleanJsonString, isUserAbort } from './call';
 import {
+  continuationTail,
+  endsAtSentenceBoundary,
+  mergeContinuation,
+  proseBoundaryProblem,
+} from './proseBoundary';
+import {
   applyQuoteRepairs,
   buildQuoteRepairPrompt,
   parseQuoteRepairs,
@@ -83,15 +89,28 @@ export async function runWriter(
   // Продолжение идёт тем же маршрутом и тем же системным промптом, поэтому
   // провенанс и расход остаются у этапа «Текст».
   const targetMin = book.generationConfig?.chapterWordRange?.min ?? 800;
+  const targetMax = book.generationConfig?.chapterWordRange?.max;
   let prose = first.prose;
-  for (let attempt = 0; attempt < 3 && countWords(prose) < targetMin; attempt += 1) {
-    const remaining = targetMin - countWords(prose);
+  // Продолжаем не только пока мало слов, но и пока ответ не закончен. Иначе
+  // оборванный хвост («Или я активи…») уходил в книгу как авторский приём.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const words = countWords(prose);
+    const tooShort = words < targetMin;
+    const incomplete = !endsAtSentenceBoundary(prose);
+    const tooLong = typeof targetMax === 'number' && words >= targetMax;
+    if (incomplete && attempt === 0 && words === 0) break;
+    if (!incomplete && (tooLong || !tooShort)) break;
+    // Верхняя граница достигнута, но фраза не закрыта: просим минимум, чтобы
+    // закончить предложение, а не писать ещё одну сцену.
+    const remaining = Math.max(0, targetMin - words);
+    const requested = incomplete && tooLong ? 300 : Math.min(800, Math.max(300, remaining));
     const continuationPrompt = buildWriterContinuationPrompt(
       book,
       targetChapterNumber,
       chapterPlan,
       prose,
-      Math.min(800, Math.max(300, remaining))
+      requested,
+      continuationTail(prose)
     );
     const continuationRaw = await callWithFallback(
       resolveAgentSystemPrompt(agent, book),
@@ -107,7 +126,10 @@ export async function runWriter(
     );
     const continuation = splitProseAndContinuation(continuationRaw).prose.trim();
     if (continuation.length < 80) break;
-    prose = `${prose.trim()}\n\n${continuation}`;
+    prose = mergeContinuation(prose, continuation);
+  }
+  if (!endsAtSentenceBoundary(prose)) {
+    throw new Error(`Мастер прозы: ${proseBoundaryProblem(prose) ?? 'ответ оборван'}`);
   }
   return { ...first, prose };
 }

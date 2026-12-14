@@ -4,6 +4,7 @@ import { SetupWizard } from './SetupWizard';
 import { WorkSummaryDialog } from './WorkSummaryDialog';
 import { ContinuationDialog } from './ContinuationDialog';
 import { CreateSeriesDialog } from './CreateSeriesDialog';
+import { SeriesOverviewDialog } from './SeriesOverviewDialog';
 import { ContinueBookDialog } from './ContinueBookDialog';
 import { ProjectCard } from './ProjectCard';
 import { BriefDialog } from './BriefDialog';
@@ -106,6 +107,8 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
   const [isContinuationOpen, setIsContinuationOpen] = useState(false);
   const [seriesSource, setSeriesSource] = useState<Book | null>(null);
   const [isSeriesOpen, setIsSeriesOpen] = useState(false);
+  const [seriesOverviewSource, setSeriesOverviewSource] = useState<Book | null>(null);
+  const [isSeriesOverviewOpen, setIsSeriesOverviewOpen] = useState(false);
 
   const bookCount = bookList.filter(m => kindOf(m) === 'book').length;
   const storyCount = bookList.filter(m => kindOf(m) === 'story').length;
@@ -155,6 +158,16 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
     if (!full) return;
     setContinuationSource({ book: full });
     setIsContinuationOpen(true);
+  };
+
+  const openSeriesOverview = async (id: string) => {
+    const full =
+      useBookStore.getState().currentBook?.id === id
+        ? useBookStore.getState().currentBook
+        : await readBookById(id);
+    if (!full) return;
+    setSeriesOverviewSource(full);
+    setIsSeriesOverviewOpen(true);
   };
 
   const openSeries = async (id: string) => {
@@ -420,6 +433,9 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                     onCreateSeries={() =>
                       void readClosedBookAction.run(() => openSeries(bookMeta.id))
                     }
+                    onOpenSeries={() =>
+                      void readClosedBookAction.run(() => openSeriesOverview(bookMeta.id))
+                    }
                     onContinueBook={() =>
                       void readClosedBookAction.run(() => openContinueBook(bookMeta.id))
                     }
@@ -499,6 +515,12 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
         sourceBook={continuationSource?.book ?? null}
         summaryText={continuationSource?.summary}
         onCreated={handleContinuationCreated}
+      />
+
+      <SeriesOverviewDialog
+        open={isSeriesOverviewOpen}
+        onOpenChange={setIsSeriesOverviewOpen}
+        book={seriesOverviewSource}
       />
 
       <CreateSeriesDialog

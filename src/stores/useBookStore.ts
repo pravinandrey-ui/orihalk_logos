@@ -502,6 +502,12 @@ export interface BookState
    * импорта) идут, пока автор может сменить книгу. Мутатор, привязанный к
    * `currentBook`, увёл бы результат в другую книгу — здесь адрес явный.
    */
+  addEntityFor: (
+    bookId: string,
+    kind: 'characters' | 'locations' | 'items',
+    entity: Character | Location | Item
+  ) => void;
+  deleteEntityFor: (bookId: string, kind: 'characters' | 'locations' | 'items', entityId: string) => void;
   updateCharacterFor: (bookId: string, character: Character) => void;
   updateLocationFor: (bookId: string, location: Location) => void;
   updateItemFor: (bookId: string, item: Item) => void;
@@ -536,6 +542,32 @@ function storedEntities(bookId: string): Book['entities'] | null {
 }
 
 /** Замена одной сущности в адресованной книге (фон не зависит от `currentBook`). */
+/** Добавить сущность в конкретную книгу серии, не открывая её. */
+function addEntityToBook(
+  bookId: string,
+  kind: 'characters' | 'locations' | 'items',
+  entity: Character | Location | Item
+): void {
+  const entities = storedEntities(bookId);
+  if (!entities) return;
+  const list = [...(entities[kind] as Array<{ id: string }>), entity];
+  invalidateContextCache(bookId);
+  patchStoredBook(bookId, { entities: { ...entities, [kind]: list } as Book['entities'] });
+}
+
+/** Удалить сущность из конкретной книги серии. */
+function deleteEntityFromBook(
+  bookId: string,
+  kind: 'characters' | 'locations' | 'items',
+  entityId: string
+): void {
+  const entities = storedEntities(bookId);
+  if (!entities) return;
+  const list = (entities[kind] as Array<{ id: string }>).filter(item => item.id !== entityId);
+  invalidateContextCache(bookId);
+  patchStoredBook(bookId, { entities: { ...entities, [kind]: list } as Book['entities'] });
+}
+
 function replaceEntityFor(
   bookId: string,
   kind: 'characters' | 'locations' | 'items' | 'plotLines',
@@ -625,6 +657,8 @@ export const useBookStore = create<BookState>((set, get) => ({
     patchStoredBook(book.id, { ignoredIssueKeys: [] });
   },
 
+  addEntityFor: (bookId, kind, entity) => addEntityToBook(bookId, kind, entity),
+  deleteEntityFor: (bookId, kind, entityId) => deleteEntityFromBook(bookId, kind, entityId),
   updateCharacterFor: (bookId, character) => replaceEntityFor(bookId, 'characters', character),
   updateLocationFor: (bookId, location) => replaceEntityFor(bookId, 'locations', location),
   updateItemFor: (bookId, item) => replaceEntityFor(bookId, 'items', item),

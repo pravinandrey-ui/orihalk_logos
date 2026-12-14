@@ -15,6 +15,7 @@ import { SettingsAdvanced } from './SettingsAdvanced';
 import { SettingsSectionShell } from './SettingsSectionShell';
 import { WorkspaceCopyCard } from './WorkspaceCopyCard';
 import { ErrorLogPanel } from '../system/ErrorLogPanel';
+import { ImageSettingsCard } from './ImageSettingsCard';
 import { settingsAnchor } from '../../data/settingsRegistry';
 import { emitAppCommand, type SettingsSection } from '../../utils/commandBus';
 
@@ -101,6 +102,8 @@ export const SettingsSections: React.FC<SettingsSectionsProps> = ({
         )}
         {/* Локальные модели: нативная панель открывается командой, а не внешним
             окном. Та же команда живёт в реестре — поиск ведёт сюда же. */}
+        {shell('image-provider', <ImageSettingsCard />)}
+
         {shell(
           'local-models',
           <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">

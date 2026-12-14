@@ -19,6 +19,20 @@ export interface ProviderConfig {
   timeoutMs?: number;
 }
 
+export type ImageProvider = 'local' | 'openai' | 'custom';
+
+export interface ImageProviderConfig extends ProviderConfig {
+  /** База OpenAI-совместимого image endpoint'а; у local — адрес FLUX. */
+  baseUrl?: string;
+}
+
+export interface ImageSettings {
+  provider: ImageProvider;
+  local: ImageProviderConfig;
+  openai: ImageProviderConfig;
+  custom: ImageProviderConfig;
+}
+
 export interface ApiSettings {
   openai: ProviderConfig;
   anthropic: ProviderConfig;
@@ -26,6 +40,7 @@ export interface ApiSettings {
   deepseek: ProviderConfig;
   openrouter: ProviderConfig;
   local: ProviderConfig;
+  images: ImageSettings;
   defaultProvider: LLMProvider;
   fallbackProvider: LLMProvider | 'none';
 }

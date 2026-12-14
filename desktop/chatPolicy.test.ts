@@ -7,7 +7,7 @@ import {
   isAllowedChatPopup,
   isAllowedExternalOpen,
   resolveChatTarget,
-} from './chatPolicy';
+  classifyChatStatus } from './chatPolicy';
 
 describe('resolveChatTarget', () => {
   it('берёт ссылку только из реестра чатов', () => {
@@ -84,5 +84,15 @@ describe('навигация окна чата', () => {
   it('открывает в системном браузере только http(s)', () => {
     expect(isAllowedExternalOpen('https://chat.qwen.ai/')).toBe(true);
     expect(isAllowedExternalOpen('javascript:alert(1)')).toBe(false);
+  });
+});
+
+describe('classifyChatStatus', () => {
+  it('различает загрузку, вход, регион-бан и сеть', () => {
+    expect(classifyChatStatus({ loading: true })).toBe('loading');
+    expect(classifyChatStatus({ title: 'Sign in to Qwen', url: 'https://chat.qwen.ai/login' })).toBe('login');
+    expect(classifyChatStatus({ error: 'ERR_BLOCKED_BY_RESPONSE (451)' })).toBe('region-ban');
+    expect(classifyChatStatus({ error: 'ERR_CONNECTION_REFUSED (-102)' })).toBe('network');
+    expect(classifyChatStatus({ title: 'ChatGPT', url: 'https://chatgpt.com/' })).toBe('loaded');
   });
 });

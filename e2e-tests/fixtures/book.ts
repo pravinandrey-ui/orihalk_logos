@@ -140,6 +140,7 @@ export function toStoredMetadata(fixture: BookFixture): BookMetadata {
     totalChars: book.chapters.reduce((sum, chapter) => sum + chapter.content.length, 0),
     createdAt: book.createdAt,
     updatedAt: book.updatedAt,
+    ...(book.seriesId ? { seriesId: book.seriesId } : {}),
     hasSummaries: book.chapters.some(chapter => Boolean(chapter.summary)),
     indexVersion: BOOK_INDEX_VERSION,
     ...(fixture.wizardDraftBadge ? { wizardDraft: fixture.wizardDraftBadge } : {}),
@@ -216,6 +217,34 @@ export async function seedBook(page: Page, fixture: BookFixture): Promise<void> 
       JSON.stringify([metadata]),
       JSON.stringify({ tab: 'workspace', bookId: book.id, chapterId: null }),
     ] as [string, string, string, string, string, string]
+  );
+}
+
+/** Несколько книг за один сид: серия, цикл, общий канон. */
+export async function seedBooks(page: Page, fixtures: BookFixture[]): Promise<void> {
+  const books = fixtures.map(toStoredBook);
+  const metadata = fixtures.map(toStoredMetadata);
+  registerStorageCleanup({
+    bookIds: books.map(book => book.id),
+    localKeys: [...books.map(book => bookKey(book.id)), STORAGE_KEYS.booksIndex],
+    sessionKeys: [STORAGE_KEYS.workspaceSession],
+  });
+  await page.addInitScript(
+    ([indexStorageKey, sessionKey, booksJson, indexJson, sessionJson]) => {
+      const entries = JSON.parse(booksJson as string) as Array<{ key: string; value: string }>;
+      for (const entry of entries) window.localStorage.setItem(entry.key, entry.value);
+      window.localStorage.setItem(indexStorageKey as string, indexJson as string);
+      if (!window.sessionStorage.getItem(sessionKey as string)) {
+        window.sessionStorage.setItem(sessionKey as string, sessionJson as string);
+      }
+    },
+    [
+      STORAGE_KEYS.booksIndex,
+      STORAGE_KEYS.workspaceSession,
+      JSON.stringify(books.map(book => ({ key: bookKey(book.id), value: JSON.stringify(book) }))),
+      JSON.stringify(metadata),
+      JSON.stringify({ tab: 'projects', bookId: books[0]?.id ?? null, chapterId: null }),
+    ] as [string, string, string, string, string]
   );
 }
 

@@ -1,0 +1,38 @@
+import { expect, test } from './fixtures/app';
+import { gotoApp, seedBook } from './fixtures/book';
+
+/**
+ * «Настройки → Изображения»: провайдер, модель и проверка списка.
+ *
+ * Сеть подменяем: тест не должен зависеть от запущенного FLUX. Проверяем UX
+ * выбора модели и то, что запрос идёт через наш `/api/images/models`.
+ */
+test('настройки изображений проверяют провайдера и запоминают модель', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await seedBook(page, {
+    id: 'image-settings-book',
+    title: 'Настройки изображений',
+    genre: 'Проза',
+    synopsis: 'Книга для проверки настроек.',
+    chapters: [{ id: 'is-ch-1', number: 1, title: 'Первая', plan: '', content: 'Текст.' }],
+  });
+  await page.route('**/api/images/models**', route =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ data: [{ id: 'FLUX.2-klein-4B' }, { id: 'flux-test' }] }),
+    })
+  );
+  await gotoApp(page);
+
+  await page.getByTestId('app-tab-settings').first().click();
+  await page.getByRole('button', { name: 'Подключение' }).click();
+  const card = page.getByTestId('image-settings-card');
+  await expect(card).toBeVisible();
+  await expect(card).toContainText('Локальный FLUX');
+
+  await card.getByTestId('image-settings-check').click();
+  await expect(card.getByTestId('image-settings-models')).toContainText('flux-test');
+  await card.getByRole('button', { name: 'flux-test' }).click();
+  await expect(card.getByTestId('image-settings-model')).toHaveValue('flux-test');
+});

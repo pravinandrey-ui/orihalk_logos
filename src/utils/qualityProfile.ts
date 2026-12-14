@@ -216,6 +216,17 @@ export function toProseQualityOptions(profile: QualityProfile): ProseQualityOpti
   };
 }
 
+/** Человеческие подписи для жанровых разрешений; неизвестный id остаётся как есть. */
+const DEVICE_LABELS: Record<string, string> = {
+  'magical-realism-abstract': 'абстрактная сенсорика как приём магического реализма',
+  'horror-sensory-overload': 'плотная сенсорная деталь в хорроре',
+  'epic-triad': 'эпическая триада в описании',
+};
+
+function deviceLabel(id: string): string {
+  return DEVICE_LABELS[id] ?? id;
+}
+
 const BAD_SENSORY_EXAMPLE =
   'Кухня пахла остывшим чаем и тем специфическим, ни с чем не спутаемым запахом усталости — смесью линолеума, чужой пыли и надежды, что завтра будет лучше.';
 const GOOD_SENSORY_EXAMPLE =
@@ -257,6 +268,16 @@ export function buildQualityProfileBlock(
   }
   if (!options.omitLexicon && profile.lexiconBan.length > 0) {
     lines.push(`Не использовать: ${profile.lexiconBan.join(', ')}.`);
+  }
+  if (profile.allowedDevices.length > 0) {
+    lines.push(
+      `Разрешённые жанровые приёмы (не считать дефектом): ${profile.allowedDevices
+        .map(deviceLabel)
+        .join('; ')}.`
+    );
+  }
+  if (profile.antiPatterns.length > 0) {
+    lines.push(`Жанровые штампы, которых избегать: ${profile.antiPatterns.join('; ')}.`);
   }
   if (profile.abstractSensory !== 'allow' || profile.appositiveTriad !== 'allow') {
     lines.push(`Так не писать: «${BAD_SENSORY_EXAMPLE}»`);

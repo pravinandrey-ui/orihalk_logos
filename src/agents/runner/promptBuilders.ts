@@ -180,12 +180,22 @@ export type PromptBlockId =
   | 'style'
   | 'audience'
   | 'context'
+  | 'canon'
+  | 'voices'
+  | 'dialogue'
+  | 'scene'
+  | 'quality'
   | 'finaleRoad'
   | 'finalePlan'
+  | 'finaleCluster'
   | 'pov'
   | 'branch'
   | 'ideas'
   | 'styleMemory'
+  | 'antiRepeat'
+  | 'genreCraft'
+  | 'scenePlan'
+  | 'continuation'
   | 'plan'
   | 'runDirective'
   | 'chapter'
@@ -207,6 +217,16 @@ export const PROMPT_BLOCK_STABILITY: Record<PromptBlockId, 'stable' | 'volatile'
   context: 'volatile',
   finaleRoad: 'volatile',
   finalePlan: 'volatile',
+  finaleCluster: 'volatile',
+  canon: 'volatile',
+  voices: 'volatile',
+  dialogue: 'volatile',
+  scene: 'volatile',
+  quality: 'volatile',
+  antiRepeat: 'volatile',
+  genreCraft: 'volatile',
+  scenePlan: 'volatile',
+  continuation: 'volatile',
   // Точка зрения и ветка — свойства **этой** главы: они меняются от главы к
   // главе так же, как план, и в кэшируемый префикс попасть не могут.
   pov: 'volatile',
@@ -246,16 +266,36 @@ const STABLE_LEAD: Record<BuiltInAgentId, Array<'targets' | 'style' | 'audience'
 export const PROMPT_BLOCK_ORDER: Record<BuiltInAgentId, PromptBlockId[]> = {
   // Указание на прогон — сразу за контекстом книги: архитектор обязан увидеть
   // требование автора до того, как начнёт учитывать финал и идеи.
-  outliner: ['targets', 'context', 'runDirective', 'finaleRoad', 'finalePlan', 'ideas', 'task'],
+  outliner: [
+    'targets',
+    'context',
+    'canon',
+    'voices',
+    'dialogue',
+    'scene',
+    'runDirective',
+    'finaleCluster',
+    'ideas',
+    'continuation',
+    'scenePlan',
+    'task',
+  ],
   writer: [
     'targets',
     'style',
     'context',
-    'finaleRoad',
-    'finalePlan',
+    'canon',
+    'voices',
+    'dialogue',
+    'scene',
+    'quality',
+    'finaleCluster',
     'pov',
     'branch',
-    'styleMemory',
+    'antiRepeat',
+    'genreCraft',
+    'scenePlan',
+    'continuation',
     'plan',
     // Указание стоит после плана: оно уточняет, *как* писать этот план, но не
     // заменяет его и не спорит с назначением главы из плана завершения.
@@ -378,6 +418,30 @@ export function buildCharacterVoicesBlock(book: Book): string {
 ${lines.join('\n')}`;
 }
 
+/**
+ * Один финальный блок вместо трёх: движение к финалу, план завершения и
+ * контракт главы говорили об одном разными словами. Приоритет явный: план
+ * завершения обязателен, контракт лишь уточняет, что нельзя закрывать.
+ */
+export function buildFinaleClusterBlock(book: Book, chapterNumber: number): string {
+  const parts = [
+    buildFinaleRoadBlock(book, chapterNumber),
+    buildFinalePlanBlock(book, chapterNumber),
+    buildChapterContractBlock(book, chapterNumber),
+  ].filter(Boolean);
+  if (parts.length === 0) return '';
+  return `[ФИНАЛ И КОНТРАКТ ГЛАВЫ ${chapterNumber}]\n${parts.join(
+    '\n'
+  )}\nПриоритет: план завершения обязателен. Контракт запрещает только преждевременные закрытия; локальная задача главы и развитие линий разрешены.`;
+}
+
+/** Антиповтор: зачины/финалы/сенсорика + находки прошлой главы — одним блоком. */
+export function buildAntiRepeatBlock(styleMemory: string, proseMemory: string): string {
+  const parts = [styleMemory, proseMemory].filter(Boolean);
+  if (parts.length === 0) return '';
+  return `[НЕ ПОВТОРЯТЬ]\n${parts.join('\n')}\nЭто формальная память, а не запрет на смысл: меняй зачин, финал, сенсорные детали и приёмы, но продолжай свою сцену.`;
+}
+
 /** Сцена: действие и речь вместо описательного отчёта. */
 export function buildSceneBlock(): string {
   return `[СЦЕНА]
@@ -392,10 +456,33 @@ export function buildDialogueBlock(): string {
 Не выравнивай реплики под один ритм. Разрешай длинные, сбивчивые фразы, перебивания, паузы, недоговорённости и бытовые отступления. Герой может ответить вопросом, промолчать, соврать или уйти от темы. Реплики двигают сцену, а не объясняют читателю то, что уже показано. У каждого — свой словарь, обращение и способ уходить от ответа; временный персонаж получает голос с первой реплики.`;
 }
 
+/**
+ * Единственный фокал главы.
+ *
+ * Раньше источников было три (`canon.pov`, `chapter.pov`, `style.pov`), и они
+ * могли расходиться. Приоритет: канон книги → глава → манера. Манера — самый
+ * слабый источник: она описывает приём, а не конкретную сцену.
+ */
+export function resolvePov(
+  book: Book,
+  chapterNumber?: number
+): { pov: string; source: 'canon' | 'chapter' | 'style' } | null {
+  const canon = (book.canon?.pov ?? '').trim();
+  if (canon) return { pov: canon, source: 'canon' };
+  const chapter = (chapterByNumber(book, chapterNumber)?.pov ?? '').trim();
+  if (chapter) return { pov: chapter, source: 'chapter' };
+  const style = (book.styleConfig?.selectedAuthors?.[0]?.styleProfile?.style.pov ?? '').trim();
+  if (style) return { pov: style, source: 'style' };
+  return null;
+}
+
 export function buildPovBlock(book: Book, chapterNumber?: number): string {
-  const pov = (chapterByNumber(book, chapterNumber)?.pov ?? '').trim();
-  if (!pov) return '';
-  return `[ТОЧКА ЗРЕНИЯ]\nФокал главы: ${pov}. Читатель знает только то, что знает ${pov}: мысли и оценки других персонажей остаются за кадром, их можно показать лишь через действия, речь и внешние детали.`;
+  const resolved = resolvePov(book, chapterNumber);
+  if (!resolved) return '';
+  // Манера уже содержит строку «Точка зрения» — второй такой же блок был бы
+  // дублем. Канон и глава сильнее манеры и получают явный приоритет.
+  if (resolved.source === 'style') return '';
+  return `[ТОЧКА ЗРЕНИЯ]\nФокал главы: ${resolved.pov}. Читатель знает только то, что знает ${resolved.pov}: мысли и оценки других персонажей остаются за кадром, их можно показать лишь через действия, речь и внешние детали. Это правило важнее строки о точке зрения в блоке манеры.`;
 }
 
 /**
@@ -494,16 +581,11 @@ export function buildOutlinerUserPrompt(
   // обязана закрыть именно эта глава, и не открывают арок, которые не закрыть.
   // У сборника финала книги нет — блоки пустые, и `joinBlocks` не оставляет от
   // них пустых абзацев.
-  const planBlock = buildFinalePlanBlock(book, targetChapterNumber);
-  const finaleBlocks = joinBlocks([
-    buildFinaleRoadBlock(book, targetChapterNumber),
-    planBlock,
-  ]);
-  const contractBlock = buildChapterContractBlock(book, targetChapterNumber);
+  const finaleBlock = buildFinaleClusterBlock(book, targetChapterNumber);
   const canonBlock = buildCanonBlock(book);
   // План завершения — обязательство, а не пожелание: без этой строки планировщик
   // перезаписывает вшитые закрытия «более удачной» главой.
-  const planDirective = planBlock
+  const planDirective = buildFinalePlanBlock(book, targetChapterNumber).trim()
     ? 'Сохрани назначение главы из [ПЛАН ЗАВЕРШЕНИЯ]: какие линии она закрывает и что именно должно произойти. Не переноси закрытие на другую главу и не добавляй новых основных арок.\n'
     : '';
 
@@ -529,8 +611,7 @@ export function buildOutlinerUserPrompt(
     buildDialogueBlock(),
     buildSceneBlock(),
     buildRunDirectiveBlock(runDirective),
-    finaleBlocks,
-    contractBlock,
+    finaleBlock,
     ideasBlock,
     continuation,
     scenePlanBlock,
@@ -620,12 +701,7 @@ export function buildWriterUserPrompt(
   const targetChapter = book.chapters.find(ch => ch.number === targetChapterNumber);
   const title = targetChapter?.title || `Глава ${targetChapterNumber}`;
 
-  const planBlock = buildFinalePlanBlock(book, targetChapterNumber);
-  const finaleBlocks = joinBlocks([
-    buildFinaleRoadBlock(book, targetChapterNumber),
-    planBlock,
-  ]);
-  const contractBlock = buildChapterContractBlock(book, targetChapterNumber);
+  const finaleBlock = buildFinaleClusterBlock(book, targetChapterNumber);
   const canonBlock = buildCanonBlock(book);
   // Канон уже называет время и запрещённую лексику — не повторяем их вторым
   // блоком с возможным расхождением (см. отчёт по промптам).
@@ -642,8 +718,10 @@ export function buildWriterUserPrompt(
 
   // Память о зачинах и финалах прошлых глав — только писателю: он один начинает
   // новую главу. Считается из текста, без нового поля и без вызова модели.
-  const styleMemory = buildStyleMemoryBlock(book, targetChapterNumber);
-  const proseMemory = buildWriterProseMemoryBlock(book, targetChapterNumber, autoLearnStyle);
+  const antiRepeatBlock = buildAntiRepeatBlock(
+    buildStyleMemoryBlock(book, targetChapterNumber),
+    buildWriterProseMemoryBlock(book, targetChapterNumber, autoLearnStyle)
+  );
   const genreCraftBlock = buildGenreCraftBlock(book.genre);
   const scenePlanBlock = buildScenePlanBlock(targetChapter?.scenePlan);
   const continuation = buildContinuationBlock(book);
@@ -664,12 +742,10 @@ export function buildWriterUserPrompt(
     buildDialogueBlock(),
     buildSceneBlock(),
     qualityProfileBlock,
-    finaleBlocks,
-    contractBlock,
+    finaleBlock,
     povBlock,
     branchBlock,
-    styleMemory,
-    proseMemory,
+    antiRepeatBlock,
     genreCraftBlock,
     scenePlanBlock,
     continuation,
@@ -991,13 +1067,14 @@ export function buildWriterContinuationPrompt(
   targetChapterNumber: number,
   chapterPlan: string,
   written: string,
-  requestedWords = 800
+  requestedWords = 800,
+  tailOverride?: string
 ): string {
   const target = book.generationConfig?.chapterWordRange;
   const targetMin = target?.min ?? 1200;
   const request = Math.max(300, Math.min(900, Math.round(requestedWords)));
   const requestMin = Math.max(250, request - 100);
-  const tail = written.trim().slice(-2600);
+  const tail = (tailOverride ?? written).trim().slice(-2600);
   return `[ПРОДОЛЖЕНИЕ ГЛАВЫ ${targetChapterNumber}]
 План главы:
 ${chapterPlan || 'Продолжай по уже начатой сцене.'}
@@ -1006,7 +1083,7 @@ ${chapterPlan || 'Продолжай по уже начатой сцене.'}
 ...
 ${tail}
 
-Напиши продолжение с этого места: ${requestMin}–${request} слов, преимущественно через диалог и действие. Не добавляй новых описаний «для атмосферы». Сохрани голос, время, точку зрения и уже открытые детали. Не начинай главу заново, не подводи итог и не добавляй служебных пометок. Закончи сцену конкретным действием, решением или поворотом. Стремись к общему объёму главы не меньше ${targetMin} слов.
+Напиши продолжение с этого места: ${requestMin}–${request} слов, преимущественно через диалог и действие. Если текст оборван посреди фразы или реплики — сначала закончи её, затем продолжай сцену. Не добавляй новых описаний «для атмосферы». Сохрани голос, время, точку зрения и уже открытые детали. Не начинай главу заново, не подводи итог и не добавляй служебных пометок. Закончи сцену конкретным действием, решением или поворотом. Стремись к общему объёму главы не меньше ${targetMin} слов.
 ${buildCharacterVoicesBlock(book)}
 ${buildDialogueBlock()}
 ${buildSceneBlock()}`;

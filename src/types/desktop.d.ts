@@ -24,6 +24,8 @@ export interface DesktopChatState {
   visible: boolean;
   /** Последняя ошибка загрузки: пустой view не должен выглядеть как «завис». */
   error?: string;
+  /** Классификация состояния: загрузка, вход, регион-бан, сеть. */
+  status?: 'loading' | 'loaded' | 'login' | 'region-ban' | 'network' | 'error';
 }
 
 export type DesktopChatAction = 'back' | 'forward' | 'reload' | 'external' | 'close';

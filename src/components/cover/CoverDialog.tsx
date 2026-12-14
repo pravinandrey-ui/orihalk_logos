@@ -44,6 +44,7 @@ export const CoverDialog: React.FC<CoverDialogProps> = ({ open, onOpenChange, bo
   const setBookCoverFor = useBookStore(state => state.setBookCoverFor);
   const [busy, setBusy] = useState(false);
   const [collecting, setCollecting] = useState(false);
+  const [hookBusy, setHookBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   // Крупное превью на телефоне: миниатюра в строке с кнопками мелкая, поэтому
   // «Открыть превью» разворачивает тот же компонент ниже — без второго листа
@@ -157,6 +158,7 @@ export const CoverDialog: React.FC<CoverDialogProps> = ({ open, onOpenChange, bo
           promptSource: 'ai',
           title: draft.title?.trim() || suggestion.title || book.title,
           author: suggestion.author || draft.author,
+          styleNotes: suggestion.styleNotes,
           // Строка-крючок остаётся пустой: это решение автора, а не дефолт.
         });
         setNotice(
@@ -181,6 +183,23 @@ export const CoverDialog: React.FC<CoverDialogProps> = ({ open, onOpenChange, bo
       }
     } finally {
       setCollecting(false);
+    }
+  };
+
+  const suggestHook = async () => {
+    if (!book) return;
+    setHookBusy(true);
+    setNotice(null);
+    try {
+      const suggestion = await runCoverArtist(book);
+      if (suggestion?.tagline?.trim()) {
+        patch({ tagline: suggestion.tagline.trim().slice(0, 60) });
+        setNotice('Крючок предложен агентом. Проверьте и поправьте под свою интонацию.');
+      } else {
+        setNotice('Агент не предложил крючок. Оставьте своё или попробуйте ещё раз.');
+      }
+    } finally {
+      setHookBusy(false);
     }
   };
 
@@ -423,14 +442,27 @@ export const CoverDialog: React.FC<CoverDialogProps> = ({ open, onOpenChange, bo
               onChange={event => patch({ author: event.target.value })}
               className="h-9 rounded-xl text-sm"
             />
-            <Input
-              value={draft.tagline ?? ''}
-              data-testid="cover-tagline-input"
-              placeholder="Строка-крючок (до 60 символов)"
-              maxLength={60}
-              onChange={event => patch({ tagline: event.target.value })}
-              className="h-9 rounded-xl text-sm"
-            />
+            <div className="flex gap-1.5">
+              <Input
+                value={draft.tagline ?? ''}
+                data-testid="cover-tagline-input"
+                placeholder="Строка-крючок (до 60 символов)"
+                maxLength={60}
+                onChange={event => patch({ tagline: event.target.value })}
+                className="h-9 rounded-xl text-sm"
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-9 shrink-0 rounded-xl text-2xs"
+                data-testid="cover-suggest-hook"
+                disabled={hookBusy || collecting}
+                onClick={() => void suggestHook()}
+              >
+                {hookBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
+                Предложить
+              </Button>
+            </div>
             <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300">
               <Checkbox
                 checked={draft.showText}

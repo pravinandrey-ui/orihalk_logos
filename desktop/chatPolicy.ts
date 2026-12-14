@@ -104,3 +104,35 @@ export function isAllowedChatPopup(raw: string): boolean {
 export function isAllowedExternalOpen(raw: string): boolean {
   return isAllowedChatNavigation(raw);
 }
+
+/**
+ * Состояние встроенного чата для плашки: не только «загрузился/нет», но и
+ * причина. Регион-бан и экран входа — не сетевой сбой: автору нужно разное
+ * действие.
+ */
+export type ChatStatus = 'loading' | 'loaded' | 'login' | 'region-ban' | 'network' | 'error';
+
+export interface ChatStatusInput {
+  url?: string;
+  title?: string;
+  loading?: boolean;
+  error?: string;
+}
+
+const NETWORK_CODES = /ERR_(INTERNET_DISCONNECTED|NAME_NOT_RESOLVED|CONNECTION|TIMED_OUT|ADDRESS_UNREACHABLE|TUNNEL_CONNECTION_FAILED|PROXY)/i;
+const REGION_CODES = /ERR_BLOCKED|451|403|region|geo|access denied/i;
+const LOGIN_WORDS = /sign\s*in|log\s*in|login|auth|войти|вход|authorize/i;
+
+export function classifyChatStatus(input: ChatStatusInput): ChatStatus {
+  if (input.loading) return 'loading';
+  const error = (input.error || '').trim();
+  if (error) {
+    if (NETWORK_CODES.test(error)) return 'network';
+    if (REGION_CODES.test(error)) return 'region-ban';
+    return 'error';
+  }
+  const url = (input.url || '').toLowerCase();
+  const title = (input.title || '').toLowerCase();
+  if (LOGIN_WORDS.test(url) || LOGIN_WORDS.test(title)) return 'login';
+  return 'loaded';
+}

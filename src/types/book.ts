@@ -344,6 +344,8 @@ export interface Book {
   completedAt?: number;
   /** id цикла: общий у книг одной линии преемственности. */
   seriesId?: string;
+  /** Хронологический период тома из плана серии: «2027–2031». */
+  seriesPeriod?: string;
   /** Провенанс тома: из какой книги и под каким названием он продолжен. */
   continuedFrom?: { bookId: string; title: string };
   /**

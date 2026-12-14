@@ -22,6 +22,7 @@ export const STORAGE_KEYS = {
   settings: `${P}api-settings-v2`,
   /** v2: ключи API на устройстве («Запомнить ключ»). */
   apiKeys: `${P}api-keys-v2`,
+  imageApiKeys: `${P}image-api-keys-v1`,
   /** Выбранная тема оформления. */
   theme: `${P}theme`,
   /** Пресеты пайплайнов (zustand persist). */
@@ -34,6 +35,8 @@ export const STORAGE_KEYS = {
   apiKeyToastShown: `${P}api-key-toast-shown-v1`,
   /** «Любимый» внешний чат — чат по умолчанию в диалоге внешнего этапа. */
   externalFavoriteChat: `${P}external-favorite-chat-v1`,
+  externalFavoriteImageChat: `${P}external-favorite-image-chat-v1`,
+  externalImageCustomUrl: `${P}external-image-custom-url-v1`,
   /** Момент последней выгрузки резервной копии (напоминание в «Проектах»). */
   lastBackupAt: `${P}last-backup-at-v1`,
   /** Сколько глав книги было на момент последней выгрузки бэкапа. */
@@ -174,12 +177,15 @@ export const KEEP_AS_IS_KEYS = [
   'agents',
   'settings',
   'apiKeys',
+  'imageApiKeys',
   'theme',
   'pipelines',
   'apiStats',
   'workspaceOnboarded',
   'apiKeyToastShown',
   'externalFavoriteChat',
+  'externalFavoriteImageChat',
+  'externalImageCustomUrl',
   'lastBackupAt',
   'backupBaselineChapters',
   'library',

@@ -16,8 +16,12 @@ export interface SeriesEntityState {
   name: string;
   /** Книги серии, где встречается имя (id). */
   books: string[];
+  /** id сущности в каждой книге: правка серии идёт по этим адресам. */
+  ids: Record<string, string>;
   descriptions: string[];
   statuses: string[];
+  /** Голоса персонажей: у остальных видов пусто. */
+  voices: string[];
   /** Последняя глава, где сущность обновлялась (максимум по книгам). */
   lastUpdatedByChapter?: number;
 }
@@ -25,7 +29,7 @@ export interface SeriesEntityState {
 export interface SeriesBibleConflict {
   kind: SeriesEntityKind;
   name: string;
-  field: 'description' | 'status';
+  field: 'description' | 'status' | 'voice';
   values: string[];
 }
 
@@ -60,10 +64,17 @@ export function buildSeriesBible(
           kind,
           name,
           books: [],
+          ids: {},
           descriptions: [],
           statuses: [],
+          voices: [],
         };
         if (!state.books.includes(book.id)) state.books.push(book.id);
+        state.ids[book.id] = entity.id;
+        if ('voice' in entity) {
+          const voice = (entity.voice || '').trim();
+          if (voice && !state.voices.includes(voice)) state.voices.push(voice);
+        }
         if (entity.description.trim() && !state.descriptions.includes(entity.description.trim())) {
           state.descriptions.push(entity.description.trim());
         }
@@ -97,6 +108,14 @@ export function buildSeriesBible(
         name: entity.name,
         field: 'status',
         values: entity.statuses,
+      });
+    }
+    if (entity.voices.length > 1) {
+      conflicts.push({
+        kind: entity.kind,
+        name: entity.name,
+        field: 'voice',
+        values: entity.voices,
       });
     }
   }

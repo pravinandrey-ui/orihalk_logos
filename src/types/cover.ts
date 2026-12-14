@@ -33,6 +33,8 @@ export interface BookCover {
   prompt?: string;
   negativePrompt?: string;
   promptSource?: CoverPromptSource;
+  /** Заметка агента: почему кадр выбран и чего избегать. */
+  styleNotes?: string;
   updatedAt: number;
 }
 
@@ -118,6 +120,8 @@ export function normalizeCover(raw: unknown): BookCover | undefined {
   if (prompt) cover.prompt = prompt;
   const negativePrompt = pickString(value.negativePrompt);
   if (negativePrompt) cover.negativePrompt = negativePrompt;
+  const styleNotes = pickString(value.styleNotes);
+  if (styleNotes) cover.styleNotes = styleNotes;
   const promptSource = pickString(value.promptSource);
   if (promptSource && (SOURCES as string[]).includes(promptSource)) {
     cover.promptSource = promptSource as CoverPromptSource;

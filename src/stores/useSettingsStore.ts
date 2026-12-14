@@ -1,5 +1,12 @@
 import { create } from 'zustand';
-import { ApiSettings, LLMProvider, ProviderConfig } from '../types/api';
+import {
+  ApiSettings,
+  ImageProvider,
+  ImageProviderConfig,
+  ImageSettings,
+  LLMProvider,
+  ProviderConfig,
+} from '../types/api';
 import type { ChatOpenMode } from '../types/chat';
 import type { StageModelRoute } from '../types/pipeline';
 import type { ProbeAgentId } from '../types/debugProbe';
@@ -22,6 +29,7 @@ import {
   type KeysMap,
 } from '../utils/settingsNormalize';
 import { PROVIDER_ORDER } from '../data/providers';
+import { defaultImageSettings } from '../data/imageProviders';
 // Резолвер живёт в `utils/tokenSaving` и читает этот же стор. Оттуда берём тип и
 // список флагов: один список на стор, UI и тесты. Цикл безопасен — `tokenSaving`
 // обращается к стору только внутри функций, а на верхнем уровне объявляет массив.
@@ -235,6 +243,37 @@ export interface NonSecretSettings {
   >;
 }
 
+/** Терпимое чтение настроек изображений: неизвестный провайдер — локальный. */
+function normalizeImageProviderConfig(
+  value: unknown,
+  fallback: ImageProviderConfig
+): ImageProviderConfig {
+  const record = asRecord(value) ?? {};
+  const model = typeof record.model === 'string' && record.model.trim() ? record.model : fallback.model;
+  const baseUrl =
+    typeof record.baseUrl === 'string' && record.baseUrl.trim() ? record.baseUrl : fallback.baseUrl;
+  const timeoutMs =
+    typeof record.timeoutMs === 'number' && Number.isFinite(record.timeoutMs) && record.timeoutMs > 0
+      ? record.timeoutMs
+      : fallback.timeoutMs;
+  return { ...fallback, apiKey: '', model, ...(baseUrl ? { baseUrl } : {}), ...(timeoutMs ? { timeoutMs } : {}) };
+}
+
+function normalizeImageSettings(value: unknown): ImageSettings {
+  const fallback = defaultImageSettings();
+  const record = asRecord(value) ?? {};
+  const provider =
+    record.provider === 'openai' || record.provider === 'custom' || record.provider === 'local'
+      ? (record.provider as ImageProvider)
+      : fallback.provider;
+  return {
+    provider,
+    local: normalizeImageProviderConfig(record.local, fallback.local),
+    openai: normalizeImageProviderConfig(record.openai, fallback.openai),
+    custom: normalizeImageProviderConfig(record.custom, fallback.custom),
+  };
+}
+
 const DEFAULT_SETTINGS: ApiSettings = {
   openai: {
     apiKey: '',
@@ -263,6 +302,7 @@ const DEFAULT_SETTINGS: ApiSettings = {
     model: '',
     baseUrl: LOCAL_LLM_DEFAULT_BASE,
   },
+  images: defaultImageSettings(),
   // После миграции Gemini -> DeepSeek: основная модель DeepSeek,
   // резерв — бесплатные модели OpenRouter.
   defaultProvider: 'deepseek',
@@ -372,6 +412,7 @@ interface SettingsState {
   /** Удалить сохранённые на устройстве ключи и очистить их из памяти. */
   forgetKeys: () => void;
   updateProviderConfig: (provider: LLMProvider, config: Partial<ProviderConfig>) => void;
+  updateImageSettings: (config: Partial<ImageSettings>) => void;
   setDefaultProvider: (provider: LLMProvider) => void;
   setFallbackProvider: (provider: LLMProvider | 'none') => void;
   setRememberKeys: (remember: boolean) => void;
@@ -534,6 +575,8 @@ function loadInitialSettings(): {
     });
   }
 
+  settings.images = normalizeImageSettings(base.images);
+
   settings.defaultProvider = pickStoredProvider(base.defaultProvider, DEFAULT_SETTINGS.defaultProvider);
   settings.fallbackProvider =
     base.fallbackProvider === 'none' || PROVIDERS.includes(base.fallbackProvider as LLMProvider)
@@ -545,6 +588,11 @@ function loadInitialSettings(): {
   for (const p of PROVIDERS) {
     const key = storedKeys[p];
     if (key) settings[p].apiKey = key;
+  }
+  const storedImageKeys = readKeys(STORAGE_KEYS.imageApiKeys) as Record<string, string>;
+  for (const p of ['local', 'openai', 'custom'] as const) {
+    const key = storedImageKeys[p];
+    if (key) settings.images[p].apiKey = key;
   }
 
   const rememberKeys = base.rememberKeys === true;
@@ -718,6 +766,24 @@ function persist(
       baseUrl: settings[p].baseUrl,
     };
   }
+  stripped.images = {
+    provider: settings.images.provider,
+    local: {
+      model: settings.images.local.model,
+      baseUrl: settings.images.local.baseUrl,
+      timeoutMs: settings.images.local.timeoutMs,
+    },
+    openai: {
+      model: settings.images.openai.model,
+      baseUrl: settings.images.openai.baseUrl,
+      timeoutMs: settings.images.openai.timeoutMs,
+    },
+    custom: {
+      model: settings.images.custom.model,
+      baseUrl: settings.images.custom.baseUrl,
+      timeoutMs: settings.images.custom.timeoutMs,
+    },
+  };
   writeVersioned(STORAGE_KEYS.settings, SETTINGS_SCHEMA_VERSION, stripped);
 
   if (rememberKeys) {
@@ -727,8 +793,14 @@ function persist(
     }
     // Сохраняем на устройстве (localStorage) — ключи переживают перезапуск приложения.
     setString(STORAGE_KEYS.apiKeys, JSON.stringify(keys));
+    const imageKeys: Record<string, string> = {};
+    for (const p of ['local', 'openai', 'custom'] as const) {
+      if (settings.images[p].apiKey) imageKeys[p] = settings.images[p].apiKey;
+    }
+    setString(STORAGE_KEYS.imageApiKeys, JSON.stringify(imageKeys));
   } else {
     remove(STORAGE_KEYS.apiKeys);
+    remove(STORAGE_KEYS.imageApiKeys);
   }
 }
 
@@ -770,9 +842,15 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       for (const p of PROVIDERS) {
         cleared[p] = { ...cleared[p], apiKey: '' };
       }
+      const clearedImages: ImageSettings = { ...cleared.images };
+      for (const p of ['local', 'openai', 'custom'] as const) {
+        clearedImages[p] = { ...clearedImages[p], apiKey: '' };
+      }
+      cleared.images = clearedImages;
       const next = { ...state, settings: cleared, rememberKeys: false };
       persist(next);
       remove(STORAGE_KEYS.apiKeys);
+      remove(STORAGE_KEYS.imageApiKeys);
       return { settings: cleared, rememberKeys: false };
     });
   },
@@ -798,6 +876,20 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
             ...state.settings[provider],
             ...updatedConfig,
           },
+        },
+      };
+      persist(next);
+      return { settings: next.settings };
+    });
+  },
+
+  updateImageSettings: config => {
+    set(state => {
+      const next: SettingsState = {
+        ...state,
+        settings: {
+          ...state.settings,
+          images: { ...state.settings.images, ...config },
         },
       };
       persist(next);

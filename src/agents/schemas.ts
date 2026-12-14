@@ -442,6 +442,13 @@ export const ChapterMetaSchema = z.object({
  * рабочий промпт (fallback-шаблон) и правит его руками — пустой ответ не должен
  * превращаться в пустое поле без объяснений.
  */
+/** Заказ иллюстрации: промпт кадра, негативный промпт и заметка автору. */
+export const IllustrationArtistSchema = z.object({
+  prompt: tolerateString(''),
+  negativePrompt: tolerateString(''),
+  styleNotes: tolerateString(''),
+});
+
 export const CoverArtistSchema = z.object({
   imagePrompt: tolerateString(''),
   negativePrompt: tolerateString(''),

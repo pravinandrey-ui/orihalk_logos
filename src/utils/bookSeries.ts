@@ -13,9 +13,11 @@
  * функция `withSeriesMembership`, которую применяет стор одной записью.
  */
 import type { Book, Chapter, ChapterWordRange } from '../types/book';
+import type { Character, EntitiesState, Item, Location } from '../types/entities';
 import { stampBookSchema } from '../data/bookSchema';
 import { generateId } from './ids';
 import { normalizeChapterTitle } from './chapterTitle';
+import { normalizeKey } from './strings';
 import { suggestedPromptSetId } from '../data/workTypes';
 
 export const SERIES_VOLUMES_MIN = 2;
@@ -31,11 +33,34 @@ export interface SeriesChapterPlan {
   plan: string;
 }
 
+export interface SeriesCanonCharacter {
+  name: string;
+  role?: string;
+  voice?: string;
+  facts?: string[];
+}
+
+export interface SeriesCanonEntry {
+  name: string;
+  role?: string;
+}
+
+/** Канон тома: только имена и роли, без глав. Голос — обязателен для персонажей. */
+export interface SeriesCanonEntities {
+  characters?: SeriesCanonCharacter[];
+  locations?: SeriesCanonEntry[];
+  items?: SeriesCanonEntry[];
+}
+
 export interface SeriesVolumePlan {
   title: string;
   synopsis: string;
+  /** Хронологический период тома: «2027–2031». */
+  period?: string;
   /** Жанр тома; нет — берётся жанр серии или источника. */
   genre?: string;
+  /** Новые сущности тома: засеваются в этот и последующие тома. */
+  canonEntities?: SeriesCanonEntities;
   chapters: SeriesChapterPlan[];
 }
 
@@ -95,6 +120,52 @@ function parseChapter(value: unknown): SeriesChapterPlan | null {
   return title || plan ? { title, plan } : null;
 }
 
+function parseCanonEntry(value: unknown): SeriesCanonEntry | null {
+  if (typeof value === 'string') {
+    const name = value.trim();
+    return name ? { name } : null;
+  }
+  const record = asRecord(value);
+  if (!record) return null;
+  const name = asString(record.name);
+  if (!name) return null;
+  const role = asString(record.role) || asString(record.description);
+  return { name, ...(role ? { role } : {}) };
+}
+
+function parseCanonCharacter(value: unknown): SeriesCanonCharacter | null {
+  const entry = parseCanonEntry(value);
+  if (!entry) return null;
+  const record = asRecord(value);
+  const voice = record ? asString(record.voice) : '';
+  const rawFacts = record && Array.isArray(record.facts) ? record.facts : [];
+  const facts = rawFacts.map(asString).filter(Boolean).slice(0, 8);
+  return {
+    ...entry,
+    ...(voice ? { voice } : {}),
+    ...(facts.length > 0 ? { facts } : {}),
+  };
+}
+
+function parseCanonEntities(value: unknown): SeriesCanonEntities | undefined {
+  const record = asRecord(value);
+  if (!record) return undefined;
+  const characters = (Array.isArray(record.characters) ? record.characters : [])
+    .map(parseCanonCharacter)
+    .filter((entry): entry is SeriesCanonCharacter => entry !== null)
+    .slice(0, 80);
+  const locations = (Array.isArray(record.locations) ? record.locations : [])
+    .map(parseCanonEntry)
+    .filter((entry): entry is SeriesCanonEntry => entry !== null)
+    .slice(0, 40);
+  const items = (Array.isArray(record.items) ? record.items : [])
+    .map(parseCanonEntry)
+    .filter((entry): entry is SeriesCanonEntry => entry !== null)
+    .slice(0, 40);
+  if (characters.length + locations.length + items.length === 0) return undefined;
+  return { characters, locations, items };
+}
+
 function parseVolume(value: unknown, index: number): SeriesVolumePlan | null {
   const record = asRecord(value);
   if (!record) return null;
@@ -108,10 +179,14 @@ function parseVolume(value: unknown, index: number): SeriesVolumePlan | null {
       plan: chapter.plan,
     }));
   if (chapters.length === 0) return null;
+  const period = asString(record.period) || asString(record.years);
+  const canonEntities = parseCanonEntities(record.canonEntities ?? record.canon);
   return {
     title: asString(record.title) || `Том ${index + 1}`,
     synopsis: asString(record.synopsis),
+    ...(period ? { period } : {}),
     ...(asString(record.genre) ? { genre: asString(record.genre) } : {}),
+    ...(canonEntities ? { canonEntities } : {}),
     chapters,
   };
 }
@@ -156,6 +231,37 @@ export function parseSeriesPlan(text: string, fallbackTitle = ''): SeriesPlan | 
     ...(styleAvoid.length > 0 ? { styleAvoid } : {}),
     ...(disclaimer ? { disclaimer } : {}),
   };
+}
+
+/** Канон источника для плана серии: имена, обращения и жёсткие факты. */
+export function buildSeriesCanonDigest(book: Book): string {
+  const lines: string[] = [];
+  const characters = book.entities?.characters ?? [];
+  if (characters.length > 0) {
+    lines.push(
+      'Персонажи: ' +
+        characters
+          .map(character => {
+            const forms = character.addressForms?.length
+              ? ` (${character.addressForms.join(', ')})`
+              : '';
+            return `${character.fullName || character.name}${forms}`;
+          })
+          .join('; ')
+    );
+  }
+  const locations = book.entities?.locations ?? [];
+  if (locations.length > 0) {
+    lines.push(`Локации: ${locations.map(location => location.name).join('; ')}`);
+  }
+  const items = book.entities?.items ?? [];
+  if (items.length > 0) {
+    lines.push(`Предметы: ${items.map(item => item.name).join('; ')}`);
+  }
+  if (book.canon?.facts?.length) {
+    lines.push(`Жёсткие факты: ${book.canon.facts.join('; ')}`);
+  }
+  return lines.join('\n');
 }
 
 /**
@@ -208,12 +314,18 @@ export function buildSeriesPlanPrompt(
 Жанр: ${book.genre || 'не задан'}
 Синопсис: ${book.synopsis || 'не задан'}
 
+[КАНОН ИСХОДНОЙ КНИГИ]
+${buildSeriesCanonDigest(book) || 'Канон пока не заполнен.'}
+Не переименовывай исходных персонажей, локации и предметы. Если в томе появляется новый герой — дай ему имя и голос.
+
 Задача: разложить этот замысел на ${volumes} самостоятельные книги цикла. Каждый том — законченная история с собственной аркой, но общий мир, персонажи и сквозные линии продолжаются. Ориентир объёма: ${sheets} авторских листов на том (около ${chapters} глав по 2 000–2 600 слов).
 ${digest ? `\n[РАЗБОР ИСХОДНОГО ТЕКСТА]\n${digest}\n` : ''}
 Требования:
 - Не пересказывай исходник по главам: пересобери конфликт, углубь персонажей и добавь 3–5 новых сюжетных линий на цикл.
 - Убери ИИ-клише: абстрактную сенсорику («запах усталости»), триады «смесью A, B и C», двойные усилители, финалы-клише.
-- У каждого тома: название, синопсис на 4–6 предложений, ${chapters} глав.
+- У каждого тома: название, синопсис на 4–6 предложений, период действия (например «2027–2031»), ${chapters} глав.
+- Периоды томов идут по возрастанию и не пересекаются: книга 2 не может начинаться раньше книги 1.
+- Для каждого тома заполни canonEntities: новые персонажи (с voice — 1–2 предложения о манере речи), локации и предметы. Не повторяй в canonEntities исходных персонажей, если они не меняются.
 - У каждой главы: название из 3–7 слов и план на 100–180 слов: цель сцены, препятствие, поворот, решение, цена и что меняется к концу.
 - Сквозные линии должны закрываться в назначенных главах, а не «когда-нибудь».
 - Не делай финал каждого тома одинаковым: у тома свой тип развязки.
@@ -226,7 +338,13 @@ ${digest ? `\n[РАЗБОР ИСХОДНОГО ТЕКСТА]\n${digest}\n` : ''}
   "volumes": [
     {
       "title": "название тома",
+      "period": "2027–2031",
       "synopsis": "синопсис тома",
+      "canonEntities": {
+        "characters": [{ "name": "имя", "role": "роль в томе", "voice": "манера речи" }],
+        "locations": [{ "name": "место", "role": "зачем нужно" }],
+        "items": [{ "name": "предмет", "role": "зачем нужен" }]
+      },
       "chapters": [
         { "title": "название главы", "plan": "план главы" }
       ]
@@ -246,6 +364,106 @@ function volumeWordRange(wordsPerChapter: number): ChapterWordRange {
 export function withSeriesMembership(source: Book, seriesId: string): Book {
   if (source.seriesId === seriesId) return source;
   return { ...source, seriesId, updatedAt: Date.now() };
+}
+
+function canonDescription(role?: string): string {
+  return (role || '').trim().slice(0, 300);
+}
+
+/**
+ * Слить канон тома с уже накопленным.
+ *
+ * Совпадение по имени не создаёт дубль: у существующей сущности заполняются
+ * только пустые поля. Это важно для исходных героев — план не переписывает
+ * канон источника, но может дать голос персонажу, у которого его не было.
+ */
+export function mergeSeriesCanonEntities(
+  base: EntitiesState,
+  canon?: SeriesCanonEntities
+): EntitiesState {
+  if (!canon) return base;
+  const next: EntitiesState = {
+    characters: structuredClone(base.characters),
+    locations: structuredClone(base.locations),
+    items: structuredClone(base.items),
+    plotLines: structuredClone(base.plotLines),
+  };
+  const characterByKey = new Map(
+    next.characters.map(character => [normalizeKey(character.name), character])
+  );
+  for (const entry of canon.characters ?? []) {
+    const key = normalizeKey(entry.name);
+    const existing = characterByKey.get(key);
+    if (existing) {
+      if (!existing.voice?.trim() && entry.voice?.trim()) existing.voice = entry.voice.trim();
+      if (!existing.description.trim() && entry.role?.trim()) {
+        existing.description = canonDescription(entry.role);
+      }
+      if (entry.facts?.length) {
+        existing.canonFacts = Array.from(
+          new Set([...(existing.canonFacts ?? []), ...entry.facts])
+        ).slice(0, 12);
+      }
+      continue;
+    }
+    const character: Character = {
+      id: generateId(),
+      name: entry.name,
+      description: canonDescription(entry.role) || 'Новый персонаж серии.',
+      status: 'active',
+      importance: 'minor',
+      ...(entry.voice?.trim() ? { voice: entry.voice.trim() } : {}),
+      ...(entry.facts?.length ? { canonFacts: entry.facts.slice(0, 12) } : {}),
+    };
+    next.characters.push(character);
+    characterByKey.set(key, character);
+  }
+
+  const mergeNamed = (
+    list: Array<Location | Item>,
+    entries: SeriesCanonEntry[],
+    make: (entry: SeriesCanonEntry) => Location | Item
+  ) => {
+    const byKey = new Map(list.map(entity => [normalizeKey(entity.name), entity]));
+    for (const entry of entries) {
+      const key = normalizeKey(entry.name);
+      const existing = byKey.get(key);
+      if (existing) {
+        if (!existing.description.trim() && entry.role?.trim()) {
+          existing.description = canonDescription(entry.role);
+        }
+        continue;
+      }
+      const entity = make(entry);
+      list.push(entity);
+      byKey.set(key, entity);
+    }
+  };
+  mergeNamed(next.locations, canon.locations ?? [], entry => ({
+    id: generateId(),
+    name: entry.name,
+    description: canonDescription(entry.role) || 'Новое место серии.',
+    status: 'active',
+    importance: 'minor',
+  }));
+  mergeNamed(next.items, canon.items ?? [], entry => ({
+    id: generateId(),
+    name: entry.name,
+    description: canonDescription(entry.role) || 'Новый предмет серии.',
+    status: 'active',
+    importance: 'minor',
+  }));
+  return next;
+}
+
+function canonWithPeriod(source: Book, period?: string): Book['canon'] | undefined {
+  const base = source.canon ? structuredClone(source.canon) : undefined;
+  const fact = period?.trim() ? `Действие тома: ${period.trim()}.` : '';
+  if (!fact) return base;
+  return {
+    ...(base ?? {}),
+    facts: Array.from(new Set([...(base?.facts ?? []), fact])).slice(0, 30),
+  };
 }
 
 /**
@@ -270,7 +488,7 @@ export function buildSeriesVolumes(
     options.wordsPerChapter ??
     Math.round((sheets * AUTHOR_SHEET_CHARS) / 6 / Math.max(1, chaptersPerVolume));
   const wordRange = volumeWordRange(wordsPerChapter);
-  const baseEntities = {
+  let cumulative: EntitiesState = {
     characters: structuredClone(source.entities.characters),
     locations: structuredClone(source.entities.locations),
     items: structuredClone(source.entities.items),
@@ -279,6 +497,8 @@ export function buildSeriesVolumes(
 
   const created: Book[] = [];
   plan.volumes.forEach((volume, index) => {
+    cumulative = mergeSeriesCanonEntities(cumulative, volume.canonEntities);
+    const entities = structuredClone(cumulative);
     const disclaimer = plan.disclaimer?.trim();
     const chapters: Chapter[] = volume.chapters.map((item, chapterIndex) => ({
       id: generateId(),
@@ -310,7 +530,7 @@ export function buildSeriesVolumes(
       genre,
       synopsis: volume.synopsis.trim(),
       kind: 'book',
-      entities: structuredClone(baseEntities),
+      entities,
       chapters,
       createdAt,
       updatedAt: createdAt,
@@ -333,7 +553,9 @@ export function buildSeriesVolumes(
       ...(source.targetAudience
         ? { targetAudience: structuredClone(source.targetAudience) }
         : {}),
-      ...(source.canon ? { canon: structuredClone(source.canon) } : {}),
+      ...(canonWithPeriod(source, volume.period)
+        ? { canon: canonWithPeriod(source, volume.period) }
+        : {}),
       ...(source.terms ? { terms: structuredClone(source.terms) } : {}),
       ...(promptSetId ? { promptSetId } : {}),
       ...(source.humanizationLevel ? { humanizationLevel: source.humanizationLevel } : {}),
@@ -348,6 +570,7 @@ export function buildSeriesVolumes(
           }
         : {}),
       seriesId,
+      ...(volume.period?.trim() ? { seriesPeriod: volume.period.trim() } : {}),
       continuedFrom: { bookId: previous.id, title: previous.title },
       generationConfig: {
         ...(source.generationConfig ?? {}),
@@ -360,6 +583,51 @@ export function buildSeriesVolumes(
     }));
   });
   return created;
+}
+
+/** Годы периода: «2027–2031», «2027-2031», «2027». */
+export function parseSeriesPeriod(period?: string): { from: number; to: number } | null {
+  const text = (period || '').replace(/\s+/g, '');
+  if (!text) return null;
+  const range = /^(\d{4})[–—-](\d{4})$/.exec(text);
+  if (range) {
+    const from = Number(range[1]);
+    const to = Number(range[2]);
+    return from <= to ? { from, to } : null;
+  }
+  const single = /^(\d{4})$/.exec(text);
+  return single ? { from: Number(single[1]), to: Number(single[1]) } : null;
+}
+
+/**
+ * Предупреждения плана серии: не блокируют создание, но автор видит их до него.
+ * Даты — главная беда режима: вторая книга легко «сжимается» в тот же год.
+ */
+export function seriesPlanWarnings(plan: SeriesPlan): string[] {
+  const warnings: string[] = [];
+  let previous: { from: number; to: number } | null = null;
+  plan.volumes.forEach((volume, index) => {
+    const period = parseSeriesPeriod(volume.period);
+    if (!volume.period?.trim()) {
+      warnings.push(`Том ${index + 1}: не указан период действия.`);
+    } else if (!period) {
+      warnings.push(`Том ${index + 1}: период «${volume.period}» не читается как годы.`);
+    } else if (previous && period.from <= previous.to) {
+      warnings.push(
+        `Том ${index + 1}: период «${volume.period}» пересекается или идёт не по возрастанию.`
+      );
+    }
+    if (period) previous = period;
+    const missingVoice = (volume.canonEntities?.characters ?? []).filter(
+      character => !character.voice?.trim()
+    );
+    if (missingVoice.length > 0) {
+      warnings.push(
+        `Том ${index + 1}: без голоса — ${missingVoice.map(c => c.name).join(', ')}.`
+      );
+    }
+  });
+  return warnings;
 }
 
 export interface SeriesPlanStats {

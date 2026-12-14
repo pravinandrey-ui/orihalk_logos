@@ -68,11 +68,19 @@ export {
   runBriefGriller,
   runBriefSeeder,
   runIdeaDeveloper,
+  runSeriesPlan,
   runWorkSummarizer,
 } from './metaAgents';
 export {
+  buildIllustrationArtistUserPrompt,
+  runIllustrationArtist,
+  type IllustrationSuggestion,
+} from './illustrationAgent';
+export {
   buildBookArchitectExternalPrompt,
   buildBriefGrillExternalPrompt,
+  buildIllustrationExternalPrompt,
+  buildSeriesPlanExternalPrompt,
   buildBriefSeederExternalPrompt,
   buildCollectionArchitectExternalPrompt,
   buildPromptAdapterExternalPrompt,

@@ -63,6 +63,8 @@ export interface ProjectCardProps {
   onPrepareContinuation: () => void;
   /** Превратить книгу в серию: оригинал остаётся, рядом появляются тома. */
   onCreateSeries?: () => void;
+  /** Открыть обзор серии: тома, канон и конфликты. */
+  onOpenSeries?: () => void;
   /** Дописать эту же книгу: новые главы после последней. */
   onContinueBook: () => void;
   /**
@@ -114,6 +116,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
   onOpenSummary,
   onPrepareContinuation,
   onCreateSeries,
+  onOpenSeries,
   onContinueBook,
   onOpenBrief,
   onQuickExport,
@@ -160,9 +163,23 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
             </Badge>
           )}
           {book.seriesId && (
-            <Badge variant="neutral" size="sm" data-testid={`project-series-badge-${book.id}`}>
-              цикл
-            </Badge>
+            onOpenSeries ? (
+              <button
+                type="button"
+                onClick={onOpenSeries}
+                aria-label={`Открыть серию книги «${book.title}»`}
+                className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                data-testid={`project-series-open-${book.id}`}
+              >
+                <Badge variant="neutral" size="sm" data-testid={`project-series-badge-${book.id}`}>
+                  цикл
+                </Badge>
+              </button>
+            ) : (
+              <Badge variant="neutral" size="sm" data-testid={`project-series-badge-${book.id}`}>
+                цикл
+              </Badge>
+            )
           )}
           {/* Черновик мастера — не книга: метка говорит, что настройка не доведена
               до конца, и не даёт спутать его с готовым проектом. */}
@@ -389,6 +406,22 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
                 </span>
               </DropdownMenuItem>
             )}
+
+            {onOpenSeries && book.seriesId ? (
+              <DropdownMenuItem
+                onClick={onOpenSeries}
+                data-testid={`project-open-series-${book.id}`}
+                className="items-start gap-2 text-xs"
+              >
+                <BookMarked className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                <span className="min-w-0">
+                  <span className="block">Открыть серию…</span>
+                  <span className="block text-2xs leading-snug text-muted-foreground">
+                    Тома, общий канон и расхождения между книгами.
+                  </span>
+                </span>
+              </DropdownMenuItem>
+            ) : null}
 
             {onCreateSeries && kind !== 'collection' && (
               <DropdownMenuItem

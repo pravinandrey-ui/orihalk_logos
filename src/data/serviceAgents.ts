@@ -102,6 +102,11 @@ export const SERVICE_AGENTS: ServiceAgentEntry[] = [
     when: 'Обложка: промпт иллюстрации под книгу',
   },
   {
+    id: 'illustrationArtist',
+    group: 'outside-run',
+    when: 'Иллюстрация главы или сущности: промпт кадра',
+  },
+  {
     id: 'importAnalyst',
     group: 'outside-run',
     when: 'Импорт книги: разбор пачек глав из файла',

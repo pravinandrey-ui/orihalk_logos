@@ -1,9 +1,10 @@
 /**
  * «Изображение»: заказ, локальная генерация и привязка к главе или сущности.
  *
- * Генерация идёт в локальный OpenAI-совместимый endpoint (`--images qwen-image`).
- * Если сервер не настроен, остаётся загрузка готового файла — тот же путь, что у
- * обложки. Картинка хранится вложениями книги, а в сущности/главе остаётся id.
+ * Генерация идёт через провайдера из «Настройки → Изображения»: локальный FLUX,
+ * OpenAI Images или свой OpenAI-совместимый сервер. Если сервер не настроен,
+ * остаётся загрузка готового файла. Картинка хранится вложениями книги, а в
+ * сущности/главе остаётся id.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ModalShell } from '../ui/modal-shell';
@@ -11,18 +12,25 @@ import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
 import { CopyButton } from '../ui/copy-button';
 import { useBookStore } from '../../stores/useBookStore';
-import { useSettingsStore } from '../../stores/useSettingsStore';
 import { putAsset } from '../../utils/storage/assetStore';
 import { formatImageMarker } from '../../utils/editorMarkup';
 import { MAX_ILLUSTRATION_SIDE, readImageFile, formatImageSize } from '../../utils/imageIngest';
 import {
+  activeImageConfig,
   buildIllustrationPrompt,
   generateIllustration,
   listImageSubjects,
   type GeneratedImage,
   type ImageSubject,
 } from '../../utils/imageStudio';
+import { IMAGE_PROVIDERS, imageProviderInfo } from '../../data/imageProviders';
+import { runIllustrationArtist } from '../../agents/runner';
+import type { ImageProvider } from '../../types/api';
 import { showSuccess } from '../../utils/toast';
+import { getString, setString } from '../../utils/localStore';
+import { STORAGE_KEYS } from '../../utils/storageKeys';
+import { DEFAULT_EXTERNAL_IMAGE_CHAT_ID } from '../../data/externalImageChats';
+import { ExternalImageChatCards } from './ExternalImageChatCards';
 import { reportError } from '../../utils/errorReporter';
 import { assetDataUri } from '../../types/cover';
 import { AI_GENERATE, COVER, ILLUSTRATION } from '../icons/semantics';
@@ -31,12 +39,6 @@ import { BUSY } from '../icons/uiGlyphs';
 interface ImageStudioDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-}
-
-function endpointFromSettings(): string {
-  const base = (useSettingsStore.getState().settings.local.baseUrl || '').replace(/\/+$/, '');
-  if (!base) return 'http://127.0.0.1:8080/v1';
-  return /\/v1$/i.test(base) ? base : `${base}/v1`;
 }
 
 function assetId(): string {
@@ -63,11 +65,15 @@ export const ImageStudioDialog: React.FC<ImageStudioDialogProps> = ({ open, onOp
   const [subjectKey, setSubjectKey] = useState('');
   const [prompt, setPrompt] = useState('');
   const [negativePrompt, setNegativePrompt] = useState('');
-  const [endpoint, setEndpoint] = useState('http://127.0.0.1:8080/v1');
-  const [imageModel, setImageModel] = useState('qwen-image');
+  const [provider, setProvider] = useState<ImageProvider>('local');
+  const [endpoint, setEndpoint] = useState('http://127.0.0.1:19002');
+  const [imageModel, setImageModel] = useState('FLUX.2-klein-4B');
+  const [imageChatId, setImageChatId] = useState(DEFAULT_EXTERNAL_IMAGE_CHAT_ID);
   const [image, setImage] = useState<GeneratedImage | null>(null);
   const [busy, setBusy] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const subject: ImageSubject | null =
@@ -87,7 +93,13 @@ export const ImageStudioDialog: React.FC<ImageStudioDialogProps> = ({ open, onOp
     setImage(null);
     setError(null);
     setBusy(false);
-    setEndpoint(endpointFromSettings());
+    const active = activeImageConfig();
+    setProvider(active.provider);
+    setEndpoint(active.config.baseUrl || imageProviderInfo(active.provider).defaultBaseUrl);
+    setImageModel(active.config.model || imageProviderInfo(active.provider).defaultModel);
+    setImageChatId(
+      getString(STORAGE_KEYS.externalFavoriteImageChat) || DEFAULT_EXTERNAL_IMAGE_CHAT_ID
+    );
     if (list[0]) {
       const first = list.find(item => `${item.kind}:${item.id}` === initial) ?? list[0];
       const built = buildIllustrationPrompt(current, first);
@@ -110,14 +122,37 @@ export const ImageStudioDialog: React.FC<ImageStudioDialogProps> = ({ open, onOp
     }
   };
 
+  const suggestWithAi = async () => {
+    if (!subject) return;
+    setAiBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const suggestion = await runIllustrationArtist(book, subject);
+      if (!suggestion) {
+        setError('Модель не собрала промпт. Проверьте ключ API или оставьте шаблон.');
+        return;
+      }
+      setPrompt(suggestion.prompt);
+      if (suggestion.negativePrompt) setNegativePrompt(suggestion.negativePrompt);
+      setNotice(suggestion.styleNotes || 'Промпт собран по книге и субъекту.');
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Не удалось собрать промпт.');
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
   const generate = async () => {
     if (!prompt.trim()) return;
     setBusy(true);
     setError(null);
     try {
       const generated = await generateIllustration(prompt, {
+        provider,
         baseUrl: endpoint,
         model: imageModel,
+        negativePrompt,
       });
       setImage(generated);
     } catch (e: unknown) {
@@ -247,6 +282,28 @@ export const ImageStudioDialog: React.FC<ImageStudioDialogProps> = ({ open, onOp
           </select>
         </label>
 
+        <label className="block space-y-1">
+          <span className="text-2xs font-semibold text-muted-foreground">Провайдер</span>
+          <select
+            value={provider}
+            data-testid="image-studio-provider"
+            onChange={event => {
+              const next = event.target.value as ImageProvider;
+              setProvider(next);
+              const info = imageProviderInfo(next);
+              setEndpoint(info.defaultBaseUrl);
+              setImageModel(info.defaultModel);
+            }}
+            className="h-9 w-full rounded-xl border border-border bg-card px-2 text-xs"
+          >
+            {IMAGE_PROVIDERS.map(item => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="space-y-1">
             <span className="text-2xs font-semibold text-muted-foreground">Адрес генератора</span>
@@ -301,6 +358,17 @@ export const ImageStudioDialog: React.FC<ImageStudioDialogProps> = ({ open, onOp
           <Button
             size="sm"
             variant="outline"
+            data-testid="image-studio-ai"
+            disabled={aiBusy || busy || !subject}
+            onClick={() => void suggestWithAi()}
+            className="h-7 gap-1 rounded-lg px-2 text-2xs"
+          >
+            {aiBusy ? <BUSY className="h-3 w-3 animate-spin" /> : null}
+            Промпт с ИИ
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
             data-testid="image-studio-upload"
             disabled={busy}
             onClick={() => fileRef.current?.click()}
@@ -320,11 +388,26 @@ export const ImageStudioDialog: React.FC<ImageStudioDialogProps> = ({ open, onOp
           />
         </div>
 
+        <ExternalImageChatCards
+          selectedId={imageChatId}
+          onSelect={setImageChatId}
+          onOpen={url => {
+            setString(STORAGE_KEYS.externalFavoriteImageChat, imageChatId);
+            window.open(url, '_blank', 'noopener,noreferrer');
+          }}
+        />
+
         <p className="text-2xs leading-snug text-muted-foreground">
-          Генерация идёт в локальный сервер. Если он не запущен с образом
-          <code className="mx-1 rounded bg-muted px-1">--images qwen-image</code>,
-          используйте загрузку файла или запустите сервер с этим флагом.
+          Генерация идёт через провайдера из «Настройки → Изображения». Локальный
+          FLUX работает без ключа; для OpenAI Images нужен ключ. Если сервер
+          недоступен, остаётся загрузка файла.
         </p>
+
+        {notice ? (
+          <p className="rounded-xl border border-success/40 bg-success/10 p-2.5 text-2xs leading-snug text-success" data-testid="image-studio-notice">
+            {notice}
+          </p>
+        ) : null}
 
         {error ? (
           <p

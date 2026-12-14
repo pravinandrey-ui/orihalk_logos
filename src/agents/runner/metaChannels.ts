@@ -27,6 +27,9 @@ import { BriefSeedResultSchema, PromptAdapterResultSchema } from '../schemas';
 import { parseCollectionOutline, type CollectionStoryOutline } from '../collectionOutlineSchema';
 import { normalizeChaptersPerStory, normalizeStoryCount } from '../../utils/collectionDefaults';
 import { cleanGeneratedProse } from '../../utils/proseCleaner';
+import { buildSeriesPlanPrompt, buildSeriesSourceDigest } from '../../utils/bookSeries';
+import { buildIllustrationArtistUserPrompt } from './illustrationAgent';
+import type { ImageSubject } from '../../utils/imageStudio';
 import { parseJsonAnswer } from '../jsonStage';
 import { getEffectiveAgentConfig, resolveAgentSystemPrompt } from './config';
 import {
@@ -174,6 +177,44 @@ export function buildCollectionArchitectExternalPrompt(
       normalizeStoryCount(storyCount),
       normalizeChaptersPerStory(chaptersPerStory)
     ),
+    chatId
+  );
+}
+
+/** Промпт иллюстрации для внешнего чата: та же схема ответа, что у API. */
+export function buildIllustrationExternalPrompt(
+  book: Book,
+  subject: ImageSubject,
+  chatId: string = DEFAULT_EXTERNAL_CHAT_ID
+): MetaExternalPrompt {
+  const agent = getEffectiveAgentConfig('illustrationArtist', book);
+  return wrapExternalPrompt(
+    'illustrationArtist',
+    agent.name,
+    resolveAgentSystemPrompt(agent, book),
+    buildIllustrationArtistUserPrompt(book, subject),
+    chatId
+  );
+}
+
+/**
+ * Промпт плана серии для внешнего чата: тот же user-текст, что у API.
+ * Системный промпт — «Архитектора книги», поэтому оба канала дают один JSON.
+ */
+export function buildSeriesPlanExternalPrompt(
+  book: Book,
+  options: { volumes: number; chaptersPerVolume: number; authorSheetsPerVolume?: number },
+  chatId: string = DEFAULT_EXTERNAL_CHAT_ID
+): MetaExternalPrompt {
+  const agent = getEffectiveAgentConfig('bookArchitect', book);
+  return wrapExternalPrompt(
+    'bookArchitect',
+    agent.name,
+    resolveAgentSystemPrompt(agent, book),
+    buildSeriesPlanPrompt(book, {
+      ...options,
+      sourceDigest: buildSeriesSourceDigest(book),
+    }),
     chatId
   );
 }

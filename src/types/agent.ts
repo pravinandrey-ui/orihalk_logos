@@ -51,6 +51,7 @@ export type MetaAgentId =
   | 'styleSecretary'
   | 'chapterMeta'
   | 'coverArtist'
+  | 'illustrationArtist'
   | 'proofreader';
 
 export const META_AGENT_IDS: MetaAgentId[] = [
@@ -69,6 +70,7 @@ export const META_AGENT_IDS: MetaAgentId[] = [
   'styleSecretary',
   'chapterMeta',
   'coverArtist',
+  'illustrationArtist',
   'proofreader',
 ];
 

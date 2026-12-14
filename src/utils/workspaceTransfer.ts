@@ -320,6 +320,9 @@ export function collectBackupKeys(): string[] {
  */
 export const NEVER_BACKUP: Record<string, string> = {
   apiKeys: 'секрет: ключи API не покидают устройство',
+  imageApiKeys: 'секрет: ключи генератора изображений не покидают устройство',
+  externalFavoriteImageChat: 'последний выбранный чат для картинок — привычка устройства',
+  externalImageCustomUrl: 'свой адрес генератора картинок в чате — привычка устройства',
   apiKeyToastShown: 'одноразовый флаг UI в sessionStorage',
   lastBackupAt: 'локальная бухгалтерия напоминаний о бэкапе',
   backupBaselineChapters: 'локальная бухгалтерия напоминаний о бэкапе',

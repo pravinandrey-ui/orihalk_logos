@@ -128,7 +128,7 @@ React 19 · TypeScript · Vite · Tailwind CSS + shadcn/ui · Zustand · React R
 `localStorage`; установка — свой service worker без workbox; локальный запуск —
 `launcher/orichalc.mjs` поверх `vite preview`. Лицензия — Apache-2.0 ([`LICENSE`](LICENSE)).
 
-Версия дефолтных промптов: `DEFAULT_PROMPTS_VERSION = 52` — правка текста
+Версия дефолтных промптов: `DEFAULT_PROMPTS_VERSION = 53` — правка текста
 дефолтов требует бампа (отпечаток пересчитывается сам, заранее — `pnpm run
 prompts:hash`).
 

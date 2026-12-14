@@ -25,6 +25,9 @@ export const STYLE_MEMORY_SENTENCE_MAX = 160;
 const STYLE_MEMORY_SENSORY_PER_CHAPTER = 2;
 /** Потолок сенсорных строк во всём блоке — четыре, иначе память дороже пользы. */
 export const STYLE_MEMORY_SENSORY_MAX = 4;
+/** Жестов на главу — два, во всём блоке — четыре. */
+const STYLE_MEMORY_GESTURE_PER_CHAPTER = 2;
+export const STYLE_MEMORY_GESTURE_MAX = 4;
 
 const ELLIPSIS = '…';
 
@@ -102,6 +105,22 @@ const SENSORY_MARKERS: RegExp[] = [
 ];
 
 /**
+ * Повторяющиеся жесты: их замечают раньше, чем «красивую» деталь.
+ *
+ * Список намеренно короткий и конкретный: «положил папку на стол», «посмотрел
+ * на часы», «прижал ладонь к стеклу». Общие глаголы без предмета не ловим —
+ * иначе память начнёт запрещать персонажам двигаться.
+ */
+const GESTURE_MARKERS: RegExp[] = [
+  /положил[а]?\s+[^.!?]{0,40}\s+на\s+стол/i,
+  /посмотрел[а]?\s+на\s+часы/i,
+  /прижал[а]?\s+ладонь\s+к\s+стеклу/i,
+  /пров[её]л[а]?\s+пальцем\s+по/i,
+  /пот[её]р[ла]?\s+переносицу/i,
+  /сжал[а]?\s+кулак/i,
+];
+
+/**
  * Сенсорные приметы текста: до `limit` предложений с запахом, звуком,
  * температурой или телесной деталью.
  *
@@ -124,12 +143,30 @@ export function findSensoryAnchors(
   return anchors;
 }
 
+/** Жесты прошлой главы, которые не стоит переносить в следующую. */
+export function findGestureAnchors(
+  text: string,
+  limit = STYLE_MEMORY_GESTURE_PER_CHAPTER
+): string[] {
+  if (limit <= 0) return [];
+  const anchors: string[] = [];
+  for (const sentence of splitSentences(text)) {
+    if (anchors.length >= limit) break;
+    if (GESTURE_MARKERS.some(marker => marker.test(sentence))) {
+      anchors.push(clampSentence(sentence));
+    }
+  }
+  return anchors;
+}
+
 interface ChapterEdge {
   number: number;
   opener: string;
   closer: string;
   /** Сенсорные приметы главы — не больше `STYLE_MEMORY_SENSORY_PER_CHAPTER`. */
   sensory: string[];
+  /** Повторяющиеся жесты — не больше `STYLE_MEMORY_GESTURE_PER_CHAPTER`. */
+  gestures: string[];
 }
 
 /**
@@ -152,6 +189,7 @@ export function collectChapterEdges(
     opener: firstSentence(ch.content),
     closer: lastSentence(ch.content),
     sensory: findSensoryAnchors(ch.content),
+    gestures: findGestureAnchors(ch.content),
   }));
 }
 
@@ -195,7 +233,25 @@ export function buildStyleMemoryBlock(
       sensory.push(`- Глава ${edge.number}: «${anchor}»`);
     }
   }
-  if (openers.length === 0 && closers.length === 0 && sensory.length === 0) return '';
+  const gestureKeys = new Set<string>();
+  const gestures: string[] = [];
+  for (const edge of edges) {
+    for (const gesture of edge.gestures) {
+      if (gestures.length >= STYLE_MEMORY_GESTURE_MAX) break;
+      const key = gesture.toLowerCase();
+      if (gestureKeys.has(key)) continue;
+      gestureKeys.add(key);
+      gestures.push(`- Глава ${edge.number}: «${gesture}»`);
+    }
+  }
+  if (
+    openers.length === 0 &&
+    closers.length === 0 &&
+    sensory.length === 0 &&
+    gestures.length === 0
+  ) {
+    return '';
+  }
 
   const parts: string[] = ['[СТИЛЕВАЯ ПАМЯТЬ КНИГИ — не повторяй]'];
   if (openers.length > 0) {
@@ -207,6 +263,11 @@ export function buildStyleMemoryBlock(
   if (sensory.length > 0) {
     parts.push(
       `Сенсорные приметы прошлых глав (не повторяй те же запахи, звуки и телесные детали):\n${sensory.join('\n')}`
+    );
+  }
+  if (gestures.length > 0) {
+    parts.push(
+      `Жесты прошлых глав (не переноси те же движения и предметы):\n${gestures.join('\n')}`
     );
   }
   parts.push(

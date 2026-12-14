@@ -33,6 +33,7 @@ export function getMetaAgentDefaults(): Record<MetaAgentId, AgentConfig> {
     styleSecretary: { ...META_AGENT_CONFIGS.styleSecretary },
     chapterMeta: { ...META_AGENT_CONFIGS.chapterMeta },
     coverArtist: { ...META_AGENT_CONFIGS.coverArtist },
+    illustrationArtist: { ...META_AGENT_CONFIGS.illustrationArtist },
     proofreader: { ...META_AGENT_CONFIGS.proofreader },
   };
 }

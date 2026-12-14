@@ -7,6 +7,8 @@
  */
 import type { Book } from '../types/book';
 import type { EntityCanonFields } from '../types/entities';
+import type { ImageProvider, ImageProviderConfig, ImageSettings } from '../types/api';
+import { imageProviderInfo } from '../data/imageProviders';
 import { useSettingsStore } from '../stores/useSettingsStore';
 
 export type ImageSubjectKind = 'chapter' | 'character' | 'location' | 'item';
@@ -91,11 +93,16 @@ export interface GeneratedImage {
   sizeBytes: number;
 }
 
-function resolveImageEndpoint(baseUrl?: string): { url: string; apiKey: string } {
-  const local = useSettingsStore.getState().settings.local;
-  const base = (baseUrl || local.baseUrl || 'http://127.0.0.1:8080').replace(/\/+$/, '');
-  const url = /\/v1$/i.test(base) ? `${base}/images/generations` : `${base}/v1/images/generations`;
-  return { url, apiKey: local.apiKey || '' };
+/** Активная настройка изображений: провайдер + его конфиг. */
+export function activeImageConfig(
+  settings: ImageSettings = useSettingsStore.getState().settings.images
+): { provider: ImageProvider; config: ImageProviderConfig } {
+  return { provider: settings.provider, config: settings[settings.provider] };
+}
+
+/** Прокси своего origin: браузер не может ходить в FLUX напрямую (нет CORS). */
+function imageProxyUrl(): string {
+  return '/api/images';
 }
 
 async function measureDataUri(dataUri: string): Promise<{ width: number; height: number }> {
@@ -120,31 +127,45 @@ function mimeFromBase64(base64: string): string {
 }
 
 /**
- * Сгенерировать изображение на локальном сервере.
+ * Сгенерировать изображение через прокси приложения.
  *
- * Модель по умолчанию — `qwen-image`: сервер, запущенный с `--images qwen-image`,
- * отвечает в формате OpenAI Images. Если в ответе URL, он скачивается в base64,
- * чтобы картинка жила во вложениях книги, а не по чужой ссылке.
+ * Провайдер берётся из настроек, но явные `provider/baseUrl/model` остаются:
+ * диалог может переопределить адрес для разовой проверки, не меняя книгу.
  */
 export async function generateIllustration(
   prompt: string,
-  options: { baseUrl?: string; model?: string; size?: string; signal?: AbortSignal } = {}
+  options: {
+    provider?: ImageProvider;
+    baseUrl?: string;
+    model?: string;
+    apiKey?: string;
+    negativePrompt?: string;
+    size?: string;
+    signal?: AbortSignal;
+  } = {}
 ): Promise<GeneratedImage> {
-  const { url, apiKey } = resolveImageEndpoint(options.baseUrl);
-  if (!apiKey.trim()) {
+  const active = activeImageConfig();
+  const provider = options.provider ?? active.provider;
+  const config = options.provider ? useSettingsStore.getState().settings.images[options.provider] : active.config;
+  const info = imageProviderInfo(provider);
+  const apiKey = (options.apiKey ?? config.apiKey ?? '').trim();
+  if (info.requiresKey && !apiKey) {
     throw new Error(
-      'Не задан ключ локального провайдера. Укажите его в «Настройки → API» — тот же, с которым запущен локальный сервер.'
+      `Для провайдера «${info.label}» нужен ключ. Укажите его в «Настройки → Изображения».`
     );
   }
-  const response = await fetch(url, {
+  const response = await fetch(imageProxyUrl(), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey.trim()}`,
+      ...(apiKey ? { 'x-image-key': apiKey } : {}),
     },
     body: JSON.stringify({
-      model: options.model || 'qwen-image',
+      provider,
+      baseUrl: options.baseUrl ?? config.baseUrl,
+      model: options.model ?? config.model,
       prompt,
+      ...(options.negativePrompt ? { negativePrompt: options.negativePrompt } : {}),
       n: 1,
       size: options.size || '1024x1024',
       response_format: 'b64_json',
@@ -159,13 +180,9 @@ export async function generateIllustration(
     throw new Error('Генератор изображений вернул не JSON.');
   }
   if (!response.ok) {
-    const record = data as { error?: { message?: string } };
-    throw new Error(
-      record.error?.message ||
-        (response.status === 404
-          ? 'Локальный сервер не умеет генерировать изображения. Запустите его с --images qwen-image.'
-          : `Генератор изображений ответил HTTP ${response.status}.`)
-    );
+    const record = data as { error?: { message?: string } | string };
+    const message = typeof record.error === 'string' ? record.error : record.error?.message;
+    throw new Error(message || `Генератор изображений ответил HTTP ${response.status}.`);
   }
   const first = (data as { data?: Array<{ b64_json?: string; url?: string }> }).data?.[0];
   if (!first) throw new Error('Генератор изображений вернул пустой ответ.');

@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { makeBook, makeChapter, TEST_NOW } from '../../test/factories';
 import {
+  buildSeriesCanonDigest,
   buildSeriesPlanPrompt,
   buildSeriesSourceDigest,
   buildSeriesVolumes,
   parseSeriesPlan,
   seriesPlanStats,
+  seriesPlanWarnings,
   withSeriesMembership,
 } from '../bookSeries';
 
@@ -14,7 +16,15 @@ const PLAN = {
   volumes: [
     {
       title: 'Пробуждение',
+      period: '2026–2027',
       synopsis: 'Первый том.',
+      canonEntities: {
+        characters: [
+          { name: 'Лена Громова', role: 'дочь создателя', voice: 'вопросы, ирония' },
+        ],
+        locations: [{ name: 'Бункер', role: 'штаб проекта' }],
+        items: [{ name: 'Журнал 7Б', role: 'доказательство' }],
+      },
       chapters: [
         { title: 'Бункер', plan: 'Громов запускает проект.' },
         { title: 'Голос', plan: 'Сталин говорит первым.' },
@@ -22,11 +32,16 @@ const PLAN = {
     },
     {
       title: 'Созидание',
+      period: '2027–2031',
       synopsis: 'Второй том.',
+      canonEntities: {
+        characters: [{ name: 'Вера Крылова', role: 'аналитик', voice: 'даты и номера дел' }],
+      },
       chapters: [{ title: 'Реформы', plan: 'Первый указ.' }],
     },
     {
       title: 'Наследие',
+      period: '2032–2133',
       synopsis: 'Третий том.',
       chapters: [{ title: 'Вечность', plan: 'Финальный совет.' }],
     },
@@ -40,6 +55,19 @@ function sourceBook() {
     genre: 'Научная фантастика',
     synopsis: 'Синопсис источника.',
     chapters: [makeChapter({ content: 'Исходный текст.' })],
+    entities: {
+      characters: [
+        {
+          id: 'char-gromov',
+          name: 'Виктор Громов',
+          description: 'Создатель проекта.',
+          status: 'active',
+        },
+      ],
+      locations: [],
+      items: [],
+      plotLines: [],
+    },
     canon: { tense: 'past', pov: 'третье лицо', lexicon: { ban: ['контент'] } },
     styleConfig: {
       selectedGenres: ['Научная фантастика'],
@@ -67,6 +95,22 @@ function sourceBook() {
   });
 }
 
+describe('buildSeriesPlanPrompt', () => {
+  it('передаёт канон источника, даты и голоса', () => {
+    const prompt = buildSeriesPlanPrompt(sourceBook(), {
+      volumes: 3,
+      chaptersPerVolume: 3,
+      sourceDigest: buildSeriesSourceDigest(sourceBook()),
+    });
+    expect(prompt).toContain('Виктор Громов');
+    expect(prompt).toContain('period');
+    expect(prompt).toContain('canonEntities');
+    expect(prompt).toContain('voice');
+    expect(prompt).toContain('Не переименовывай');
+    expect(buildSeriesCanonDigest(sourceBook())).toContain('Виктор Громов');
+  });
+});
+
 describe('parseSeriesPlan', () => {
   it('разбирает JSON в кодовом заборе и сохраняет планы глав', () => {
     const plan = parseSeriesPlan('```json\n' + JSON.stringify(PLAN, null, 2) + '\n```', 'Цикл');
@@ -87,6 +131,33 @@ describe('parseSeriesPlan', () => {
     );
     expect(plan?.volumes).toHaveLength(2);
     expect(plan?.volumes[0].chapters[0].title).toBe('Глава 1');
+  });
+
+  it('разбирает период и канон тома', () => {
+    const plan = parseSeriesPlan(JSON.stringify(PLAN));
+    expect(plan?.volumes[0].period).toBe('2026–2027');
+    expect(plan?.volumes[0].canonEntities?.characters?.[0]).toEqual({
+      name: 'Лена Громова',
+      role: 'дочь создателя',
+      voice: 'вопросы, ирония',
+    });
+  });
+
+  it('предупреждает о пересечении периодов и персонаже без голоса', () => {
+    const warnings = seriesPlanWarnings({
+      ...PLAN,
+      volumes: [
+        { ...PLAN.volumes[0], period: '2027–2031' },
+        {
+          ...PLAN.volumes[1],
+          period: '2030–2032',
+          canonEntities: { characters: [{ name: 'Без голоса' }] },
+        },
+        PLAN.volumes[2],
+      ],
+    });
+    expect(warnings.join('\n')).toContain('пересекается');
+    expect(warnings.join('\n')).toContain('Без голоса');
   });
 
   it('не принимает один том и мусор', () => {
@@ -123,6 +194,49 @@ describe('buildSeriesVolumes', () => {
     expect(volumes[0].styleConfig?.styleAvoid).toEqual([]);
     // Источник не изменён ни на байт.
     expect(JSON.stringify(source)).toBe(snapshot);
+  });
+
+  it('сеет канон тома и копит его для следующих томов', () => {
+    const volumes = buildSeriesVolumes(sourceBook(), PLAN, { now: TEST_NOW });
+    expect(volumes[0].entities.characters.map(character => character.name)).toEqual(
+      expect.arrayContaining(['Виктор Громов', 'Лена Громова'])
+    );
+    expect(volumes[0].entities.characters.find(c => c.name === 'Лена Громова')?.voice).toContain(
+      'ирония'
+    );
+    // Том 1 не получает героев тома 2, том 2 получает канон тома 1.
+    expect(volumes[0].entities.characters.some(c => c.name === 'Вера Крылова')).toBe(false);
+    expect(volumes[1].entities.characters.some(c => c.name === 'Лена Громова')).toBe(true);
+    expect(volumes[1].entities.characters.some(c => c.name === 'Вера Крылова')).toBe(true);
+    expect(volumes[0].seriesPeriod).toBe('2026–2027');
+    expect(volumes[0].canon?.facts).toContain('Действие тома: 2026–2027.');
+  });
+
+  it('не дублирует исходного героя, но дополняет пустой голос', () => {
+    const volumes = buildSeriesVolumes(
+      sourceBook(),
+      {
+        ...PLAN,
+        volumes: [
+          {
+            ...PLAN.volumes[0],
+            canonEntities: {
+              characters: [
+                { name: 'Виктор Громов', role: 'создатель', voice: 'технические фразы' },
+              ],
+              locations: [],
+              items: [],
+            },
+          },
+          PLAN.volumes[1],
+          PLAN.volumes[2],
+        ],
+      },
+      { now: TEST_NOW }
+    );
+    const gromov = volumes[0].entities.characters.filter(c => c.name === 'Виктор Громов');
+    expect(gromov).toHaveLength(1);
+    expect(gromov[0].voice).toBe('технические фразы');
   });
 
   it('жанр серии побеждает неверный жанр источника', () => {

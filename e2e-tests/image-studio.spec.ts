@@ -53,3 +53,34 @@ test('изображение сущности сохраняется вложе�
     .poll(() => readRecordValue(page, 'entities', BOOK_ID), { timeout: 10_000 })
     .toContain('imageAssetId');
 });
+
+test('генерация через провайдера: превью и привязка к персонажу', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await seedBook(page, BOOK);
+  await page.route('**/api/images', route =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        data: [
+          {
+            b64_json:
+              'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=',
+          },
+        ],
+      }),
+    })
+  );
+  await gotoApp(page);
+
+  await pickMenuItem(page, 'action-bar-menu', 'action-bar-image-studio');
+  const dialog = page.getByTestId('image-studio-dialog');
+  await dialog.getByTestId('image-studio-subject').selectOption('character:image-char-1');
+  await dialog.getByTestId('image-studio-generate').click();
+  await expect(dialog.getByTestId('image-studio-preview')).toBeVisible();
+  await dialog.getByTestId('image-studio-attach').click();
+  await expect(dialog).toHaveCount(0);
+  await expect
+    .poll(() => readRecordValue(page, 'entities', BOOK_ID), { timeout: 10_000 })
+    .toContain('imageAssetId');
+});
