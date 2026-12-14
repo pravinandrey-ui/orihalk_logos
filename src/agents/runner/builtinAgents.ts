@@ -93,7 +93,7 @@ export async function runWriter(
   let prose = first.prose;
   // Продолжаем не только пока мало слов, но и пока ответ не закончен. Иначе
   // оборванный хвост («Или я активи…») уходил в книгу как авторский приём.
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
     const words = countWords(prose);
     const tooShort = words < targetMin;
     const incomplete = !endsAtSentenceBoundary(prose);
@@ -130,6 +130,16 @@ export async function runWriter(
   }
   if (!endsAtSentenceBoundary(prose)) {
     throw new Error(`Мастер прозы: ${proseBoundaryProblem(prose) ?? 'ответ оборван'}`);
+  }
+  // Короткая глава — не готовая: живой прогон сохранил 604 слова при минимуме
+  // 1400, потому что дозапрос вернул пустоту и цикл молча вышел. Лучше оставить
+  // главу несохранённой и повторить этап, чем отдать автору огрызок.
+  const finalMin = Math.max(1, Math.round(targetMin * 0.7));
+  const finalWords = countWords(prose);
+  if (countWords(first.prose) > 0 && finalWords < finalMin) {
+    throw new Error(
+      `Мастер прозы: глава слишком короткая (${finalWords} слов из минимума ${targetMin}) — нужна дозапись.`
+    );
   }
   return { ...first, prose };
 }
