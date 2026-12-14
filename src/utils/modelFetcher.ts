@@ -69,6 +69,15 @@ async function getRaw(provider: LLMProvider, apiKey: string, customEndpoint?: st
       if (!res.ok) throw new Error(`OpenRouter HTTP ${res.status}`);
       return res.json();
     }
+    case 'opencodeGo': {
+      const endpoint = customEndpoint || 'https://opencode.ai/inference/go/v1/models';
+      const res = await safeFetch(endpoint, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${apiKey.trim()}` },
+      });
+      if (!res.ok) throw new Error(`OpenCode Go HTTP ${res.status}`);
+      return res.json();
+    }
     case 'gemini': {
       // Ключ заголовком: ссылка с `?key=` светилась бы в истории и логах.
       const endpoint = customEndpoint || 'https://generativelanguage.googleapis.com/v1beta/models';
@@ -135,6 +144,8 @@ export async function fetchProviderModels(
       return await fetchOpenAIModels(apiKey, customEndpoint);
     case 'deepseek':
       return await fetchDeepSeekModels(apiKey, customEndpoint);
+    case 'opencodeGo':
+      return await fetchOpenCodeGoModels(apiKey, customEndpoint);
     case 'anthropic':
       return await fetchAnthropicModels(apiKey, customEndpoint);
     case 'local':
@@ -266,7 +277,40 @@ async function fetchOpenAIModels(apiKey: string, customEndpoint?: string): Promi
   });
 }
 
-// 4. DeepSeek
+// 4. OpenCode Go
+async function fetchOpenCodeGoModels(apiKey: string, customEndpoint?: string): Promise<FetchedModel[]> {
+  if (!apiKey?.trim()) {
+    throw new Error('Введите API-ключ OpenCode Go для получения моделей');
+  }
+  try {
+    const data = await getRaw('opencodeGo', apiKey, customEndpoint);
+    const list = asArray(asRecord(data)?.data);
+    if (list.length > 0) {
+      return list
+        .map(model => asRecord(model) ?? {})
+        .filter(model => {
+          const type = asString(model.type).toLowerCase();
+          return !type || type === 'chat';
+        })
+        .map(model => {
+          const id = asString(model.id);
+          const name = asString(model.name) || id;
+          const description =
+            asString(model.description) || `Модель OpenCode Go: ${asString(model.owned_by) || id}`;
+          return { id, name, description };
+        });
+    }
+  } catch (error) {
+    console.warn('OpenCode Go models endpoint fallback', error);
+  }
+  return [
+    { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', description: 'Быстрая модель OpenCode Go' },
+    { id: 'kimi-k3', name: 'Kimi K3', description: 'Длинный контекст и проза' },
+    { id: 'glm-5.3', name: 'GLM-5.3', description: 'Логика и диалоги' },
+  ];
+}
+
+// 4b. DeepSeek
 async function fetchDeepSeekModels(apiKey: string, customEndpoint?: string): Promise<FetchedModel[]> {
   if (!apiKey?.trim()) {
     throw new Error('Введите API-ключ DeepSeek для получения моделей');

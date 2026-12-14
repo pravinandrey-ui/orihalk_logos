@@ -25,7 +25,8 @@ export function parseNonStream(provider: Provider, data: unknown): UpstreamResul
   switch (provider) {
     case 'openai':
     case 'deepseek':
-    case 'openrouter': {
+    case 'openrouter':
+    case 'opencodeGo': {
       const text = asString(readPath(root, ['choices', 0, 'message', 'content']));
       return { text, usage: openAiUsage(root) };
     }
@@ -82,7 +83,8 @@ export function extractStreamChunk(provider: Provider, obj: unknown): StreamChun
   switch (provider) {
     case 'openai':
     case 'deepseek':
-    case 'openrouter': {
+    case 'openrouter':
+    case 'opencodeGo': {
       const choice = asRecord(asArray(root?.choices)[0]);
       const delta = asRecord(choice?.delta);
       const rawDelta = delta?.content ?? readPath(choice, ['message', 'content']);

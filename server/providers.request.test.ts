@@ -27,6 +27,18 @@ describe('buildUpstreamRequest', () => {
     expect(body.stream).toBe(false);
   });
 
+  it('builds an OpenCode Go request and models URL', () => {
+    const req = buildUpstreamRequest(
+      'opencodeGo',
+      { model: 'deepseek-v4.1-flash', systemPrompt: 'sys', userPrompt: 'usr' },
+      'GO_KEY',
+      false
+    );
+    expect(req.url).toBe('https://opencode.ai/inference/go/openai/v1/chat/completions');
+    expect(req.headers.Authorization).toBe('Bearer GO_KEY');
+    expect(JSON.parse(req.body).model).toBe('deepseek-v4.1-flash');
+  });
+
   it('drops json mode and temperature for DeepSeek reasoner', () => {
     const req = buildUpstreamRequest(
       'deepseek',

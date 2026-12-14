@@ -45,6 +45,7 @@ test('источники идут в едином порядке, а модел�
     'DeepSeek',
     'Локальная',
     'OpenRouter',
+    'OpenCode Go',
     'OpenAI',
     'Gemini',
     'Anthropic',

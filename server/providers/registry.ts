@@ -6,7 +6,14 @@
 
 import type { BuildOptions, Provider, ProxyEnv } from './types';
 
-export const PROVIDERS: Provider[] = ['openai', 'anthropic', 'gemini', 'deepseek', 'openrouter'];
+export const PROVIDERS: Provider[] = [
+  'openai',
+  'anthropic',
+  'gemini',
+  'deepseek',
+  'openrouter',
+  'opencodeGo',
+];
 
 export const PROVIDER_ENV_KEYS: Record<Provider, string> = {
   openai: 'OPENAI_API_KEY',
@@ -14,6 +21,7 @@ export const PROVIDER_ENV_KEYS: Record<Provider, string> = {
   gemini: 'GEMINI_API_KEY',
   deepseek: 'DEEPSEEK_API_KEY',
   openrouter: 'OPENROUTER_API_KEY',
+  opencodeGo: 'OPENCODE_GO_API_KEY',
 };
 
 /**
@@ -27,6 +35,7 @@ export const PROVIDER_ORIGINS: Record<Provider, string> = {
   gemini: 'https://generativelanguage.googleapis.com',
   deepseek: 'https://api.deepseek.com',
   openrouter: 'https://openrouter.ai',
+  opencodeGo: 'https://opencode.ai',
 };
 
 export function isProvider(value: unknown): value is Provider {

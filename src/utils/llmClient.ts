@@ -458,6 +458,16 @@ async function callDirect(
       return callGemini(config, params, signal, stream);
     case 'deepseek':
       return callOpenAICompatible(config, params, signal, 'https://api.deepseek.com/v1/chat/completions', 'deepseek-chat', {}, stream);
+    case 'opencodeGo':
+      return callOpenAICompatible(
+        config,
+        params,
+        signal,
+        'https://opencode.ai/inference/go/openai/v1/chat/completions',
+        'deepseek-v4.1-flash',
+        {},
+        stream
+      );
     case 'openrouter':
       return callOpenAICompatible(
         config,

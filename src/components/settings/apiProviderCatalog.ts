@@ -59,6 +59,39 @@ export const DEFAULT_CURATED_MODELS: Record<LLMProvider, FetchedModel[]> = {
       tag: 'Точность',
     },
   ],
+  opencodeGo: [
+    {
+      id: 'deepseek-v4.1-flash',
+      name: 'DeepSeek V4.1 Flash',
+      description: 'Быстрая и дешёвая модель OpenCode Go для прозы и структуры',
+      tag: 'Рекомендуется',
+    },
+    {
+      id: 'kimi-k3',
+      name: 'Kimi K3',
+      description: 'Длинный контекст и аккуратная русская проза',
+    },
+    {
+      id: 'glm-5.3',
+      name: 'GLM-5.3',
+      description: 'Сильная логика и диалоги',
+    },
+    {
+      id: 'qwen3.8-max',
+      name: 'Qwen3.8 Max',
+      description: 'Большой контекст, богатый словарь',
+    },
+    {
+      id: 'minimax-m3',
+      name: 'MiniMax-M3',
+      description: 'Быстрая модель для черновиков и ревизии',
+    },
+    {
+      id: 'hy4',
+      name: 'Hy4',
+      description: 'Лёгкая модель OpenCode Go',
+    },
+  ],
   openai: [
     { id: 'gpt-4o', name: 'GPT-4o', description: 'Флагман OpenAI: сбалансированная мощь и креативность', tag: 'Флагман' },
     { id: 'gpt-4o-mini', name: 'GPT-4o Mini', description: 'Быстрая, экономичная модель с высоким качеством', tag: 'Популярно' },
@@ -114,6 +147,14 @@ export const PROVIDER_METADATA: Record<LLMProvider, ProviderMetadata> = {
     defaultModel: OPENROUTER_DEFAULT_MODEL,
     placeholder: 'sk-or-v1-...',
     hint: 'Единый доступ к десяткам моделей разных лабораторий — список приходит напрямую из API OpenRouter.',
+  },
+  opencodeGo: {
+    name: 'OpenCode Go',
+    tabTitle: 'OpenCode Go',
+    link: 'https://opencode.ai/console',
+    defaultModel: 'deepseek-v4.1-flash',
+    placeholder: 'oc_sk_...',
+    hint: 'Подписка OpenCode Go: модели через https://opencode.ai/inference/go/openai/v1. Нужен API-ключ OpenCode.',
   },
   openai: {
     name: 'OpenAI',

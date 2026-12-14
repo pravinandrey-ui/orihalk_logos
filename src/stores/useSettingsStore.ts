@@ -295,6 +295,10 @@ const DEFAULT_SETTINGS: ApiSettings = {
     apiKey: '',
     model: OPENROUTER_DEFAULT_MODEL,
   },
+  opencodeGo: {
+    apiKey: '',
+    model: 'deepseek-v4.1-flash',
+  },
   // Локальный OpenAI-совместимый сервер (Ollama / LM Studio / vLLM): ключ не
   // нужен, модель выбирается из списка сервера, адрес — с фолбэком на Ollama.
   local: {

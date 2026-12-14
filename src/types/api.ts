@@ -1,4 +1,11 @@
-export type LLMProvider = 'openai' | 'anthropic' | 'gemini' | 'deepseek' | 'openrouter' | 'local';
+export type LLMProvider =
+  | 'openai'
+  | 'anthropic'
+  | 'gemini'
+  | 'deepseek'
+  | 'openrouter'
+  | 'opencodeGo'
+  | 'local';
 
 export interface ProviderConfig {
   apiKey: string;
@@ -39,6 +46,7 @@ export interface ApiSettings {
   gemini: ProviderConfig;
   deepseek: ProviderConfig;
   openrouter: ProviderConfig;
+  opencodeGo: ProviderConfig;
   local: ProviderConfig;
   images: ImageSettings;
   defaultProvider: LLMProvider;

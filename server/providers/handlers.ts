@@ -239,6 +239,7 @@ export interface DiagnosticsReport {
 
 export const DIAGNOSE_HOSTS: Array<{ label: string; url: string }> = [
   { label: 'openrouter.ai', url: 'https://openrouter.ai/api/v1/models' },
+  { label: 'opencode.ai', url: 'https://opencode.ai/inference/go/v1/models' },
   { label: 'api.openai.com', url: 'https://api.openai.com/v1/models' },
   { label: 'api.deepseek.com', url: 'https://api.deepseek.com/' },
   { label: 'api.anthropic.com', url: 'https://api.anthropic.com/v1/models' },

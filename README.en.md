@@ -43,7 +43,7 @@ turn off; it sends no version, device or book identifiers. There is no telemetry
 
 ## Who it is not for
 
-- **You need your own API key** (OpenRouter, OpenAI, Anthropic, Google, or a local
+- **You need your own API key** (OpenRouter, OpenCode Go, OpenAI, Anthropic, Google, or a local
   model). Without the API channel only the external chat and manual writing work.
 - **There is no cloud or sync.** One book lives in one browser or on one device;
   you move it with a backup file, not an account.

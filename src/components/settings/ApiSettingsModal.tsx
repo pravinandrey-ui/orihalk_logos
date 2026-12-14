@@ -56,6 +56,7 @@ export const ApiSettingsModal: React.FC<ApiSettingsModalProps> = ({ open, onOpen
    */
   const [verified, setVerified] = useState<Record<LLMProvider, boolean>>({
     openrouter: false,
+    opencodeGo: false,
     openai: false,
     gemini: false,
     deepseek: false,
@@ -67,6 +68,7 @@ export const ApiSettingsModal: React.FC<ApiSettingsModalProps> = ({ open, onOpen
   const [providerModels, setProviderModels] = useState<Record<LLMProvider, FetchedModel[]>>(DEFAULT_CURATED_MODELS);
   const [isFetchingModels, setIsFetchingModels] = useState<Record<LLMProvider, boolean>>({
     openrouter: false,
+    opencodeGo: false,
     openai: false,
     gemini: false,
     deepseek: false,
@@ -83,6 +85,7 @@ export const ApiSettingsModal: React.FC<ApiSettingsModalProps> = ({ open, onOpen
   /** Показан курируемый каталог вместо ответа источника (после ошибки). */
   const [curatedFallback, setCuratedFallback] = useState<Record<LLMProvider, boolean>>({
     openrouter: false,
+    opencodeGo: false,
     openai: false,
     gemini: false,
     deepseek: false,

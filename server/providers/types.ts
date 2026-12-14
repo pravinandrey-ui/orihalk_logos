@@ -4,7 +4,13 @@
  * Типы запроса, ответа и окружения прокси. Ни одной функции — только форма данных, поэтому модуль импортируют все остальные слои адаптера.
  */
 
-export type Provider = 'openai' | 'anthropic' | 'gemini' | 'deepseek' | 'openrouter';
+export type Provider =
+  | 'openai'
+  | 'anthropic'
+  | 'gemini'
+  | 'deepseek'
+  | 'openrouter'
+  | 'opencodeGo';
 
 export interface TokenUsage {
   promptTokens: number;

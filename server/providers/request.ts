@@ -30,11 +30,13 @@ export function buildUpstreamRequest(
   switch (provider) {
     case 'openai':
     case 'deepseek':
-    case 'openrouter': {
+    case 'openrouter':
+    case 'opencodeGo': {
       const defaultUrls: Record<Provider, string> = {
         openai: 'https://api.openai.com/v1/chat/completions',
         deepseek: 'https://api.deepseek.com/v1/chat/completions',
         openrouter: 'https://openrouter.ai/api/v1/chat/completions',
+        opencodeGo: 'https://opencode.ai/inference/go/openai/v1/chat/completions',
         anthropic: '',
         gemini: '',
       };
@@ -42,6 +44,7 @@ export function buildUpstreamRequest(
         openai: 'gpt-4o-mini',
         deepseek: 'deepseek-chat',
         openrouter: 'meta-llama/llama-3.3-70b-instruct:free',
+        opencodeGo: 'deepseek-v4.1-flash',
         anthropic: '',
         gemini: '',
       };
@@ -139,6 +142,11 @@ export function buildModelsRequest(
       return {
         url: base || 'https://openrouter.ai/api/v1/models',
         headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
+      };
+    case 'opencodeGo':
+      return {
+        url: base || 'https://opencode.ai/inference/go/v1/models',
+        headers: { Authorization: `Bearer ${apiKey}` },
       };
     case 'openai':
       return {
