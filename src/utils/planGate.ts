@@ -10,7 +10,6 @@
  * предупреждением и не мешает писать.
  */
 import type { Book } from '../types/book';
-import { validateScenePlan } from './scenePlan';
 
 export type PlanGateCode = 'plan-missing' | 'scene-incomplete' | 'institution-number' | 'beat-repeat';
 
