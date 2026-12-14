@@ -132,6 +132,10 @@ describe('buildSeriesVolumes', () => {
       { now: TEST_NOW }
     );
     expect(volumes.every(book => book.genre === 'Научная фантастика')).toBe(true);
+    // Импортированная книга могла получить чужой набор промптов — серия
+    // выбирает набор по своему жанру, а не наследует эвристику источника.
+    expect(volumes.every(book => book.promptSetId === 'hardSciFi')).toBe(true);
+    expect(volumes.every(book => book.styleConfig?.selectedGenres)).toBe(true);
   });
 
   it('добавляет запреты стиля серии к стилю источника', () => {

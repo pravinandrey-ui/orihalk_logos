@@ -16,6 +16,7 @@ import type { Book, Chapter, ChapterWordRange } from '../types/book';
 import { stampBookSchema } from '../data/bookSchema';
 import { generateId } from './ids';
 import { normalizeChapterTitle } from './chapterTitle';
+import { suggestedPromptSetId } from '../data/workTypes';
 
 export const SERIES_VOLUMES_MIN = 2;
 export const SERIES_VOLUMES_MAX = 8;
@@ -286,10 +287,18 @@ export function buildSeriesVolumes(
     const createdAt = now + index;
     const previous = index === 0 ? source : created[index - 1];
     const title = volume.title.trim() || `${source.title}. Том ${index + 1}`;
+    const genre = volume.genre || plan.genre || source.genre;
+    // Жанр серии важнее жанра импортированного источника: у загруженной книги
+    // он часто определён эвристикой неверно, а вместе с ним наследовался и
+    // чужой набор промптов.
+    const promptSetId =
+      plan.genre || volume.genre
+        ? suggestedPromptSetId({ genre, kind: 'book' }) ?? source.promptSetId
+        : source.promptSetId;
     created.push(stampBookSchema({
       id: generateId(),
       title,
-      genre: volume.genre || plan.genre || source.genre,
+      genre,
       synopsis: volume.synopsis.trim(),
       kind: 'book',
       entities: structuredClone(baseEntities),
@@ -303,6 +312,9 @@ export function buildSeriesVolumes(
               ...(source.styleConfig
                 ? structuredClone(source.styleConfig)
                 : { selectedGenres: [], selectedAuthors: [] }),
+              ...(plan.genre || volume.genre
+                ? { selectedGenres: [genre] }
+                : {}),
               styleAvoid: Array.from(
                 new Set([...(source.styleConfig?.styleAvoid ?? []), ...(plan.styleAvoid ?? [])])
               ).slice(0, 20),
@@ -314,7 +326,7 @@ export function buildSeriesVolumes(
         : {}),
       ...(source.canon ? { canon: structuredClone(source.canon) } : {}),
       ...(source.terms ? { terms: structuredClone(source.terms) } : {}),
-      ...(source.promptSetId ? { promptSetId: source.promptSetId } : {}),
+      ...(promptSetId ? { promptSetId } : {}),
       ...(source.humanizationLevel ? { humanizationLevel: source.humanizationLevel } : {}),
       ...(source.pipeline ? { pipeline: structuredClone(source.pipeline) } : {}),
       ...(source.finaleConfig
