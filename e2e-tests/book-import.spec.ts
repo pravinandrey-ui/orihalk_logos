@@ -46,15 +46,20 @@ test('шапка модалки: иконка и название на одно�
   const title = dialog(page).getByRole('heading', { name: 'Импорт книги из файла' });
   await expect(icon).toBeVisible();
   await expect(title).toBeVisible();
-  // Метрики берём после загрузки шрифтов: до неё строка заголовка на полпикселя
-  // выше/ниже, и проверка «на одной линии» ловит не регрессию вёрстки, а шрифт.
   await page.evaluate(() => document.fonts.ready);
+  // Radix въезжает в кадр; до конца анимации boundingBox отрицательный, и
+  // проверка «на одной линии» ловит не вёрстку, а первый кадр. Ждём, пока
+  // шапка окажется на экране, а не «через N мс».
+  await expect
+    .poll(async () => (await icon.boundingBox())?.x ?? -1)
+    .toBeGreaterThan(0);
 
   // Термин интерфейса: рукопись «сторонняя», а не «чужая».
   await expect(dialog(page)).toContainText('Сторонняя рукопись');
 
   const iconBox = await icon.boundingBox();
   const titleBox = await title.boundingBox();
+
   expect(iconBox).not.toBeNull();
   expect(titleBox).not.toBeNull();
   if (!iconBox || !titleBox) return;
