@@ -81,6 +81,15 @@ describe('filterPrematureResolutions', () => {
       ],
     };
     const guard = filterPrematureResolutions(book, 14, diff);
+    book.entities.plotLines.push(line({
+      name: 'Судьба отца', aliases: ['Пропажа отца'], scope: 'series',
+    }));
+    const byAlias = {
+      ...diff,
+      plotLinesToUpdate: [{ ...diff.plotLinesToUpdate[0], name: 'Пропажа отца' }],
+    };
+    expect(filterPrematureResolutions(book, 16, byAlias, true).blocked).toEqual(['Пропажа отца']);
+    expect(filterPrematureResolutions(book, 16, byAlias, false).blocked).toEqual([]);
     expect(guard.blocked).toEqual(['Главный конфликт']);
     expect(guard.diff.plotLinesToUpdate).toEqual([
       { name: 'Главный конфликт', status: 'in_progress', sourceQuote: 'цитата', canonFacts: [] },
@@ -90,6 +99,17 @@ describe('filterPrematureResolutions', () => {
 });
 
 describe('buildChapterContractBlock', () => {
+  it('в последней главе тома разрешает локальный финал, а сквозной только в последнем томе', () => {
+    const book = sixteenChapterBook();
+    book.generationConfig = { targetChapterCount: 16, steps: ['world'], pauseBetweenChapters: false };
+    book.entities.plotLines.push(line({ name: 'Исчезновение отца', scope: 'series' }));
+    const middle = buildChapterContractBlock(book, 16, true);
+    expect(middle).toContain('Разреши конфликт этого тома');
+    expect(middle.split('Эта глава может закрыть:')[1]).not.toContain('Исчезновение отца');
+    const final = buildChapterContractBlock(book, 16, false);
+    expect(final).not.toContain('Глобальная развязка — не здесь');
+    expect(final.split('Эта глава может закрыть:')[1]).toContain('Исчезновение отца');
+  });
   it('называет запрещённые линии и требует локальный финал', () => {
     const block = buildChapterContractBlock(sixteenChapterBook(), 14);
     expect(block).toContain('КОНТРАКТ ГЛАВЫ 14');

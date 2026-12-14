@@ -1,10 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Chapter } from '../../types/book';
 import { useBookStore } from '../../stores/useBookStore';
-import { SCENE_PLAN_FIELDS, type ScenePlanKey } from '../../types/scenePlan';
+import { SCENE_PLAN_FIELDS } from '../../types/scenePlan';
+import { BEATS } from '../../types/story';
 import {
+  POWER_SHIFTS,
   SCENE_PLAN_FIELD_MAX,
+  type PowerShift,
+  type RawScenePlan,
   normalizeScenePlan,
+  scenePlanExtraFilled,
   scenePlanFilled,
   validateScenePlan,
 } from '../../utils/scenePlan';
@@ -52,6 +57,12 @@ const BLOCK_ICONS: Record<PlanBlockIcon, LucideIcon> = {
   'list-checks': ListChecks,
   lightbulb: Lightbulb,
   dot: CircleDot,
+};
+
+const POWER_SHIFT_LABELS: Record<PowerShift, string> = {
+  power: 'Власть',
+  trust: 'Доверие',
+  knowledge: 'Знание',
 };
 
 /** Акценты блоков. Фиолетовый не используем — он закреплён за primary CTA. */
@@ -140,7 +151,7 @@ export const ChapterPlanEditor: React.FC<ChapterPlanEditorProps> = ({ chapter, f
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [draft, setDraft] = useState(chapter.plan || '');
-  const [sceneDraft, setSceneDraft] = useState<Partial<Record<ScenePlanKey, string>>>({});
+  const [sceneDraft, setSceneDraft] = useState<RawScenePlan>({});
   const sectionRef = useRef<HTMLDivElement>(null);
   /** Какая глава открыта в диалоге: чужие записи её черновик не перетирают. */
   const dialogChapterRef = useRef<string | null>(null);
@@ -170,6 +181,7 @@ export const ChapterPlanEditor: React.FC<ChapterPlanEditorProps> = ({ chapter, f
   const scenePreview = useMemo(() => normalizeScenePlan(sceneDraft), [sceneDraft]);
   const sceneGaps = useMemo(() => validateScenePlan(scenePreview), [scenePreview]);
   const sceneFilled = scenePlanFilled(scenePreview);
+  const sceneExtraFilled = scenePlanExtraFilled(chapter.scenePlan);
   const sceneHasP0 = sceneGaps.some(issue => issue.severity === 'P0');
   const openComments = openReviewComments(chapter.reviewComments).length;
 
@@ -260,13 +272,14 @@ export const ChapterPlanEditor: React.FC<ChapterPlanEditorProps> = ({ chapter, f
           </blockquote>
         )}
 
-        {chapter.scenePlan && scenePlanFilled(chapter.scenePlan) > 0 && (
+        {chapter.scenePlan && (scenePlanFilled(chapter.scenePlan) > 0 || sceneExtraFilled > 0) && (
           <div
             data-testid="scene-plan-summary"
             className="rounded-2xl border border-primary/25 bg-zinc-50 p-3.5 text-xs dark:border-primary/30 dark:bg-zinc-900/50"
           >
             <div className="mb-1 text-2xs font-semibold uppercase tracking-wider text-primary">
               Карточка сцены · {scenePlanFilled(chapter.scenePlan)} из {SCENE_PLAN_FIELDS.length}
+              {sceneExtraFilled > 0 ? ` · разнообразие ${sceneExtraFilled}/3` : ''}
             </div>
             <ul className="space-y-1">
               {SCENE_PLAN_FIELDS.filter(field => (chapter.scenePlan?.[field.key] || '').trim()).map(
@@ -276,6 +289,32 @@ export const ChapterPlanEditor: React.FC<ChapterPlanEditorProps> = ({ chapter, f
                     {chapter.scenePlan?.[field.key]}
                   </li>
                 )
+              )}
+              {chapter.scenePlan.beat && (
+                <li
+                  data-testid="scene-plan-summary-beat"
+                  className="leading-relaxed text-zinc-700 dark:text-zinc-300"
+                >
+                  <span className="font-semibold">Тип сцены:</span> {chapter.scenePlan.beat}
+                </li>
+              )}
+              {chapter.scenePlan.uniqueAction && (
+                <li
+                  data-testid="scene-plan-summary-unique-action"
+                  className="leading-relaxed text-zinc-700 dark:text-zinc-300"
+                >
+                  <span className="font-semibold">Уникальное действие:</span>{' '}
+                  {chapter.scenePlan.uniqueAction}
+                </li>
+              )}
+              {chapter.scenePlan.powerShift && (
+                <li
+                  data-testid="scene-plan-summary-power-shift"
+                  className="leading-relaxed text-zinc-700 dark:text-zinc-300"
+                >
+                  <span className="font-semibold">Что меняется:</span>{' '}
+                  {POWER_SHIFT_LABELS[chapter.scenePlan.powerShift]}
+                </li>
               )}
             </ul>
           </div>
@@ -327,8 +366,68 @@ export const ChapterPlanEditor: React.FC<ChapterPlanEditorProps> = ({ chapter, f
             </div>
             <p className="text-2xs leading-snug text-muted-foreground">
               Цель, препятствие, поворот, решение и цена. Пустые поля не сохраняются; карточка
-              уходит в промпты плана и текста, когда заполнена.
+              уходит в промпты плана и текста, когда заполнена. Тип сцены, уникальное действие и
+              «что меняется» приходят из плана серии и тоже правятся здесь.
             </p>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-3">
+            <label className="space-y-1">
+              <span className="block text-2xs font-semibold text-zinc-600 dark:text-zinc-300">
+                Тип сцены (beat)
+              </span>
+              <select
+                value={sceneDraft.beat || ''}
+                onChange={event =>
+                  setSceneDraft(previous => ({ ...previous, beat: event.target.value }))
+                }
+                data-testid="scene-plan-beat"
+                className="w-full rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-2 py-1.5 text-2xs leading-relaxed text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900/50 dark:text-zinc-300"
+              >
+                <option value="">Не задан</option>
+                {BEATS.map(beat => (
+                  <option key={beat} value={beat}>
+                    {beat}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="block text-2xs font-semibold text-zinc-600 dark:text-zinc-300">
+                Уникальное действие
+              </span>
+              <Textarea
+                value={sceneDraft.uniqueAction || ''}
+                onChange={event =>
+                  setSceneDraft(previous => ({ ...previous, uniqueAction: event.target.value }))
+                }
+                rows={2}
+                maxLength={SCENE_PLAN_FIELD_MAX}
+                placeholder="Что герой делает впервые в этой книге"
+                title={`Чего ещё не было в книге. До ${SCENE_PLAN_FIELD_MAX} знаков.`}
+                data-testid="scene-plan-unique-action"
+                className="resize-y rounded-xl border-zinc-200/80 bg-zinc-50/70 text-2xs leading-relaxed dark:border-zinc-800 dark:bg-zinc-900/50"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="block text-2xs font-semibold text-zinc-600 dark:text-zinc-300">
+                Что меняется
+              </span>
+              <select
+                value={sceneDraft.powerShift || ''}
+                onChange={event =>
+                  setSceneDraft(previous => ({ ...previous, powerShift: event.target.value }))
+                }
+                data-testid="scene-plan-power-shift"
+                className="w-full rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-2 py-1.5 text-2xs leading-relaxed text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900/50 dark:text-zinc-300"
+              >
+                <option value="">Не задано</option>
+                {POWER_SHIFTS.map(value => (
+                  <option key={value} value={value}>
+                    {POWER_SHIFT_LABELS[value]}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
           <p
             data-testid="scene-plan-status"

@@ -38,6 +38,8 @@ import { countDiffItems } from '../types/revision';
 import type { ExtractedEntityDiff } from '../types/agent';
 import { filterPrematureResolutions } from '../utils/chapterContract';
 import { checkCanon } from '../utils/canonGate';
+import { scoreChapter } from '../utils/storyRubric';
+import { seriesContextFromMeta } from '../types/series';
 import { buildProseQualityReport } from '../utils/proseQuality';
 import { countWords } from '../utils/words';
 import { resolveChapterWordRange } from '../utils/chapterVolume';
@@ -622,7 +624,7 @@ export function useContinuousGeneration(
     if (runPlan.overrun && runPlan.extendTargetTo !== null) {
       useBookStore.getState().updateGenerationConfig({
         ...(config ?? {
-          steps: ['plan', 'text', 'world'],
+          steps: ['plan', 'text', 'critique', 'revision', 'world'],
           targetChapterCount: runPlan.target,
           pauseBetweenChapters: true,
         }),
@@ -884,8 +886,9 @@ export function useContinuousGeneration(
     // Глава адресуется id, а не номером: пока модель работает, автор может
     // переставить главы, и запись по номеру ушла бы в чужой текст. Номер остаётся
     // только для подписей и `chapterNumber`-полей провенанса.
-    const initialChapter = readBook()?.chapters.find(ch => ch.number === chapterNumber);
-    if (!readBook() || !initialChapter) return { stopped: true, carry: initialCarry };
+    const initialBook = readBook();
+    const initialChapter = initialBook?.chapters.find(ch => ch.number === chapterNumber);
+    if (!initialBook || !initialChapter) return { stopped: true, carry: initialCarry };
     const chapterId = initialChapter.id;
     const getChapter = () => readBook()?.chapters.find(ch => ch.id === chapterId);
 
@@ -899,7 +902,10 @@ export function useContinuousGeneration(
     const guardWorldDiff = (number: number, diff: ExtractedEntityDiff) => {
       const currentBook = readBook();
       if (!currentBook) return { diff, blocked: [] as string[] };
-      const guarded = filterPrematureResolutions(currentBook, number, diff);
+      const series = currentBook.seriesId
+        ? seriesContextFromMeta(useBookStore.getState().bookList, currentBook.seriesId, currentBook.id)
+        : null;
+      const guarded = filterPrematureResolutions(currentBook, number, diff, series?.isFinalVolume === false);
       if (guarded.blocked.length > 0) {
         pushRunEvent({
           kind: 'warning',
@@ -1191,6 +1197,11 @@ export function useContinuousGeneration(
       setStep(worldStage);
       const result = await runStageHere(worldStage, false, { autoRepairQuotes: true });
       if (result?.kind === 'world') {
+        const current = getChapter();
+        if (!current || stopRef.current) return;
+        if (isWorldDiffStale(target.content ?? '', current.content ?? '')) {
+          throw new Error(WORLD_TEXT_CHANGED_MESSAGE);
+        }
         const guarded = guardWorldDiff(chapterNumber, result.diff);
         useBookStore.getState().applyEntityDiff(target.id, guarded.diff, {
           // Все записи отброшены проверкой цитат — главу нельзя считать учтённой.
@@ -1321,6 +1332,11 @@ export function useContinuousGeneration(
             throw new Error(emptyResponseMessage());
           }
           if (result.kind === 'prose') {
+            const target = getChapter();
+            if (!target || stopRef.current) return { stopped: true, carry };
+            if (target.content?.trim()) {
+              throw new Error(`Главу ${chapterNumber} изменили во время генерации. Сохранён текст автора.`);
+            }
             useBookStore
               .getState()
               .updateChapterContent(
@@ -1598,6 +1614,21 @@ export function useContinuousGeneration(
     // черновика. Если «Мир» в API уже принёс паспорт, второй запрос не нужен;
     // если не принёс — собираем фолбэком, а не оставляем пустоту.
     const finishedChapter = getChapter();
+    // Сверяем окончательный текст с каноном ДО «Мира»: новые факты из самой
+    // проверяемой главы не должны задним числом оправдывать противоречия.
+    if (finishedChapter && finishedChapter.content !== initialChapter.content) {
+      const quality = scoreChapter(finishedChapter.content ?? '', initialBook);
+      const summary = `Глава ${chapterNumber} · автоматическая проверка ${quality.score}/100 · замечаний по канону: ${quality.canonIssues}, по прозе: ${quality.proseIssues}`;
+      pushRunEvent({
+        kind: quality.passed ? 'stage' : 'warning',
+        text: quality.passed ? summary : `${summary}. Нужна редактура.`,
+        chapterNumber,
+      });
+      if (quality.critical.length) {
+        publishInsights(analysisResults);
+        throw new Error(`Глава ${chapterNumber}: проверьте текст перед продолжением. P0: ${quality.critical.slice(0, 3).join('; ')}`);
+      }
+    }
     if (
       metaAfterProseEnabled() &&
       finishedChapter?.content?.trim() &&

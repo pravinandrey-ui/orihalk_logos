@@ -31,7 +31,7 @@ export const CHAPTER_IN_PROGRESS_WORDS = 150;
 const CHAPTER_UNDERFILL_RATIO = 1;
 
 /** Шаги по умолчанию: у книги без `generationConfig` они считаются настроенными. */
-const DEFAULT_STEPS: GenerationStepId[] = ['plan', 'text', 'world'];
+const DEFAULT_STEPS: GenerationStepId[] = ['plan', 'text', 'critique', 'revision', 'world'];
 
 /**
  * Почему причина скрыта из бейджа.

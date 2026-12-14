@@ -3,6 +3,7 @@ import {
   buildScenePlanBlock,
   isScenePlanReady,
   normalizeScenePlan,
+  scenePlanExtraFilled,
   scenePlanFilled,
   validateScenePlan,
 } from '../scenePlan';
@@ -54,5 +55,41 @@ describe('карточка сцены', () => {
   it('пустая карточка блока не даёт', () => {
     expect(buildScenePlanBlock(null)).toBe('');
     expect(buildScenePlanBlock({})).toBe('');
+  });
+
+  it('нормализует beat, уникальное действие и powerShift с проверкой типа', () => {
+    const plan = normalizeScenePlan({
+      goal: 'Цель',
+      beat: ' DISCOVERY ',
+      uniqueAction: ' вскрыл   сейф ',
+      powerShift: ' Knowledge ',
+    });
+    expect(plan).toEqual({
+      goal: 'Цель',
+      beat: 'discovery',
+      uniqueAction: 'вскрыл сейф',
+      powerShift: 'knowledge',
+    });
+    expect(scenePlanExtraFilled(plan)).toBe(3);
+  });
+
+  it('неизвестный бит и powerShift не попадают в карточку', () => {
+    expect(
+      normalizeScenePlan({ beat: 'unknown-beat', uniqueAction: '   ', powerShift: 'money' })
+    ).toBeNull();
+    expect(
+      normalizeScenePlan({ goal: 'Цель', beat: 'trial', powerShift: 'money' })
+    ).toEqual({ goal: 'Цель', beat: 'trial' });
+  });
+
+  it('блок промпта включает поля разнообразия', () => {
+    const block = buildScenePlanBlock({
+      beat: 'trial',
+      uniqueAction: 'вызвал на суд',
+      powerShift: 'trust',
+    });
+    expect(block).toContain('Тип сцены: trial');
+    expect(block).toContain('Уникальное действие: вызвал на суд');
+    expect(block).toContain('Что меняется: trust');
   });
 });

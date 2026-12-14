@@ -27,8 +27,9 @@ function prosePenalty(issue: ProseIssue): number {
 
 export interface ChapterScore {
   score: number;
-  /** Нет замечаний P0. */
+  /** Порог достигнут и нет замечаний P0. */
   passed: boolean;
+  critical: string[];
   canonIssues: number;
   proseIssues: number;
 }
@@ -37,16 +38,18 @@ export interface ChapterScore {
  * Оценка текста главы: 100 минус штрафы за канон и прозу. Никогда не бросает.
  */
 export function scoreChapter(text: string, book: Book | null | undefined): ChapterScore {
-  if (!text.trim()) return { score: 0, passed: false, canonIssues: 0, proseIssues: 0 };
+  if (!text.trim()) return { score: 0, passed: false, critical: ['Текст пуст.'], canonIssues: 0, proseIssues: 0 };
   const canon = book ? checkCanon(text, book) : [];
   const prose = buildProseQualityReport(text).issues;
   let score = 100;
   for (const issue of canon) score -= canonPenalty(issue);
   for (const issue of prose) score -= prosePenalty(issue);
   score = Math.max(0, score);
-  const hasP0 = [...canon, ...prose].some(issue => issue.severity === 'P0');
-  const passed = !hasP0 && score >= CHAPTER_ACCEPTANCE_SCORE;
-  return { score, passed, canonIssues: canon.length, proseIssues: prose.length };
+  const critical = [...canon, ...prose]
+    .filter(issue => issue.severity === 'P0')
+    .map(issue => issue.message);
+  const passed = critical.length === 0 && score >= CHAPTER_ACCEPTANCE_SCORE;
+  return { score, passed, critical, canonIssues: canon.length, proseIssues: prose.length };
 }
 
 /** Порог приёмки единицы: ниже — «нейрослоп, переписать». */

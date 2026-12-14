@@ -159,7 +159,8 @@ export function buildEntitySections(
       : closed
         ? '; как закрыта: неизвестно'
         : '';
-    return `- ${p.name} [Статус: ${p.status}${chapter}${summaryNote}${renderFacts(p.canonFacts)}]: ${p.description}${renderDetails(p.details, detailsCap)}`;
+    const scope = p.scope === 'series' ? '; сквозная линия серии' : '';
+    return `- ${p.name} [Статус: ${p.status}${scope}${chapter}${summaryNote}${renderFacts(p.canonFacts)}]: ${p.description}${renderDetails(p.details, detailsCap)}`;
   };
   const openLines = entities.plotLines.filter(p => !isPlotLineClosedStatus(p.status));
   const closedLines = (closedSource ?? entities.plotLines).filter(p =>

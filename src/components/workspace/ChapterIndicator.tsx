@@ -4,8 +4,41 @@ import { Chapter } from '../../types/book';
 import { useEditorStatusStore } from '../../stores/useEditorStatusStore';
 import { useBookStore } from '../../stores/useBookStore';
 import { storyPosition } from '../../utils/storyStructure';
-import { getPersistError, subscribeMemoryCache } from '../../utils/storage/memoryCache';
+import { getCacheWriteState, subscribeMemoryCache } from '../../utils/storage/memoryCache';
+import type { CacheWriteState } from '../../utils/storage/memoryCache';
 import { cn } from '@/lib/utils';
+
+export type ChapterSaveState = 'saved' | 'saving' | 'error';
+
+const SAVE_LABEL: Record<ChapterSaveState, string> = {
+  saved: 'Сохранено',
+  saving: 'Сохранение…',
+  error: 'Не сохранено',
+};
+
+/**
+ * Статус индикатора — не только слово редактора.
+ *
+ * Редактор снимает свой debounce (600 мс) и помечает главу «Сохранено» сразу
+ * после записи в стор, а запись рукописи в драйвер ещё отложена (500 мс) либо
+ * уже идёт: сброс снимает очередь до подтверждения. Пока есть отложенные
+ * записи или сброс в полёте, «Сохранено» было бы ложью.
+ *
+ * Ошибка перекрывает оба других признака: повтор после сбоя не должен
+ * выглядеть успехом, даже если редактор уже начал новую правку.
+ *
+ * Функция живёт рядом с индикатором и экспортируется только для точечного
+ * теста: отдельный модуль ради одного решения был бы лишним.
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function resolveChapterSaveState(
+  editorStatus: 'saved' | 'saving',
+  write: Pick<CacheWriteState, 'pending' | 'flushing' | 'error'>
+): ChapterSaveState {
+  if (write.error != null) return 'error';
+  if (editorStatus === 'saving' || write.pending > 0 || write.flushing) return 'saving';
+  return 'saved';
+}
 
 /**
  * Левая зона верхней строки: «Глава N» и статус автосохранения.
@@ -19,10 +52,14 @@ import { cn } from '@/lib/utils';
  * «Сохранено» и «Сохранение…» разной ширины, и от этого на 12px сдвигались
  * чипсы пайплайна. Теперь меняется только пиктограмма, тексты остаются
  * доступными через `aria-label`/`title`, а тесты читают `data-save-state`.
+ *
+ * Статус складывается из двух источников: редактор знает про свой debounce,
+ * кэш — про отложенную запись и сброс в драйвер. Один лишь редакторский
+ * «Сохранено» показывает успех слишком рано.
  */
 export const ChapterIndicator: React.FC<{ chapter: Chapter | undefined }> = ({ chapter }) => {
   // Чужая глава в сторе не подсвечивает индикатор: пока редактор не открылся,
-  // «Сохранено» — верное состояние по умолчанию.
+  // его статус нейтрален, а решение принимает кэш.
   const saveStatus = useEditorStatusStore(state =>
     state.chapterId === chapter?.id ? state.saveStatus : 'saved'
   );
@@ -30,15 +67,20 @@ export const ChapterIndicator: React.FC<{ chapter: Chapter | undefined }> = ({ c
   // У книги и рассказа структуры рассказов нет — индикатор остаётся прежним.
   const book = useBookStore(state => state.currentBook);
   const position = chapter ? storyPosition(book, chapter.number) : null;
-  // Сбой записи (квота/недоступный диск): «Сохранено» при этом было бы ложью.
-  const persistError = useSyncExternalStore(subscribeMemoryCache, getPersistError);
+  // Отложенная запись, сброс в полёте и ошибка живут в кэше; один снимок на
+  // все три признака не даёт индикатору разойтись с хранилищем.
+  const writeState = useSyncExternalStore(
+    subscribeMemoryCache,
+    getCacheWriteState,
+    getCacheWriteState
+  );
 
   if (!chapter) return null;
 
-  const saving = saveStatus === 'saving';
-  const failed = !saving && persistError != null;
-  const label = failed ? 'Не сохранено' : saving ? 'Сохранение…' : 'Сохранено';
-  const state = failed ? 'error' : saving ? 'saving' : 'saved';
+  const state = resolveChapterSaveState(saveStatus, writeState);
+  const label = SAVE_LABEL[state];
+  const saving = state === 'saving';
+  const failed = state === 'error';
 
   return (
     <div

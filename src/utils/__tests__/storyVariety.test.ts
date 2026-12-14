@@ -17,6 +17,46 @@ describe('chapterVarietyWarnings', () => {
     expect(chapterVarietyWarnings(chapters, 1).some(w => w.kind === 'repeated-beat')).toBe(true);
   });
 
+  it('предупреждает уже на трёх одинаковых битах подряд', () => {
+    const chapters = [
+      chapter({ beat: 'discovery', uniqueAction: 'a' }),
+      chapter({ beat: 'discovery', uniqueAction: 'b' }),
+      chapter({ beat: 'discovery', uniqueAction: 'c' }),
+    ];
+    const repeated = chapterVarietyWarnings(chapters, 1).filter(w => w.kind === 'repeated-beat');
+    expect(repeated).toHaveLength(1);
+    expect(repeated[0].chapter).toBe(3);
+    expect(repeated[0].message).toContain('3 глав подряд');
+  });
+
+  it('одна серия битов даёт одно предупреждение', () => {
+    const chapters = Array.from({ length: 5 }, (_, index) =>
+      chapter({ beat: 'discovery', uniqueAction: `a${index}` })
+    );
+    const repeated = chapterVarietyWarnings(chapters, 1).filter(w => w.kind === 'repeated-beat');
+    expect(repeated).toHaveLength(1);
+    expect(repeated[0].chapter).toBe(3);
+  });
+
+  it('два одинаковых бита подряд — не повтор', () => {
+    const chapters = [
+      chapter({ beat: 'trial', uniqueAction: 'a' }),
+      chapter({ beat: 'trial', uniqueAction: 'b' }),
+    ];
+    expect(chapterVarietyWarnings(chapters, 1).some(w => w.kind === 'repeated-beat')).toBe(false);
+  });
+
+  it('ловит повтор уникального действия в томе', () => {
+    const chapters = [
+      chapter({ beat: 'discovery', uniqueAction: 'Вскрыл сейф' }),
+      chapter({ beat: 'confrontation', uniqueAction: 'вызвал на разговор' }),
+      chapter({ beat: 'trial', uniqueAction: 'вскрыл   сейф' }),
+    ];
+    const repeated = chapterVarietyWarnings(chapters, 1).filter(w => w.kind === 'repeated-unique');
+    expect(repeated).toHaveLength(1);
+    expect(repeated[0].chapter).toBe(3);
+  });
+
   it('требует beat и uniqueAction', () => {
     const warnings = chapterVarietyWarnings(
       [chapter({ plan: 'Подписал протокол.' }), chapter({ beat: 'trial', plan: 'Суд.' })],

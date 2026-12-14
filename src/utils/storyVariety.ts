@@ -8,7 +8,7 @@
 import type { SeriesPlan, SeriesChapterPlan } from './bookSeries';
 import { BEATS } from '../types/story';
 
-/** Больше этого числа одинаковых битов подряд — предупреждение. */
+/** Столько одинаковых битов подряд — уже предупреждение. */
 export const MAX_REPEATED_BEAT_RUN = 3;
 
 /** Больше этого числа «документальных» сцен на том — предупреждение. */
@@ -40,6 +40,11 @@ function normalizedBeat(beat?: string): string {
   return (beat || '').trim().toLowerCase();
 }
 
+/** Уникальное действие сравнивается без регистра и лишних пробелов. */
+function normalizedAction(action?: string): string {
+  return (action || '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
 export interface VarietyWarning {
   kind:
     | 'missing-beat'
@@ -47,7 +52,8 @@ export interface VarietyWarning {
     | 'repeated-beat'
     | 'keyword-density'
     | 'document-template'
-    | 'missing-unique';
+    | 'missing-unique'
+    | 'repeated-unique';
   message: string;
   volume?: number;
   chapter?: number;
@@ -62,7 +68,10 @@ export function chapterVarietyWarnings(
 
   // Биты: без типа и без уникального действия модель вернётся к шаблону.
   let previousBeat = '';
+  /** Длина текущей серии одинаковых валидных битов (включая текущую главу). */
   let run = 0;
+  /** Первая глава с этим действием — «уникальное» не должно повторяться в томе. */
+  const actionFirstChapter = new Map<string, number>();
   chapters.forEach((chapter, index) => {
     const beat = normalizedBeat(chapter.beat);
     const validBeat = (BEATS as string[]).includes(beat);
@@ -87,29 +96,41 @@ export function chapterVarietyWarnings(
     }
     // Уникальное действие проверяем независимо от бита: иначе глава без бита
     // возвращалась раньше и «уникальность» не проверялась.
-    if (!chapter.uniqueAction?.trim()) {
+    const action = normalizedAction(chapter.uniqueAction);
+    if (!action) {
       warnings.push({
         kind: 'missing-unique',
         message: `Том ${volumeIndex}, глава ${index + 1}: не задано уникальное действие.`,
         volume: volumeIndex,
         chapter: index + 1,
       });
-    }
-    if (!validBeat) return;
-    if (beat === previousBeat) {
-      run += 1;
-      if (run >= MAX_REPEATED_BEAT_RUN) {
+    } else {
+      const first = actionFirstChapter.get(action);
+      if (first !== undefined) {
         warnings.push({
-          kind: 'repeated-beat',
-          message: `Том ${volumeIndex}: бит «${beat}» повторяется ${run + 1} глав подряд.`,
+          kind: 'repeated-unique',
+          message: `Том ${volumeIndex}, глава ${index + 1}: действие «${chapter.uniqueAction}» уже было в главе ${first}.`,
           volume: volumeIndex,
           chapter: index + 1,
         });
+      } else {
+        actionFirstChapter.set(action, index + 1);
       }
-    } else {
-      run = 0;
     }
+    if (!validBeat) return;
+    // Раньше предупреждение приходило только на четвёртый бит подряд: три
+    // одинаковых бита — уже шаблон, и автор должен увидеть его сразу.
+    // Одно предупреждение на серию, без дублей на четвёртой и дальше главах.
+    run = beat === previousBeat ? run + 1 : 1;
     previousBeat = beat;
+    if (run === MAX_REPEATED_BEAT_RUN) {
+      warnings.push({
+        kind: 'repeated-beat',
+        message: `Том ${volumeIndex}: бит «${beat}» повторяется ${run} глав подряд.`,
+        volume: volumeIndex,
+        chapter: index + 1,
+      });
+    }
   });
 
   // Плотность бюрократической лексики по плану тома.

@@ -3,6 +3,7 @@ import {
   type ScenePlan,
   type ScenePlanKey,
 } from '../types/scenePlan';
+import { isBeat } from '../types/story';
 
 /**
  * Карточка сцены: нормализация, проверки и блок промпта.
@@ -21,14 +22,60 @@ const MAX_FIELD = 600;
 /** Предел одного поля карточки — тот же, что применяет `normalizeScenePlan`. */
 export const SCENE_PLAN_FIELD_MAX = MAX_FIELD;
 
+/** Допустимые значения `powerShift`: только эти три и уходят в промпт. */
+export const POWER_SHIFTS = ['power', 'trust', 'knowledge'] as const;
+export type PowerShift = (typeof POWER_SHIFTS)[number];
+
+export function isPowerShift(value: string): value is PowerShift {
+  return (POWER_SHIFTS as readonly string[]).includes(value);
+}
+
+/** Поля разнообразия карточки: не текстовые поля из `SCENE_PLAN_FIELDS`. */
+export const SCENE_PLAN_EXTRA_KEYS = ['beat', 'uniqueAction', 'powerShift'] as const;
+
+/** Черновик карточки из UI/плана серии: поля пока строковые и могут быть пустыми. */
+export type RawScenePlan = Partial<Record<ScenePlanKey, string>> & {
+  beat?: string;
+  uniqueAction?: string;
+  powerShift?: string;
+};
+
+function normalizeText(value: unknown): string {
+  return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, MAX_FIELD) : '';
+}
+
+/**
+ * Нормализация и валидация типа трёх «разнообразных» полей карточки.
+ *
+ * Модель может прислать «Confrontation», « POWER » или неизвестный бит —
+ * в типизированную карточку попадает только корректное значение. Пустой или
+ * неизвестный beat/powerShift просто не пишется, а не ломает `ScenePlan`.
+ */
+export function normalizeSceneExtras(
+  raw: { beat?: unknown; uniqueAction?: unknown; powerShift?: unknown } | null | undefined
+): Pick<ScenePlan, 'beat' | 'uniqueAction' | 'powerShift'> {
+  const beat = normalizeText(raw?.beat).toLowerCase();
+  const uniqueAction = normalizeText(raw?.uniqueAction);
+  const powerShift = normalizeText(raw?.powerShift).toLowerCase();
+  return {
+    ...(beat && isBeat(beat) ? { beat } : {}),
+    ...(uniqueAction ? { uniqueAction } : {}),
+    ...(powerShift && isPowerShift(powerShift) ? { powerShift } : {}),
+  };
+}
+
+/** Сколько полей разнообразия заполнено — для счётчика и сводки карточки. */
+export function scenePlanExtraFilled(plan: ScenePlan | null | undefined): number {
+  if (!plan) return 0;
+  return SCENE_PLAN_EXTRA_KEYS.filter(key => (plan[key] || '').trim().length > 0).length;
+}
+
 /** Пустые поля убираются: «карточка с пустыми ключами» — не карточка. */
-export function normalizeScenePlan(
-  raw: Partial<Record<ScenePlanKey, string>> | null | undefined
-): ScenePlan | null {
+export function normalizeScenePlan(raw: RawScenePlan | null | undefined): ScenePlan | null {
   if (!raw) return null;
-  const result: ScenePlan = {};
+  const result: ScenePlan = { ...normalizeSceneExtras(raw) };
   for (const field of SCENE_PLAN_FIELDS) {
-    const value = (raw[field.key] || '').replace(/\s+/g, ' ').trim().slice(0, MAX_FIELD);
+    const value = normalizeText(raw[field.key]);
     if (value) result[field.key] = value;
   }
   return Object.keys(result).length > 0 ? result : null;

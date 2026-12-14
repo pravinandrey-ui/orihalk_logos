@@ -27,6 +27,13 @@ describe('storyRubric', () => {
     expect(result.passed).toBe(true);
   });
 
+  it('критическая ошибка блокирует приёмку даже при достаточных баллах', () => {
+    const result = scoreChapter('Тишина была густой. Громов поднялся.', book);
+    expect(result.score).toBeGreaterThanOrEqual(CHAPTER_ACCEPTANCE_SCORE);
+    expect(result.critical.length).toBeGreaterThan(0);
+    expect(result.passed).toBe(false);
+  });
+
   it('нейрослоп проваливается и не проходит P0', () => {
     const result = scoreChapter(SLOP, book);
     expect(result.score).toBeLessThan(CHAPTER_ACCEPTANCE_SCORE);

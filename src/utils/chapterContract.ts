@@ -64,8 +64,13 @@ function isCoreLine(name: string): boolean {
  * 15, то в главе 14 она попадает в `mustNotResolve`. Если плана нет, основные
  * линии защищены до двух последних глав.
  */
-export function deriveMustNotResolve(book: Book, chapterNumber: number): string[] {
+export function deriveMustNotResolve(book: Book, chapterNumber: number, nonFinalVolume = false): string[] {
   const names = new Set<string>();
+  if (nonFinalVolume) {
+    for (const line of book.entities?.plotLines ?? []) {
+      if (line.scope === 'series' && !isPlotLineClosedStatus(line.status)) names.add(line.name);
+    }
+  }
   const planned = plannedClosures(book);
   for (const closure of planned) {
     if (closure.chapter > chapterNumber) names.add(closure.name);
@@ -104,8 +109,8 @@ export function deriveMayResolve(book: Book, chapterNumber: number): string[] {
   return [...names];
 }
 
-export function buildChapterContract(book: Book, chapterNumber: number): ChapterContract {
-  const mustNotResolve = deriveMustNotResolve(book, chapterNumber);
+export function buildChapterContract(book: Book, chapterNumber: number, nonFinalVolume = false): ChapterContract {
+  const mustNotResolve = deriveMustNotResolve(book, chapterNumber, nonFinalVolume);
   const mayResolve = deriveMayResolve(book, chapterNumber).filter(
     name => !mustNotResolve.some(blocked => normalizeName(blocked) === normalizeName(name))
   );
@@ -119,11 +124,17 @@ export function buildChapterContract(book: Book, chapterNumber: number): Chapter
 }
 
 /** Блок для планировщика и писателя. */
-export function buildChapterContractBlock(book: Book, chapterNumber: number): string {
-  const contract = buildChapterContract(book, chapterNumber);
+export function buildChapterContractBlock(book: Book, chapterNumber: number, nonFinalVolume = false): string {
+  const contract = buildChapterContract(book, chapterNumber, nonFinalVolume);
+  const target = book.generationConfig?.targetChapterCount;
+  const finale = target && chapterNumber >= target;
   const lines: string[] = [
     `[КОНТРАКТ ГЛАВЫ ${chapterNumber} — обязательство]`,
-    'Разрешай только локальную задачу главы. Глобальная развязка — не здесь.',
+    finale
+      ? nonFinalVolume
+        ? 'Разреши конфликт этого тома. Сквозные линии развивай без окончательной развязки.'
+        : 'Заверши главный конфликт произведения и покажи последствия выбора героя.'
+      : 'Разрешай только локальную задачу главы. Глобальная развязка — не здесь.',
   ];
   if (contract.mustNotResolve.length > 0) {
     lines.push(
@@ -137,7 +148,7 @@ export function buildChapterContractBlock(book: Book, chapterNumber: number): st
       `Эта глава может закрыть: ${contract.mayResolve.map(name => `«${name}»`).join(', ')}.`
     );
   }
-  lines.push(`Закончи главу так: ${contract.endsWith}`);
+  if (!finale) lines.push(`Закончи главу так: ${contract.endsWith}`);
   return lines.join('\n');
 }
 
@@ -156,10 +167,17 @@ export interface PrematureResolutionGuard {
 export function filterPrematureResolutions(
   book: Book,
   chapterNumber: number,
-  diff: ExtractedEntityDiff
+  diff: ExtractedEntityDiff,
+  nonFinalVolume = false
 ): PrematureResolutionGuard {
-  const blockedNames = new Set(deriveMustNotResolve(book, chapterNumber).map(normalizeName));
+  const blockedNames = new Set(deriveMustNotResolve(book, chapterNumber, nonFinalVolume).map(normalizeName));
   if (blockedNames.size === 0) return { diff, blocked: [] };
+  for (const line of book.entities.plotLines) {
+    if (!blockedNames.has(normalizeName(line.name))) continue;
+    for (const alias of line.aliases ?? []) {
+      if (alias.trim()) blockedNames.add(normalizeName(alias));
+    }
+  }
 
   const blocked: string[] = [];
   const updates = (diff.plotLinesToUpdate || []).filter(update => {
