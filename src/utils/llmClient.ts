@@ -30,6 +30,10 @@ import { emptyResponseMessage, responseFormatMessage, timeoutErrorMessage } from
 import { mirrorCallToRun } from './runCalls';
 const MAX_RETRIES = 2; // максимум попыток (включая первую)
 const RETRY_BASE_DELAY_MS = 700;
+/** 429 — ограничение частоты: ждём дольше (5→10→20→40 с), а не 0,7 с. */
+const RATE_LIMIT_RETRIES = 5;
+const RATE_LIMIT_BASE_DELAY_MS = 5_000;
+const RATE_LIMIT_MAX_DELAY_MS = 60_000;
 /** Метка «пустой ответ» в `HttpError.code`: повторяем как сетевой, но без `status`. */
 const EMPTY_RESPONSE_CODE = 'empty-response';
 
@@ -100,8 +104,22 @@ export function estimateTokens(text: string): number {
   return Math.max(1, Math.round(cyrillic / 2.2 + other / 4));
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, ms));
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error('Запрос был отменен пользователем'));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error('Запрос был отменен пользователем'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 interface HttpError extends Error {
@@ -184,6 +202,21 @@ function isRetryable(err: unknown): boolean {
   return true;
 }
 
+/**
+ * Задержка перед повтором или `null`, если ошибка не повторяемая.
+ * 429 — ограничение частоты: ждём 5→10→20→40→60 с (или `Retry-After`, если он
+ * больше), а не 0,7 с; иначе весь прогон обрывается на первом лимите.
+ */
+export function retryDelayMs(error: unknown, attempt: number): number | null {
+  if (!isRetryable(error)) return null;
+  const retryAfter = (error as HttpError)?.retryAfterMs;
+  if ((error as HttpError)?.status === 429) {
+    const backoff = Math.min(RATE_LIMIT_MAX_DELAY_MS, RATE_LIMIT_BASE_DELAY_MS * Math.pow(2, attempt));
+    return Math.max(typeof retryAfter === 'number' ? retryAfter : 0, backoff);
+  }
+  return typeof retryAfter === 'number' ? retryAfter : RETRY_BASE_DELAY_MS * Math.pow(2, attempt);
+}
+
 async function withRetry<T>(
   fn: (attempt: number) => Promise<T>,
   signal: AbortSignal,
@@ -195,12 +228,13 @@ async function withRetry<T>(
       return await fn(i + 1);
     } catch (err) {
       lastError = err;
-      if (i === attempts - 1 || !isRetryable(err) || signal.aborted) {
+      const rateLimited = (err as HttpError)?.status === 429;
+      const limit = rateLimited ? Math.max(attempts, RATE_LIMIT_RETRIES) : attempts;
+      if (i === limit - 1 || !isRetryable(err) || signal.aborted) {
         throw err;
       }
-      const retryAfter = (err as HttpError)?.retryAfterMs;
-      const delay = typeof retryAfter === 'number' ? retryAfter : RETRY_BASE_DELAY_MS * Math.pow(2, i);
-      await sleep(delay);
+      const delay = retryDelayMs(err, i) ?? RETRY_BASE_DELAY_MS;
+      await sleep(delay, signal);
     }
   }
   throw lastError;
