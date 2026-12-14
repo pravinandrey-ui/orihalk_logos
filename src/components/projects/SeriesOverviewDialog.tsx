@@ -31,10 +31,11 @@ import { showSuccess } from '../../utils/toast';
 import { ChatPromptBlock } from '../external/ChatPromptBlock';
 import { buildSeriesCanonExternalPrompt, runSeriesCanon } from '../../agents/runner';
 import { parseSeriesCanonSuggestion, type SeriesCanonSuggestion } from '../../utils/bookSeries';
+import { seriesContinuityIssues } from '../../utils/seriesContinuity';
 import { LIBRARY } from '../icons/semantics';
 import { BUSY, WARNING } from '../icons/uiGlyphs';
 
-type SeriesTab = 'volumes' | 'canon' | 'conflicts';
+type SeriesTab = 'volumes' | 'canon' | 'conflicts' | 'continuity';
 type EditableKind = Extract<SeriesEntityKind, 'characters' | 'locations' | 'items'>;
 
 const KIND_LABELS: Record<EditableKind, string> = {
@@ -145,6 +146,7 @@ export const SeriesOverviewDialog: React.FC<SeriesOverviewDialogProps> = ({
   }, [open, seriesId, load]);
 
   const overview = useMemo(() => buildSeriesOverview(books, seriesId), [books, seriesId]);
+  const continuity = useMemo(() => seriesContinuityIssues(books), [books]);
 
   const openEditor = (entity: SeriesEntityState) => {
     if (entity.kind === 'plotLines') return;
@@ -444,6 +446,11 @@ export const SeriesOverviewDialog: React.FC<SeriesOverviewDialogProps> = ({
                 label: `Конфликты (${overview.bible.conflicts.length})`,
                 testId: 'series-tab-conflicts',
               },
+              {
+                id: 'continuity',
+                label: `Непрерывность (${continuity.length})`,
+                testId: 'series-tab-continuity',
+              },
             ]}
           />
 
@@ -732,6 +739,33 @@ export const SeriesOverviewDialog: React.FC<SeriesOverviewDialogProps> = ({
                     </div>
                   );
                 })
+              )}
+            </div>
+          ) : null}
+
+          {!loading && tab === 'continuity' ? (
+            <div className="space-y-2" data-testid="series-continuity">
+              {continuity.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  Сквозных противоречий нет: имена и фактура между томами согласованы.
+                </p>
+              ) : (
+                continuity.map((issue, index) => (
+                  <div
+                    key={`${issue.kind}:${index}`}
+                    className="rounded-2xl border border-warning/40 bg-warning/5 p-3"
+                    data-testid={`series-continuity-${issue.kind}`}
+                  >
+                    <p className="text-xs font-semibold text-foreground">
+                      {issue.kind === 'name-drift'
+                        ? 'Дрейф имени'
+                        : issue.kind === 'cross-volume-cliche'
+                          ? 'Канцелярщина между томами'
+                          : 'Непрерывность'}
+                    </p>
+                    <p className="mt-1 text-2xs text-muted-foreground">{issue.message}</p>
+                  </div>
+                ))
               )}
             </div>
           ) : null}
