@@ -192,9 +192,10 @@ export function transformUpstreamStream(
       const reason = asString(asRecord(asArray(asRecord(obj)?.choices)[0])?.finish_reason);
       if (reason && reason !== 'stop') {
         retryable = false;
-        throw new Error(reason === 'length'
-          ? 'OpenCode Go: ответ обрезан по лимиту токенов. Увеличьте лимит этапа.'
-          : `OpenCode Go: ответ не завершён (${reason}).`);
+        // `length` — не сбой: текст уже пришёл, а «Мастер прозы» умеет
+        // дозапрашивать продолжение с последнего абзаца. Фатален только
+        // содержательный обрыв (фильтр, отказ).
+        if (reason !== 'length') throw new Error(`OpenCode Go: ответ не завершён (${reason}).`);
       }
       if (reason === 'stop') goFinished = true;
     }

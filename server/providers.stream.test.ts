@@ -76,7 +76,7 @@ describe('transformUpstreamStream', () => {
     )).text();
     expect(await run('')).toContain('поток оборвался');
     expect(await run('data: {"choices":[{"finish_reason":"length"}]}\n\ndata: [DONE]\n\n'))
-      .toContain('"retryable":false');
+      .toContain('[DONE]');
     expect(await run('data: {"choices":[{"finish_reason":"stop"}]}')).toContain('[DONE]');
     expect(await run('data: [DONE]')).toContain('Текст');
   });
