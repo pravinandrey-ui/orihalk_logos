@@ -37,6 +37,14 @@ describe('proseBoundary', () => {
     );
   });
 
+  it('не портит текст при перекрытии с другими пробелами', () => {
+    const base = 'Он вошёл в комнату и закрыл дверь.';
+    const continuation = 'Он вошёл в комнату и закрыл  дверь. На столе лежала папка.';
+    const merged = mergeContinuation(base, continuation);
+    expect(merged).not.toContain('.\n\n. ');
+    expect(merged).toContain('На столе лежала папка.');
+  });
+
   it('не режет слово при склейке без перекрытия', () => {
     expect(mergeContinuation('Он начал', 'и закончил.')).toBe('Он начал\n\nи закончил.');
   });

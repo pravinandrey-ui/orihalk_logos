@@ -21,10 +21,11 @@ export const IMAGE_PROVIDERS: ImageProviderInfo[] = [
   {
     id: 'local',
     label: 'Локальный FLUX',
-    note: 'OpenAI-совместимый сервер на этом устройстве. Ключ не нужен.',
+    note: 'OpenAI-совместимый сервер на этом устройстве. Ключ не нужен; FLUX.2 [klein] — быстрый вариант семейства FLUX.2.',
     defaultBaseUrl: 'http://127.0.0.1:19002',
     defaultModel: 'FLUX.2-klein-4B',
     requiresKey: false,
+    docsUrl: 'https://docs.bfl.ai/flux_2/flux2_text_to_image',
   },
   {
     id: 'openai',

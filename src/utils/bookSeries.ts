@@ -388,9 +388,15 @@ export function mergeSeriesCanonEntities(
     items: structuredClone(base.items),
     plotLines: structuredClone(base.plotLines),
   };
-  const characterByKey = new Map(
-    next.characters.map(character => [normalizeKey(character.name), character])
-  );
+  const characterByKey = new Map<string, Character>();
+  for (const character of next.characters) {
+    characterByKey.set(normalizeKey(character.name), character);
+    // План показывает модели `fullName || name`; без второго ключа голос
+    // исходного героя уходил бы в дубль с полным именем.
+    if (character.fullName?.trim()) {
+      characterByKey.set(normalizeKey(character.fullName), character);
+    }
+  }
   for (const entry of canon.characters ?? []) {
     const key = normalizeKey(entry.name);
     const existing = characterByKey.get(key);
@@ -417,6 +423,7 @@ export function mergeSeriesCanonEntities(
     };
     next.characters.push(character);
     characterByKey.set(key, character);
+    if (character.fullName?.trim()) characterByKey.set(normalizeKey(character.fullName), character);
   }
 
   const mergeNamed = (
@@ -517,6 +524,7 @@ export function buildSeriesVolumes(
     const previous = index === 0 ? source : created[index - 1];
     const title = volume.title.trim() || `${source.title}. Том ${index + 1}`;
     const genre = volume.genre || plan.genre || source.genre;
+    const canon = canonWithPeriod(source, volume.period);
     // Жанр серии важнее жанра импортированного источника: у загруженной книги
     // он часто определён эвристикой неверно, а вместе с ним наследовался и
     // чужой набор промптов.
@@ -553,9 +561,7 @@ export function buildSeriesVolumes(
       ...(source.targetAudience
         ? { targetAudience: structuredClone(source.targetAudience) }
         : {}),
-      ...(canonWithPeriod(source, volume.period)
-        ? { canon: canonWithPeriod(source, volume.period) }
-        : {}),
+      ...(canon ? { canon } : {}),
       ...(source.terms ? { terms: structuredClone(source.terms) } : {}),
       ...(promptSetId ? { promptSetId } : {}),
       ...(source.humanizationLevel ? { humanizationLevel: source.humanizationLevel } : {}),

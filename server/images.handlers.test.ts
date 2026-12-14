@@ -61,6 +61,22 @@ describe('handleImages', () => {
     expect(data.data[0].b64_json).toBe(btoa('hi'));
   });
 
+  it('не скачивает приватный URL из ответа генератора', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes('/images/generations')) {
+        return new Response(
+          JSON.stringify({ data: [{ url: 'http://169.254.169.254/latest/meta-data/' }] }),
+          { status: 200 }
+        );
+      }
+      return new Response('secret', { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const response = await handleImages(post({ provider: 'local', prompt: 'a room' }));
+    expect(response.status).toBe(502);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('не пропускает чужой хост в локальном провайдере', async () => {
     const response = await handleImages(
       post({ provider: 'local', baseUrl: 'https://example.com', prompt: 'a room' })

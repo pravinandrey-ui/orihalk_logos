@@ -45,17 +45,13 @@ export function continuationTail(text: string, maxChars = TAIL_MAX_CHARS): strin
   return (cut >= 0 ? slice.slice(cut + 1) : slice).trim();
 }
 
-/** Нормализация для поиска перекрытия: пробелы и регистр не важны. */
-function normalizeForOverlap(text: string): string {
-  return text.toLowerCase().replace(/\s+/g, ' ').trim();
-}
-
 /**
  * Склейка продолжения с уже написанным.
  *
- * Модель иногда повторяет последнюю фразу, прежде чем продолжить. Ищем самое
- * длинное перекрытие «конец base — начало continuation» на границе слова и
- * убираем его. Если перекрытия нет — просто добавляем абзац.
+ * Срезаем только **точное** совпадение хвоста и начала: нормализованное
+ * сравнение с последующим срезом оригинальных строк смещало границу на
+ * двойных пробелах и портило текст (в главу попадал обрывок «. »). Если точного
+ * перекрытия нет — просто добавляем абзац; лучше лёгкий повтор, чем мусор.
  */
 export function mergeContinuation(base: string, continuation: string): string {
   const left = (base || '').trimEnd();
@@ -63,15 +59,9 @@ export function mergeContinuation(base: string, continuation: string): string {
   if (!left) return right;
   if (!right) return left;
 
-  const leftNorm = normalizeForOverlap(left);
-  const rightNorm = normalizeForOverlap(right);
-  const max = Math.min(leftNorm.length, rightNorm.length, 600);
-
+  const max = Math.min(left.length, right.length, 600);
   for (let size = max; size >= OVERLAP_MIN_CHARS; size -= 1) {
-    const suffix = leftNorm.slice(-size);
-    if (!rightNorm.startsWith(suffix)) continue;
-    // Перекрытие должно начинаться на границе слова в оригинале, иначе
-    // разрежем слово посередине.
+    if (left.slice(-size) !== right.slice(0, size)) continue;
     const originalStart = left.length - size;
     if (originalStart > 0 && !/\s/.test(left[originalStart - 1])) continue;
     return `${left}\n\n${right.slice(size).trimStart()}`;

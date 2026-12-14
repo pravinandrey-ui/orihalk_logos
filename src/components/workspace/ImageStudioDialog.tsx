@@ -12,6 +12,7 @@ import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
 import { CopyButton } from '../ui/copy-button';
 import { useBookStore } from '../../stores/useBookStore';
+import { useSettingsStore } from '../../stores/useSettingsStore';
 import { putAsset } from '../../utils/storage/assetStore';
 import { formatImageMarker } from '../../utils/editorMarkup';
 import { MAX_ILLUSTRATION_SIDE, readImageFile, formatImageSize } from '../../utils/imageIngest';
@@ -290,9 +291,12 @@ export const ImageStudioDialog: React.FC<ImageStudioDialogProps> = ({ open, onOp
             onChange={event => {
               const next = event.target.value as ImageProvider;
               setProvider(next);
+              // Берём сохранённый конфиг провайдера, а не хардкод: иначе
+              // настроенный custom-адрес молча терялся бы при генерации.
+              const saved = useSettingsStore.getState().settings.images[next];
               const info = imageProviderInfo(next);
-              setEndpoint(info.defaultBaseUrl);
-              setImageModel(info.defaultModel);
+              setEndpoint(saved.baseUrl || info.defaultBaseUrl);
+              setImageModel(saved.model || info.defaultModel);
             }}
             className="h-9 w-full rounded-xl border border-border bg-card px-2 text-xs"
           >

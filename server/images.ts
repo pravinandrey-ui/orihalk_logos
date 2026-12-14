@@ -88,8 +88,57 @@ function timeoutSignal(ms: number): AbortSignal {
   return controller.signal;
 }
 
-async function downloadAsBase64(url: string, signal: AbortSignal): Promise<string> {
-  if (!isHttpUrl(url)) throw new Error('Генератор вернул некорректный URL изображения.');
+/** Приватные, loopback и служебные хосты: по ним нельзя скачивать ответ. */
+function isPrivateHost(host: string): boolean {
+  const value = host.toLowerCase();
+  return (
+    value === 'localhost' ||
+    value === '0.0.0.0' ||
+    value === '::1' ||
+    value === '[::1]' ||
+    value.startsWith('127.') ||
+    value.startsWith('10.') ||
+    value.startsWith('192.168.') ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(value) ||
+    value.startsWith('169.254.') ||
+    value.startsWith('fc') ||
+    value.startsWith('fd') ||
+    value.endsWith('.local') ||
+    value.endsWith('.internal')
+  );
+}
+
+/**
+ * URL изображения из ответа генератора.
+ *
+ * Разрешаем только тот же origin провайдера или публичный https/http. Иначе
+ * скомпрометированный/пользовательский генератор мог бы заставить сервер
+ * скачать `169.254.169.254` или локальный порт и вернуть это клиенту.
+ */
+function isSafeDownloadUrl(raw: string, base: string): boolean {
+  let url: URL;
+  let provider: URL;
+  try {
+    url = new URL(raw);
+    provider = new URL(base);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+  if (url.origin === provider.origin) return true;
+  const providerPrivate = isPrivateHost(provider.hostname);
+  if (providerPrivate) return false;
+  return !isPrivateHost(url.hostname);
+}
+
+async function downloadAsBase64(
+  url: string,
+  signal: AbortSignal,
+  base: string
+): Promise<string> {
+  if (!isHttpUrl(url) || !isSafeDownloadUrl(url, base)) {
+    throw new Error('Генератор вернул недопустимый URL изображения.');
+  }
   const response = await fetch(url, { signal });
   if (!response.ok) throw new Error(`Не удалось скачать изображение (HTTP ${response.status}).`);
   const bytes = new Uint8Array(await response.arrayBuffer());
@@ -183,7 +232,7 @@ export async function handleImages(req: Request): Promise<Response> {
   let base64 = (first.b64_json || '').trim();
   if (!base64 && first.url) {
     try {
-      base64 = await downloadAsBase64(first.url, timeoutSignal(DEFAULT_TIMEOUT_MS));
+      base64 = await downloadAsBase64(first.url, timeoutSignal(DEFAULT_TIMEOUT_MS), resolved.base);
     } catch (error: unknown) {
       return jsonResponse(
         { error: error instanceof Error ? error.message : 'Не удалось скачать изображение.' },

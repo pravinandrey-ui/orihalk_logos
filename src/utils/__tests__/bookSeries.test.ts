@@ -212,6 +212,45 @@ describe('buildSeriesVolumes', () => {
     expect(volumes[0].canon?.facts).toContain('Действие тома: 2026–2027.');
   });
 
+  it('узнаёт исходного героя по полному имени из плана', () => {
+    const source = sourceBook();
+    source.entities.characters = [
+      {
+        id: 'char-arkady',
+        name: 'Аркадий',
+        fullName: 'Аркадий Семёнович Сомов',
+        description: 'Аппаратчик.',
+        status: 'active',
+      },
+    ];
+    const volumes = buildSeriesVolumes(
+      source,
+      {
+        ...PLAN,
+        volumes: [
+          {
+            ...PLAN.volumes[0],
+            canonEntities: {
+              characters: [
+                { name: 'Аркадий Семёнович Сомов', role: 'аппаратчик', voice: 'сухие формулы' },
+              ],
+              locations: [],
+              items: [],
+            },
+          },
+          PLAN.volumes[1],
+          PLAN.volumes[2],
+        ],
+      },
+      { now: TEST_NOW }
+    );
+    const matches = volumes[0].entities.characters.filter(
+      character => character.name === 'Аркадий' || character.fullName === 'Аркадий Семёнович Сомов'
+    );
+    expect(matches).toHaveLength(1);
+    expect(matches[0].voice).toBe('сухие формулы');
+  });
+
   it('не дублирует исходного героя, но дополняет пустой голос', () => {
     const volumes = buildSeriesVolumes(
       sourceBook(),

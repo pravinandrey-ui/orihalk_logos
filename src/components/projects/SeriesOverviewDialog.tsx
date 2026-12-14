@@ -24,6 +24,7 @@ import { readBookById } from '../../utils/storage';
 import { buildSeriesOverview } from '../../utils/seriesOverview';
 import type { SeriesEntityKind, SeriesEntityState } from '../../utils/seriesBible';
 import { generateId } from '../../utils/ids';
+import { normalizeKey } from '../../utils/strings';
 import { countLabel } from '../../utils/pluralize';
 import { askConfirm } from '../../utils/confirmAction';
 import { showSuccess } from '../../utils/toast';
@@ -158,6 +159,12 @@ export const SeriesOverviewDialog: React.FC<SeriesOverviewDialogProps> = ({
         if (!entityId || !sourceBook) continue;
         const current = sourceBook.entities[kind].find(item => item.id === entityId);
         if (!current) continue;
+        const duplicate = sourceBook.entities[kind].some(
+          item => item.id !== entityId && normalizeKey(item.name) === normalizeKey(draft.name)
+        );
+        if (duplicate) {
+          throw new Error(`В книге «${sourceBook.title}» уже есть сущность «${draft.name.trim()}».`);
+        }
         const next = {
           ...current,
           name: draft.name.trim(),
@@ -190,6 +197,14 @@ export const SeriesOverviewDialog: React.FC<SeriesOverviewDialogProps> = ({
     try {
       const targetIds = selected.length > 0 ? selected : books.map(item => item.id);
       for (const bookId of targetIds) {
+        const sourceBook = books.find(item => item.id === bookId);
+        if (
+          sourceBook?.entities[creatingKind].some(
+            item => normalizeKey(item.name) === normalizeKey(createDraft.name)
+          )
+        ) {
+          continue;
+        }
         const base = {
           id: generateId(),
           name: createDraft.name.trim(),
@@ -224,7 +239,7 @@ export const SeriesOverviewDialog: React.FC<SeriesOverviewDialogProps> = ({
     const kind = editing.kind as EditableKind;
     const targets = selected.length > 0 ? selected : editing.books;
     const confirmed = await askConfirm({
-      title: `Удалить «${editing.name}» из ${targets.length} ${pluralBooks(targets.length)}?`,
+      title: `Удалить «${editing.name}» из ${targets.length} ${countLabel(targets.length, ['книги', 'книг', 'книг'])}?`,
       description: 'Текст книг не меняется; запись исчезнет только из Библии выбранных книг.',
       confirmLabel: 'Удалить',
       danger: true,
