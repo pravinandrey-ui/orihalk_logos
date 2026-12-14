@@ -10,6 +10,8 @@ import { cleanGeneratedProse } from '../../utils/proseCleaner';
 import { extractJsonObject } from '../../utils/jsonExtract';
 import { asRecord, asString, errorMessage } from '../../utils/jsonValue';
 import { normalizeChapterTitle } from '../../utils/chapterTitle';
+import { normalizeSceneExtras } from '../../utils/scenePlan';
+import type { ScenePlan } from '../../types/scenePlan';
 import { buildCreativeBriefContext } from '../../types/creativeBrief';
 import type { CreativeBrief } from '../../types/creativeBrief';
 import { BriefIdeaPromptContext, buildBriefIdeaPrompt } from '../../utils/externalPrompt';
@@ -48,7 +50,7 @@ import type { TokenHandler } from './context';
 export function parseBookOutlineText(
   raw: string,
   max: number
-): Array<{ title: string; plan: string }> {
+): Array<{ title: string; plan: string; scenePlan?: ScenePlan }> {
   const cleaned = extractJsonObject(cleanGeneratedProse(raw));
   try {
     const parsed = JSON.parse(cleaned);
@@ -57,10 +59,14 @@ export function parseBookOutlineText(
       const result = arr
         .map((raw, i: number) => {
           const item = asRecord(raw);
+          const extras = normalizeSceneExtras(raw);
           return {
             // Тот же нормализатор, что и у ручного ввода: 3–7 слов, без хвостов.
             title: normalizeChapterTitle(asString(item?.title), `Глава ${i + 1}`),
             plan: asString(item?.plan).trim(),
+            // Карточка сцены приходит вместе с планом: без неё «контракт» главы
+            // остаётся пустым до ручной правки.
+            ...(Object.keys(extras).length > 0 ? { scenePlan: extras } : {}),
           };
         })
         .filter(item => item.title || item.plan);

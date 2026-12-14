@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { DEFAULT_AGENT_CONFIGS } from '../prompts/builtin';
 import { META_AGENT_CONFIGS } from '../prompts/meta';
+import { bookArchitectAgent } from '../prompts/meta/bookArchitect';
 import type { AgentConfig } from '../../types/agent';
 import { collectionReviserPrompt } from '../prompts/sets/collection/reviser';
 import { collectionCriticPrompt } from '../prompts/sets/collection/critic';
@@ -411,5 +412,30 @@ describe('паспорт правок: похвала отдельно, план
 
     expect(text).toContain('Замечание, которого текст не подтверждает, не правится');
     expect(text).toContain('Пустой список патчей — нормальный ответ');
+  });
+});
+
+describe('Архитектор книги: контракт сцены', () => {
+  it('требует beat, uniqueAction и powerShift и запрещает третий одинаковый бит', () => {
+    const prompt = bookArchitectAgent.systemPrompt;
+    expect(prompt).toContain('"beat"');
+    expect(prompt).toContain('uniqueAction');
+    expect(prompt).toContain('powerShift');
+    expect(prompt).toContain('не идёт больше двух глав подряд');
+    expect(prompt).toContain('документальной');
+  });
+});
+
+describe('parseBookOutlineText: карточка сцены', () => {
+  it('переносит известный бит и отбрасывает неизвестный', async () => {
+    const { parseBookOutlineText } = await import('../runner/metaAgents');
+    const parsed = parseBookOutlineText(JSON.stringify({
+      chapters: [
+        { title: 'Приезд', plan: 'Надя приезжает.', beat: 'discovery', uniqueAction: 'открывает ставню', powerShift: 'trust' },
+        { title: 'Ссора', plan: 'Спор.', beat: 'неизвестный', powerShift: 'магия' },
+      ],
+    }), 5);
+    expect(parsed[0].scenePlan).toEqual({ beat: 'discovery', uniqueAction: 'открывает ставню', powerShift: 'trust' });
+    expect(parsed[1].scenePlan).toBeUndefined();
   });
 });

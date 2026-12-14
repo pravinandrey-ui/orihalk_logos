@@ -270,7 +270,9 @@ export interface BookState
   /** Отметить, что описания Библии сжаты на главе `chapterNumber`. */
   markBibleCompacted: (chapterNumber: number) => void;
   /** Заменяет главы книги готовой структурой (из «Архитектора книги»). */
-  applyBookOutline: (outline: Array<{ title: string; plan: string }>) => void;
+  applyBookOutline: (
+    outline: Array<{ title: string; plan: string; scenePlan?: ScenePlan }>
+  ) => void;
 
   // Actions: Структура сборника (рассказы как группы глав)
   /** Структура сборника от «Архитектора книги»: рассказы, темы и планы глав. */
@@ -1627,6 +1629,7 @@ export const useBookStore = create<BookState>((set, get) => ({
       entitiesChanged: [],
       contentHistory: [],
       wordCount: 0,
+      ...(item.scenePlan ? { scenePlan: item.scenePlan } : {}),
     }));
 
     const updated: Book = {

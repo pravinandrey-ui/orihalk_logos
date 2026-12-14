@@ -14,6 +14,8 @@
 export interface OutlineChapterTitle {
   title: string;
   plan: string;
+  /** Контракт сцены из ответа архитектора: бит, действие, сдвиг. */
+  scenePlan?: import('../types/scenePlan').ScenePlan;
 }
 
 interface FittedOutline {
@@ -49,6 +51,7 @@ export function fitOutlineToCount(
     fitted.push({
       title: title || numberedTitle(index),
       plan: (item?.plan || '').trim(),
+      ...(item?.scenePlan ? { scenePlan: item.scenePlan } : {}),
     });
   }
 

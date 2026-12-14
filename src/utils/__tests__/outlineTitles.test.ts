@@ -88,3 +88,17 @@ describe('describeOutlineTitles', () => {
     expect(describeOutlineTitles(fitted, 12)).toBeNull();
   });
 });
+
+describe('контракт сцены в структуре', () => {
+  it('сохраняет карточку сцены при подгонке числа глав', () => {
+    const fitted = fitOutlineToCount(
+      [
+        { title: 'Приезд', plan: 'План', scenePlan: { beat: 'discovery', uniqueAction: 'открывает ставню' } },
+        { title: '', plan: '' },
+      ],
+      2
+    );
+    expect(fitted.outline[0].scenePlan).toEqual({ beat: 'discovery', uniqueAction: 'открывает ставню' });
+    expect(fitted.outline[1].scenePlan).toBeUndefined();
+  });
+});
