@@ -556,19 +556,23 @@ export function collectBookIssues(book: Book, extra: BookDiagnosticsExtra = {}):
   const seriesOpen = byScope.series;
   const series = extra.series;
   const nonFinalVolume = series && !series.isFinalVolume;
-  const totalOpen = open.all.length + seriesOpen.all.length;
-  if (assessFinaleDistance(book).reached && (open.all.length > 0 || seriesOpen.all.length > 0)) {
+  const hasLocal = open.all.length > 0;
+  const onlySeries = !hasLocal && seriesOpen.all.length > 0;
+  if (assessFinaleDistance(book).reached && (hasLocal || onlySeries)) {
+    // В нефинальном томе «нормальны» только сквозные линии; открытая локальная
+    // линия — дефект арки тома, и он остаётся warning.
+    const informational = onlySeries && nonFinalVolume;
     out.push({
       code: 'finale-open-lines',
       layer: 'structure',
-      severity: nonFinalVolume ? 'info' : 'warning',
+      severity: informational ? 'info' : 'warning',
       certainty: 'fact',
-      title: nonFinalVolume
-        ? `Том ${series.position} из ${series.total}: линии продолжаются в следующем томе`
-        : `Финал написан, а линий открыто: ${countLabel(totalOpen, ['линия', 'линии', 'линий'])}`,
-      detail: nonFinalVolume
-        ? `Локальных: ${open.all.length}, сквозных серии: ${seriesOpen.all.length}. В нефинальном томе это норма: сквозные арки закроет финал серии.`
-        : `Основных среди них — ${countLabel(open.main.length, ['линия', 'линии', 'линий'])}${seriesOpen.all.length > 0 ? `, сквозных серии — ${seriesOpen.all.length}` : ''}. Читатель закроет книгу с вопросом, если нить оборвалась без ответа.`,
+      title: informational
+        ? `Том ${series.position} из ${series.total}: сквозные линии продолжаются в следующем томе`
+        : `Финал написан, а линий открыто: ${countLabel(open.all.length, ['линия', 'линии', 'линий'])}`,
+      detail: informational
+        ? `Сквозных серии: ${seriesOpen.all.length}. Их закроет финал серии.`
+        : `Локальных основных — ${countLabel(open.main.length, ['линия', 'линии', 'линий'])}${seriesOpen.all.length > 0 ? `, сквозных серии — ${seriesOpen.all.length}` : ''}. Читатель закроет книгу с вопросом, если нить оборвалась без ответа.`,
       action: { kind: 'open-finale', label: 'Открыть аудит финала', step: 'audit' },
       occurrences: 1,
       systemic: false,

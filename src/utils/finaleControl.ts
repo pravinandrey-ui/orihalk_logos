@@ -61,6 +61,11 @@ export function collectOpenThreads(book: Book): OpenThreads {
   return splitOpenThreads(open);
 }
 
+/** Локальные открытые линии тома: сквозные (`scope: 'series'`) не считаются долгом. */
+export function collectBookOpenThreads(book: Book): OpenThreads {
+  return collectOpenThreadsByScope(book).book;
+}
+
 function splitOpenThreads(open: PlotLine[]): OpenThreads {
   return {
     main: open.filter(isMainLine),
@@ -93,7 +98,8 @@ function clampPercent(value: number): number {
  * читалось бы как «финал соответствует замыслу» и на книге без единой главы.
  */
 export function finaleCompletenessBasis(book: Book): 'lines' | 'chapters' {
-  return (book.entities?.plotLines || []).length === 0 ? 'chapters' : 'lines';
+  const local = (book.entities?.plotLines || []).filter(line => line.scope !== 'series');
+  return local.length === 0 ? 'chapters' : 'lines';
 }
 
 /**
@@ -421,7 +427,7 @@ export function buildDeterministicFinalePlan(
   maxOpenThreads: number = DEFAULT_MAX_OPEN_THREADS
 ): FinalePlanResult {
   const lines = book.entities?.plotLines || [];
-  const { all, main } = collectOpenThreads(book);
+  const { all, main } = collectBookOpenThreads(book);
   const completeness = computeFinaleCompleteness(book, mode, maxOpenThreads);
 
   const verdict =
@@ -474,7 +480,7 @@ export function runDeterministicFinaleAudit(
 ): FinaleAuditResult {
   const lines = book.entities?.plotLines || [];
   const closedCount = lines.filter(isClosedLine).length;
-  const open = collectOpenThreads(book);
+  const open = collectBookOpenThreads(book);
   const lastChapter = book.chapters.reduce((max, ch) => Math.max(max, ch.number || 0), 0);
   // До финала открытая линия финала — не дефект, а план: финальная глава её
   // закроет. Критическим риск становится только после написания финала.

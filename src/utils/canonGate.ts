@@ -178,20 +178,28 @@ function checkLatex(text: string): CanonIssue[] {
  */
 function checkInstitutionNumbers(text: string, book: Book): CanonIssue[] {
   const known = [
-    ...(book.entities?.characters ?? []).map(c => `${c.name} ${c.fullName ?? ''}`),
+    ...(book.entities?.characters ?? []).flatMap(c => [
+      c.name,
+      c.fullName ?? '',
+      c.school ?? '',
+      c.grade ?? '',
+      c.class ?? '',
+    ]),
     ...(book.entities?.locations ?? []).map(l => l.name),
     ...(book.entities?.items ?? []).map(i => i.name),
     ...(book.canon?.facts ?? []),
   ]
-    .join('\n')
-    .toLowerCase();
+    .map(value => normalize(value))
+    .filter(Boolean);
 
   const issues: CanonIssue[] = [];
-  const re = /(?:школ[аы]|учреждени[ея]|объект|класс|палат[аы]|дело)\s*(?:№|номер|#)?\s*\d{1,4}(?:\s*[-–]\s*[А-ЯЁ])?/gi;
+  // Только учреждения и класс с литерой: «дело №», «палата №», «объект №» —
+  // обычная проза, а не новая сущность.
+  const re = /(?:школ[а-я]*|учрежден[а-я]*)\s*(?:№|номер|#)?\s*\d+|класс\s*\d{1,2}\s*[-–]\s*[А-ЯЁ]/gi;
   let match: RegExpExecArray | null;
   while ((match = re.exec(text)) !== null) {
-    const token = match[0].toLowerCase();
-    if (known.includes(token)) continue;
+    const token = normalize(match[0]);
+    if (known.some(name => name.includes(token) || token.includes(name))) continue;
     issues.push({
       code: 'institution-number',
       severity: 'P1',

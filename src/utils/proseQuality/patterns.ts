@@ -727,35 +727,44 @@ export interface ShortReplyRun {
 export function findShortReplyRuns(text: string, thresholdWords = 5): ShortReplyRun[] {
   const lines = text.split('\n');
   const runs: ShortReplyRun[] = [];
-  let run: { index: number; lines: string[] } | null = null;
+  let run: { start: number; end: number; lines: string[] } | null = null;
 
   const flush = () => {
     if (run && run.lines.length >= 3) {
-      const quote = run.lines.join(' ');
       runs.push({
-        quote,
-        start: run.index,
-        end: run.index + run.lines.length,
+        quote: run.lines.join(' '),
+        start: run.start,
+        end: run.end,
         count: run.lines.length,
       });
     }
     run = null;
   };
 
-  lines.forEach((line, index) => {
+  let offset = 0;
+  for (const line of lines) {
     const trimmed = line.trim();
-    if (!trimmed.startsWith('—')) {
+    // Реплика начинается с тире (—, – или -): подсветка по смещению, а не по
+    // номеру строки, и ведущее тире не считается словом.
+    if (!/^[—–-]\s*/.test(trimmed)) {
       flush();
-      return;
+      offset += line.length + 1;
+      continue;
     }
-    const words = trimmed.split(/\s+/).filter(Boolean).length;
+    const body = trimmed.replace(/^[—–-]\s*/, '');
+    const words = body.split(/\s+/).filter(Boolean).length;
     if (words < thresholdWords) {
-      if (!run) run = { index, lines: [trimmed] };
-      else run.lines.push(trimmed);
+      if (!run) {
+        run = { start: offset, end: offset + line.length, lines: [trimmed] };
+      } else {
+        run.lines.push(trimmed);
+        run.end = offset + line.length;
+      }
     } else {
       flush();
     }
-  });
+    offset += line.length + 1;
+  }
   flush();
   return runs;
 }

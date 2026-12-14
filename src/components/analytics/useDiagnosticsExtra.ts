@@ -27,6 +27,7 @@ const TEXT_STAGE_KINDS = ['prose', 'revision'];
 
 export function useDiagnosticsExtra(book: Book | null): BookDiagnosticsExtra {
   const configs = useAgentConfigs(book);
+  const bookList = useBookStore(state => state.bookList);
   // Сбои считаем по книге: раздел читает одну книгу, общий итог приложения живёт
   // в «Настройках → Статистика токенов».
   const byBook = useApiStatsStore(state => state.byBook);
@@ -63,11 +64,7 @@ export function useDiagnosticsExtra(book: Book | null): BookDiagnosticsExtra {
     };
 
     if (book.seriesId) {
-      const series = seriesContextFromMeta(
-        useBookStore.getState().bookList,
-        book.seriesId,
-        book.id
-      );
+      const series = seriesContextFromMeta(bookList, book.seriesId, book.id);
       if (series) extra.series = series;
     }
 
@@ -92,5 +89,5 @@ export function useDiagnosticsExtra(book: Book | null): BookDiagnosticsExtra {
 
     return extra;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature, configs, failedRequests]);
+  }, [signature, configs, failedRequests, bookList]);
 }

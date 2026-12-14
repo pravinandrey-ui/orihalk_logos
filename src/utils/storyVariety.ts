@@ -6,6 +6,7 @@
  * Пороги — именованные константы: их можно подкрутить без правки логики.
  */
 import type { SeriesPlan, SeriesChapterPlan } from './bookSeries';
+import { BEATS } from '../types/story';
 
 /** Больше этого числа одинаковых битов подряд — предупреждение. */
 export const MAX_REPEATED_BEAT_RUN = 3;
@@ -40,7 +41,13 @@ function normalizedBeat(beat?: string): string {
 }
 
 export interface VarietyWarning {
-  kind: 'missing-beat' | 'repeated-beat' | 'keyword-density' | 'document-template' | 'missing-unique';
+  kind:
+    | 'missing-beat'
+    | 'unknown-beat'
+    | 'repeated-beat'
+    | 'keyword-density'
+    | 'document-template'
+    | 'missing-unique';
   message: string;
   volume?: number;
   chapter?: number;
@@ -58,6 +65,7 @@ export function chapterVarietyWarnings(
   let run = 0;
   chapters.forEach((chapter, index) => {
     const beat = normalizedBeat(chapter.beat);
+    const validBeat = (BEATS as string[]).includes(beat);
     if (!beat) {
       warnings.push({
         kind: 'missing-beat',
@@ -67,8 +75,18 @@ export function chapterVarietyWarnings(
       });
       run = 0;
       previousBeat = '';
-      return;
+    } else if (!validBeat) {
+      warnings.push({
+        kind: 'unknown-beat',
+        message: `Том ${volumeIndex}, глава ${index + 1}: неизвестный бит «${chapter.beat}».`,
+        volume: volumeIndex,
+        chapter: index + 1,
+      });
+      run = 0;
+      previousBeat = '';
     }
+    // Уникальное действие проверяем независимо от бита: иначе глава без бита
+    // возвращалась раньше и «уникальность» не проверялась.
     if (!chapter.uniqueAction?.trim()) {
       warnings.push({
         kind: 'missing-unique',
@@ -77,6 +95,7 @@ export function chapterVarietyWarnings(
         chapter: index + 1,
       });
     }
+    if (!validBeat) return;
     if (beat === previousBeat) {
       run += 1;
       if (run >= MAX_REPEATED_BEAT_RUN) {

@@ -41,6 +41,7 @@ export function useIssueNotifications(
 ): IssueNotifications {
   const [issues, setIssues] = useState<BookIssue[]>([]);
   const prefs = useIssueNotify();
+  const bookList = useBookStore(state => state.bookList);
 
   useEffect(() => {
     if (!book) {
@@ -75,7 +76,7 @@ export function useIssueNotifications(
       }
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [book]);
+  }, [book, bookList]);
 
   return useMemo<IssueNotifications>(() => {
     const scoped = selectNotificationIssues(issues, book, chapterId);

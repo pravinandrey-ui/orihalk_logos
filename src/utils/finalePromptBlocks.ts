@@ -14,7 +14,7 @@ import { hasBookFinale } from '../data/workTypes';
 import { PlotLine, isPlotLineClosedStatus } from '../types/entities';
 import { countLabel } from './pluralize';
 import { normalizeKey } from './strings';
-import { CHAPTER_FORMS, assessFinaleDistance, collectOpenThreads, isMainLine } from './finaleControl';
+import { CHAPTER_FORMS, assessFinaleDistance, collectBookOpenThreads, isMainLine } from './finaleControl';
 import {
   FINALE_SUMMARY_CAP,
   FINALE_SYNOPSIS_CAP,
@@ -93,7 +93,7 @@ export function buildFinaleRoadBlock(book: Book, chapterNumber: number): string 
   // набора сборника, а блоки книги не должны вмешиваться в рассказ.
   if (!hasBookFinale(book)) return '';
   const distance = assessFinaleDistance(book);
-  const { main } = collectOpenThreads(book);
+  const { main } = collectBookOpenThreads(book);
 
   const parts: string[] = ['[ДВИЖЕНИЕ К ФИНАЛУ]'];
   parts.push(
