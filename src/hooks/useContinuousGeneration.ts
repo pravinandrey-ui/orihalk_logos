@@ -38,6 +38,7 @@ import { countDiffItems } from '../types/revision';
 import type { ExtractedEntityDiff } from '../types/agent';
 import { filterPrematureResolutions } from '../utils/chapterContract';
 import { checkCanon } from '../utils/canonGate';
+import { buildProseQualityReport } from '../utils/proseQuality';
 import { countWords } from '../utils/words';
 import { resolveChapterWordRange } from '../utils/chapterVolume';
 import { flushPendingContent } from '../utils/pendingEdits';
@@ -1345,6 +1346,18 @@ export function useContinuousGeneration(
                     .slice(0, 3)
                     .map(issue => issue.message)
                     .join('; ')} · глава ${chapterNumber}`,
+                  chapterNumber,
+                });
+              }
+              // Быстрые симптомы нейрослома: канцелярская плотность и рубленый
+              // диалог. Это не «стиль», а сигнал, что сцена держится на бумагах.
+              const slop = buildProseQualityReport(result.prose).issues.filter(issue =>
+                ['document-density', 'short-reply-run'].includes(issue.kind)
+              );
+              if (slop.length > 0) {
+                pushRunEvent({
+                  kind: 'warning',
+                  text: `Стиль: ${slop.map(issue => issue.message).join('; ')} · глава ${chapterNumber}`,
                   chapterNumber,
                 });
               }
