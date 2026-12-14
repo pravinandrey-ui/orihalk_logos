@@ -143,6 +143,46 @@ describe('selectNotificationIssues', () => {
     expect(selectNotificationIssues([found, issue('no-brief')], book, chapter.id)).toEqual([]);
   });
 
+  it('старый импорт без chapterCount различает главы по времени записи', () => {
+    const imported = makeChapter({
+      number: 1,
+      content: words(CHAPTER_IN_PROGRESS_WORDS + 50),
+      contentUpdatedAt: TEST_NOW - 10_000,
+    });
+    const later = makeChapter({
+      number: 2,
+      content: words(CHAPTER_IN_PROGRESS_WORDS + 50),
+      plan: '',
+      contentUpdatedAt: TEST_NOW + 10_000,
+    });
+    const book = makeBook({
+      chapters: [imported, later],
+      importSource: {
+        format: 'fb2',
+        fileName: 'book.fb2',
+        bytes: 1000,
+        importedAt: TEST_NOW,
+        mode: 'fast',
+        channel: 'heuristic',
+        chaptersAnalyzed: 0,
+      },
+    });
+    expect(
+      explainIssueSuppression(
+        issue('chapter-without-plan', { chapterId: imported.id }),
+        book,
+        imported.id
+      )
+    ).toBe('imported-book');
+    expect(
+      explainIssueSuppression(
+        issue('chapter-without-plan', { chapterId: later.id }),
+        book,
+        later.id
+      )
+    ).toBeNull();
+  });
+
   it('новая глава после импорта снова требует плана', () => {
     const imported = makeChapter({ number: 1, content: words(CHAPTER_IN_PROGRESS_WORDS + 50) });
     const added = makeChapter({ number: 2, content: words(CHAPTER_IN_PROGRESS_WORDS + 50), plan: '' });

@@ -116,6 +116,30 @@ function notifyRejectedQuotes(rejected: RejectedDiffRecord[]): void {
   });
 }
 
+/**
+ * Временный сбой модели, который имеет смысл повторить, а не ронять прогон.
+ *
+ * Ночной прогон остановился на `HTTP 502: relay ... ECONNREFUSED`: сервер
+ * модели моргнул, а вместе с ним — вся очередь глав. Повтор главы безопаснее
+ * ручного перезапуска: частичный текст перезапишется, готовые главы не тронуты.
+ */
+export function isTransientModelError(message: string): boolean {
+  const text = (message || '').toLowerCase();
+  return [
+    'econnrefused',
+    'econnreset',
+    'etimedout',
+    'http 502',
+    'http 503',
+    'http 504',
+    'failed to fetch',
+    'network request failed',
+    'relay:',
+    'connection refused',
+    'socket hang up',
+  ].some(fragment => text.includes(fragment));
+}
+
 /** «1 глава / 2 главы / 5 глав» — единый текст статуса остановки. */
 function chaptersWord(count: number): string {
   return countLabel(count, ['глава', 'главы', 'глав']);
@@ -704,14 +728,41 @@ export function useContinuousGeneration(
             if (!outcome.proceed) break;
           }
 
-          const result = await runChapter(
-            chapterNumber,
-            stages,
-            mode,
-            carry,
-            runChannel,
-            runBookId
-          );
+          let result: Awaited<ReturnType<typeof runChapter>> | undefined;
+          for (let attempt = 1; attempt <= 3; attempt += 1) {
+            try {
+              result = await runChapter(
+                chapterNumber,
+                stages,
+                mode,
+                carry,
+                runChannel,
+                runBookId
+              );
+              break;
+            } catch (error: unknown) {
+              const message = errorMessage(error, '');
+              if (
+                stopRef.current ||
+                isAbortError(message) ||
+                !isTransientModelError(message) ||
+                attempt === 3
+              ) {
+                throw error;
+              }
+              pushRunEvent({
+                kind: 'warning',
+                text: `Модель недоступна (${message.slice(0, 120)}). Повтор главы ${chapterNumber} через 5 с, попытка ${attempt + 1}/3.`,
+                chapterNumber,
+              });
+              setStatusMessage(
+                `Модель недоступна — повтор главы ${chapterNumber} (${attempt + 1}/3)`
+              );
+              await new Promise(resolve => globalThis.setTimeout(resolve, 5_000));
+              if (stopRef.current) break;
+            }
+          }
+          if (!result) break;
           if (result.stopped) break;
           carry = result.carry;
 
@@ -769,7 +820,12 @@ export function useContinuousGeneration(
             stopReasonRef.current ?? `Остановлено автором · ${chaptersWord(completed)} обработано.`
           );
         } else {
-          setError(errorMessage(e, 'Ошибка непрерывной генерации'));
+          const message = errorMessage(e, 'Ошибка непрерывной генерации');
+          setError(
+            isTransientModelError(message)
+              ? `Локальный сервер модели недоступен. Запустите его и нажмите «Продолжить». Причина: ${message}`
+              : message
+          );
         }
       } finally {
         globalThis.clearTimeout(deadlineTimer);

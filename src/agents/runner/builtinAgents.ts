@@ -84,12 +84,14 @@ export async function runWriter(
   // провенанс и расход остаются у этапа «Текст».
   const targetMin = book.generationConfig?.chapterWordRange?.min ?? 800;
   let prose = first.prose;
-  for (let attempt = 0; attempt < 2 && countWords(prose) < targetMin; attempt += 1) {
+  for (let attempt = 0; attempt < 3 && countWords(prose) < targetMin; attempt += 1) {
+    const remaining = targetMin - countWords(prose);
     const continuationPrompt = buildWriterContinuationPrompt(
       book,
       targetChapterNumber,
       chapterPlan,
-      prose
+      prose,
+      Math.min(800, Math.max(300, remaining))
     );
     const continuationRaw = await callWithFallback(
       resolveAgentSystemPrompt(agent, book),

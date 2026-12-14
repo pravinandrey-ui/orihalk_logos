@@ -990,10 +990,13 @@ export function buildWriterContinuationPrompt(
   book: Book,
   targetChapterNumber: number,
   chapterPlan: string,
-  written: string
+  written: string,
+  requestedWords = 800
 ): string {
   const target = book.generationConfig?.chapterWordRange;
   const targetMin = target?.min ?? 1200;
+  const request = Math.max(300, Math.min(900, Math.round(requestedWords)));
+  const requestMin = Math.max(250, request - 100);
   const tail = written.trim().slice(-2600);
   return `[ПРОДОЛЖЕНИЕ ГЛАВЫ ${targetChapterNumber}]
 План главы:
@@ -1003,7 +1006,7 @@ ${chapterPlan || 'Продолжай по уже начатой сцене.'}
 ...
 ${tail}
 
-Напиши продолжение с этого места: 700–900 слов, преимущественно через диалог и действие. Не добавляй новых описаний «для атмосферы». Сохрани голос, время, точку зрения и уже открытые детали. Не начинай главу заново, не подводи итог и не добавляй служебных пометок. Закончи сцену конкретным действием, решением или поворотом. Стремись к общему объёму главы не меньше ${targetMin} слов.
+Напиши продолжение с этого места: ${requestMin}–${request} слов, преимущественно через диалог и действие. Не добавляй новых описаний «для атмосферы». Сохрани голос, время, точку зрения и уже открытые детали. Не начинай главу заново, не подводи итог и не добавляй служебных пометок. Закончи сцену конкретным действием, решением или поворотом. Стремись к общему объёму главы не меньше ${targetMin} слов.
 ${buildCharacterVoicesBlock(book)}
 ${buildDialogueBlock()}
 ${buildSceneBlock()}`;

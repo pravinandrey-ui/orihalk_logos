@@ -65,7 +65,7 @@ describe('voice and dialogue prompts', () => {
   it('дозапрос несёт хвост текста и требование продолжения', () => {
     const prompt = buildWriterContinuationPrompt(book, 2, 'План', 'Уже написанный хвост.');
     expect(prompt).toContain('Уже написанный хвост.');
-    expect(prompt).toContain('700–900 слов');
+    expect(prompt).toContain('700–800 слов');
     expect(prompt).toContain('[ГОЛОСА ПЕРСОНАЖЕЙ]');
   });
 });

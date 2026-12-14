@@ -109,6 +109,28 @@ function hasWorkBeyondChapter(
 }
 
 /**
+ * Глава пришла из файла, а не написана в приложении.
+ *
+ * У старых импортов нет `chapterCount`; границу задаёт время записи текста:
+ * всё, что появилось позже `importedAt`, — новая глава, и план у неё снова
+ * требуется. Без этого fallback «текущее число глав» скрывал бы и новые главы.
+ */
+function isImportedChapter(
+  book: Book | null | undefined,
+  chapter: Book['chapters'][number]
+): boolean {
+  if (!book?.importSource) return false;
+  const count = book.importSource.chapterCount;
+  if (typeof count === 'number') return chapter.number <= count;
+  const importedAt = book.importSource.importedAt;
+  if (typeof importedAt === 'number' && typeof chapter.contentUpdatedAt === 'number') {
+    // Допуск на запись главы в той же транзакции импорта.
+    return chapter.contentUpdatedAt <= importedAt + 5_000;
+  }
+  return chapter.number <= book.chapters.length;
+}
+
+/**
  * Правило уместности для одной причины: `null` — показывать, иначе причина
  * скрытия. Неизвестные коды не скрываются: фильтр не должен «терять» причины
  * молча, когда в реестр добавили новый код.
@@ -136,10 +158,7 @@ export function explainIssueSuppression(
       if (!chapter) return null;
       // Импортированная рукопись — законченный текст без планов. Требовать план
       // у загруженной главы значит называть норму импорта долгом генерации.
-      const importedThrough = book.importSource
-        ? (book.importSource.chapterCount ?? book.chapters.length)
-        : 0;
-      if (chapter.number <= importedThrough) return 'imported-book';
+      if (isImportedChapter(book, chapter)) return 'imported-book';
       return bookVolume([chapter]).words < CHAPTER_IN_PROGRESS_WORDS
         ? 'chapter-in-progress'
         : null;
