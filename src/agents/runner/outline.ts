@@ -2,6 +2,8 @@
 
 import { Book } from '../../types/book';
 import { cleanGeneratedProse } from '../../utils/proseCleaner';
+import { parseScenePlanLines } from '../../utils/scenePlan';
+import type { ScenePlan } from '../../types/scenePlan';
 
 import { callWithFallback } from './call';
 import { getEffectiveAgentConfig, resolveAgentSystemPrompt, stageTemperature } from './config';
@@ -26,7 +28,7 @@ export async function runChapterPlanner(
   route?: CallRoute | null,
   /** Указание на прогон: сессионное, в книгу не пишется. */
   runDirective?: string
-): Promise<{ title: string; plan: string }> {
+): Promise<{ title: string; plan: string; scenePlan?: ScenePlan }> {
   const agent = getEffectiveAgentConfig('outliner', book);
   const userPrompt = buildOutlinerUserPrompt(
     book,
@@ -50,7 +52,9 @@ export async function runChapterPlanner(
     // Этап плана — не диалог: прошлые обмены агента не подмешиваются.
     { reuseContext: false }
   );
-  return splitPlanTitle(cleanGeneratedProse(raw));
+  const parsed = splitPlanTitle(cleanGeneratedProse(raw));
+  const scenePlan = parseScenePlanLines(parsed.plan);
+  return { ...parsed, ...(scenePlan ? { scenePlan } : {}) };
 }
 
 export interface OutlineChapter {

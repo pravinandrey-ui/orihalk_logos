@@ -30,6 +30,8 @@ import { isSchemaId } from '../schemaRegistry';
 import { isJsonRepaired } from '../jsonStage';
 import { splitPlanTitle } from './promptBuilders';
 import { splitProseAndContinuation } from '../../utils/proseCleaner';
+import { parseScenePlanLines } from '../../utils/scenePlan';
+import type { ScenePlan } from '../../types/scenePlan';
 import { sanitizeText } from '../../utils/textHygiene';
 import { revisionTextFrom } from '../../utils/jsonExtract';
 import { customSchemaNoTextMessage } from '../../data/errorMessages';
@@ -41,7 +43,7 @@ import type { TokenHandler } from './context';
  * освободить имя под обёртку `StageRunResult<T>` (см. ниже).
  */
 export type StageOutput =
-  | { kind: 'plan'; title?: string; plan: string }
+  | { kind: 'plan'; title?: string; plan: string; scenePlan?: ScenePlan }
   | {
       kind: 'prose';
       prose: string;
@@ -111,7 +113,8 @@ function coerceCustomResult(
       // Свой агент плана тоже может отдать строку «НАЗВАНИЕ: …» — разбираем её
       // тем же сплиттером, что и встроенный архитектор.
       const { title, plan } = splitPlanTitle(output);
-      return { kind: 'plan', title: title || undefined, plan };
+      const scenePlan = parseScenePlanLines(plan);
+      return { kind: 'plan', title: title || undefined, plan, ...(scenePlan ? { scenePlan } : {}) };
     }
     case 'revision':
       return { kind: 'revision', prose: sanitizeText(output, 'generate').text };

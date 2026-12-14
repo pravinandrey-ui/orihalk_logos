@@ -439,3 +439,13 @@ describe('parseBookOutlineText: карточка сцены', () => {
     expect(parsed[1].scenePlan).toBeUndefined();
   });
 });
+
+describe('Планировщик главы: карточка сцены', () => {
+  it('требует тип сцены, уникальное действие и сдвиг', () => {
+    const text = prompt('outliner');
+    expect(text).toContain('ТИП СЦЕНЫ');
+    expect(text).toContain('УНИКАЛЬНОЕ ДЕЙСТВИЕ');
+    expect(text).toContain('СДВИГ');
+    expect(text.toLowerCase()).toContain('не повторяй третий раз подряд');
+  });
+});

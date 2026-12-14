@@ -1177,7 +1177,9 @@ export function useContinuousGeneration(
           const result = await runStageHere(planStage, true);
           if (stopRef.current) return false;
           if (result?.kind === 'plan') {
-            if (result.plan) useBookStore.getState().updateChapterPlan(target.id, result.plan);
+            if (result.plan) {
+              useBookStore.getState().updateChapterPlan(target.id, result.plan, result.kind === 'plan' ? result.scenePlan : undefined);
+            }
             if (result.title) {
               useBookStore.getState().updateChapterTitle(target.id, result.title, { source: 'ai' });
             }
@@ -1274,9 +1276,9 @@ export function useContinuousGeneration(
               );
               if (retry.plan.trim().length > planned.plan.trim().length) planned = retry;
             }
-            const { title, plan } = planned;
+            const { title, plan, scenePlan } = planned;
             if (plan) {
-              useBookStore.getState().updateChapterPlan(chapter.id, plan);
+              useBookStore.getState().updateChapterPlan(chapter.id, plan, scenePlan);
               notifyThinPlan(plan, chapterNumber);
             }
             if (title) {
@@ -1300,7 +1302,11 @@ export function useContinuousGeneration(
           }
           if (planResult.kind === 'plan') {
             if (planResult.plan) {
-              useBookStore.getState().updateChapterPlan(chapter.id, planResult.plan);
+              useBookStore.getState().updateChapterPlan(
+                chapter.id,
+                planResult.plan,
+                planResult.kind === 'plan' ? planResult.scenePlan : undefined
+              );
               notifyThinPlan(planResult.plan, chapterNumber);
             }
             if (planResult.title) {

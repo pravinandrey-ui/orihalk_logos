@@ -125,6 +125,25 @@ export function validateScenePlan(
   return issues;
 }
 
+/**
+ * Контракт сцены из текстового плана: строки «ТИП СЦЕНЫ: …»,
+ * «УНИКАЛЬНОЕ ДЕЙСТВИЕ: …», «СДВИГ: …». Неизвестный бит отбрасывается —
+ * нормализатор тот же, что у карточки.
+ */
+export function parseScenePlanLines(text: string): ScenePlan | null {
+  const pick = (label: RegExp): string => {
+    const match = text.match(label);
+    return match?.[1]?.trim() ?? '';
+  };
+  const raw = {
+    beat: pick(/^\s*(?:\d+[.)]\s*)?ТИП\s+СЦЕНЫ\s*[:—-]\s*(.+)$/im),
+    uniqueAction: pick(/^\s*(?:\d+[.)]\s*)?УНИКАЛЬНОЕ\s+ДЕЙСТВИЕ\s*[:—-]\s*(.+)$/im),
+    powerShift: pick(/^\s*(?:\d+[.)]\s*)?СДВИГ(?:\s+ВЛАСТИ)?\s*[:—-]\s*(.+)$/im),
+  };
+  const extras = normalizeSceneExtras(raw);
+  return Object.keys(extras).length > 0 ? extras : null;
+}
+
 /** `true`, если все P0-поля заполнены. */
 export function isScenePlanReady(plan: ScenePlan | null | undefined): boolean {
   return !!plan && validateScenePlan(plan).every(issue => issue.severity !== 'P0');

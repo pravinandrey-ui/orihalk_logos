@@ -3,6 +3,7 @@ import {
   buildScenePlanBlock,
   isScenePlanReady,
   normalizeScenePlan,
+  parseScenePlanLines,
   scenePlanExtraFilled,
   scenePlanFilled,
   validateScenePlan,
@@ -91,5 +92,15 @@ describe('карточка сцены', () => {
     expect(block).toContain('Тип сцены: trial');
     expect(block).toContain('Уникальное действие: вызвал на суд');
     expect(block).toContain('Что меняется: trust');
+  });
+});
+
+describe('parseScenePlanLines', () => {
+  it('достаёт карточку из текстового плана и отбрасывает неизвестный бит', () => {
+    
+    expect(parseScenePlanLines('7. КАРТОЧКА СЦЕНЫ\nТИП СЦЕНЫ: discovery\nУНИКАЛЬНОЕ ДЕЙСТВИЕ: прячет ключ\nСДВИГ: knowledge')).toEqual({
+      beat: 'discovery', uniqueAction: 'прячет ключ', powerShift: 'knowledge',
+    });
+    expect(parseScenePlanLines('ТИП СЦЕНЫ: магия\nСДВИГ: власть')).toBeNull();
   });
 });
