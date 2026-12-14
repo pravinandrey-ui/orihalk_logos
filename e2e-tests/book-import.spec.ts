@@ -47,29 +47,25 @@ test('шапка модалки: иконка и название на одно�
   await expect(icon).toBeVisible();
   await expect(title).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
-  // Radix въезжает в кадр; до конца анимации boundingBox отрицательный, и
-  // проверка «на одной линии» ловит не вёрстку, а первый кадр. Ждём, пока
-  // шапка окажется на экране, а не «через N мс».
-  await expect
-    .poll(async () => (await icon.boundingBox())?.x ?? -1)
-    .toBeGreaterThan(0);
 
   // Термин интерфейса: рукопись «сторонняя», а не «чужая».
   await expect(dialog(page)).toContainText('Сторонняя рукопись');
 
-  const iconBox = await icon.boundingBox();
-  const titleBox = await title.boundingBox();
-
-  expect(iconBox).not.toBeNull();
-  expect(titleBox).not.toBeNull();
-  if (!iconBox || !titleBox) return;
-
-  // Иконка слева от названия и по вертикали пересекается с ним: «над названием» —
-  // это когда нижняя граница иконки выше верхней границы заголовка.
-  expect(iconBox.x + iconBox.width).toBeLessThanOrEqual(titleBox.x + 1);
-  expect(iconBox.y).toBeLessThan(titleBox.y + titleBox.height);
-  // Полпикселя — цена метрик текста, а не «заголовок над иконкой».
-  expect(titleBox.y).toBeLessThan(iconBox.y + iconBox.height + 3);
+  // Radix въезжает в кадр: ждём, пока геометрия шапки устаканится, иначе
+  // проверка «на одной линии» ловит промежуточный кадр анимации.
+  await expect
+    .poll(async () => {
+      const i = await icon.boundingBox();
+      const t = await title.boundingBox();
+      if (!i || !t) return false;
+      // Иконка слева от названия и по вертикали пересекается с ним.
+      return (
+        i.x + i.width <= t.x + 1 &&
+        i.y < t.y + t.height &&
+        t.y < i.y + i.height + 3
+      );
+    })
+    .toBe(true);
 });
 
 test('импорт HTML сохраняет названия глав из <h1>', async ({ page }) => {

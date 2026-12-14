@@ -89,6 +89,9 @@ export function buildScenePlanBlock(plan: ScenePlan | null | undefined): string 
   const lines = SCENE_PLAN_FIELDS.filter(field => (plan[field.key] || '').trim()).map(
     field => `- ${field.label}: ${plan[field.key]!.trim()}`
   );
+  if (plan.beat) lines.push(`- Тип сцены: ${plan.beat}`);
+  if (plan.uniqueAction?.trim()) lines.push(`- Уникальное действие: ${plan.uniqueAction.trim()}`);
+  if (plan.powerShift) lines.push(`- Что меняется: ${plan.powerShift}`);
   if (lines.length === 0) return '';
   return `[КАРТОЧКА СЦЕНЫ]\n${lines.join('\n')}\nДержи сцену на этих решениях: не пересказывай их, а показывай действием.`;
 }

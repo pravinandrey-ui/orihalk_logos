@@ -5,6 +5,8 @@
  * получают блок только когда карточка заполнена. Это не второй план главы —
  * план отвечает «что происходит», карточка — «почему это сцена, а не пересказ».
  */
+import type { Beat } from './story';
+
 export interface ScenePlan {
   pov?: string;
   place?: string;
@@ -16,9 +18,15 @@ export interface ScenePlan {
   exit?: string;
   /** Нужные предметы/знания: что должно быть доступно до сцены. */
   needs?: string;
+  /** Тип сцены — инструмент разнообразия (не обязателен для старых книг). */
+  beat?: Beat;
+  /** Чего ещё не было в этой книге. */
+  uniqueAction?: string;
+  /** Что меняется: власть, доверие или знание. */
+  powerShift?: 'power' | 'trust' | 'knowledge';
 }
 
-export type ScenePlanKey = keyof ScenePlan;
+export type ScenePlanKey = Exclude<keyof ScenePlan, 'beat' | 'uniqueAction' | 'powerShift'>;
 
 export interface ScenePlanField {
   key: ScenePlanKey;
