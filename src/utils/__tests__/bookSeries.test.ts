@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { makeBook, makeChapter, TEST_NOW } from '../../test/factories';
+import { DEFAULT_PIPELINE } from '../../types/pipeline';
+import { resolveRunStages } from '../pipelineResolve';
 import {
   buildSeriesCanonDigest,
   buildSeriesCanonPrompt,
@@ -160,6 +162,36 @@ describe('parseSeriesPlan', () => {
     expect(plan?.volumes[0].chapters[0].title).toBe('Глава 1');
   });
 
+  it('сохраняет beat, uniqueAction и powerShift из плана тома', () => {
+    const plan = parseSeriesPlan(
+      JSON.stringify({
+        seriesTitle: 'Цикл',
+        volumes: [
+          {
+            title: 'Том 1',
+            chapters: [
+              {
+                title: 'Бункер',
+                beat: 'discovery',
+                uniqueAction: 'вскрыл сейф',
+                powerShift: 'knowledge',
+                plan: 'План.',
+              },
+            ],
+          },
+          { title: 'Том 2', chapters: [{ title: 'Финал', plan: 'План.' }] },
+        ],
+      })
+    );
+    expect(plan?.volumes[0].chapters[0]).toEqual({
+      title: 'Бункер',
+      plan: 'План.',
+      beat: 'discovery',
+      uniqueAction: 'вскрыл сейф',
+      powerShift: 'knowledge',
+    });
+  });
+
   it('разбирает период и канон тома', () => {
     const plan = parseSeriesPlan(JSON.stringify(PLAN));
     expect(plan?.volumes[0].period).toBe('2026–2027');
@@ -195,6 +227,56 @@ describe('parseSeriesPlan', () => {
 });
 
 describe('buildSeriesVolumes', () => {
+  it('продолжает арку источника без дубликата по псевдониму и без чужого номера главы', () => {
+    const source = sourceBook();
+    source.entities.plotLines = [
+      { id: 'a', scope: 'series', seriesArcId: 'cycle', name: 'Маяк', aliases: ['Огонь'],
+        status: 'in_progress', lastUpdatedByChapter: 9, description: 'Кто зажёг маяк?' },
+      { id: 'b', scope: 'series', name: 'Берег', status: 'resolved', description: '' },
+      { id: 'c', scope: 'book', name: 'Письмо', status: 'planned', description: '' },
+    ];
+    const volumes = buildSeriesVolumes(source, {
+      ...PLAN, seriesArcs: [{ name: 'Огонь', description: 'Иное описание', firstVolume: 1 }],
+    });
+    for (const volume of volumes) {
+      expect(volume.entities.plotLines).toHaveLength(1);
+      const [arc] = volume.entities.plotLines;
+      expect(arc.seriesArcId).toBe('cycle');
+      expect(arc.id).not.toBe('a');
+      expect(arc.lastUpdatedByChapter).toBeUndefined();
+    }
+    expect(source.entities.plotLines[0].lastUpdatedByChapter).toBe(9);
+  });
+  it('восстанавливает полный контур даже при сокращённом пайплайне исходника', () => {
+    const source = sourceBook();
+    source.pipeline = {
+      ...DEFAULT_PIPELINE,
+      stages: DEFAULT_PIPELINE.stages.filter(stage => ['world', 'text'].includes(stage.id))
+        .map(stage => ({ ...stage, mode: 'external' as const })),
+    };
+    const volumes = buildSeriesVolumes(source, PLAN);
+    expect(source.pipeline.stages).toHaveLength(2);
+    for (const volume of volumes) {
+      const stages = resolveRunStages(volume);
+      expect(stages.map(stage => stage.id)).toEqual(['plan', 'text', 'critique', 'revision', 'world']);
+      expect(stages.every(stage => stage.mode === 'external')).toBe(true);
+    }
+  });
+  it('сеет арку с нужного тома, сохраняя общую идентичность и независимые статусы', () => {
+    const arc = { name: 'Чужой сигнал', description: 'Кто передаёт координаты?', firstVolume: 2 };
+    const plan = parseSeriesPlan(JSON.stringify({ ...PLAN, seriesArcs: [arc, arc] }))!;
+    const [first, second, third] = buildSeriesVolumes(sourceBook(), plan);
+    expect(first.entities.plotLines).toEqual([]);
+    expect(second.entities.plotLines).toHaveLength(1);
+    const line = second.entities.plotLines[0];
+    expect(line.scope).toBe('series');
+    expect(line.seriesArcId).toBeTruthy();
+    expect(third.entities.plotLines[0].seriesArcId).toBe(line.seriesArcId);
+    expect(third.entities.plotLines[0].id).not.toBe(line.id);
+    line.status = 'in_progress';
+    expect(third.entities.plotLines[0].status).toBe('planned');
+  });
+
   it('создаёт связанные тома, не трогая источник', () => {
     const source = sourceBook();
     const snapshot = JSON.stringify(source);
@@ -221,6 +303,97 @@ describe('buildSeriesVolumes', () => {
     expect(volumes[0].styleConfig?.styleAvoid).toEqual([]);
     // Источник не изменён ни на байт.
     expect(JSON.stringify(source)).toBe(snapshot);
+  });
+
+  it('пишет beat/uniqueAction/powerShift в карточку сцены и проверяет тип', () => {
+    const volumes = buildSeriesVolumes(
+      sourceBook(),
+      {
+        ...PLAN,
+        volumes: [
+          {
+            ...PLAN.volumes[0],
+            chapters: [
+              {
+                title: 'Бункер',
+                beat: ' Confrontation ',
+                uniqueAction: '  вскрыл   сейф  ',
+                powerShift: ' POWER ',
+                plan: 'План.',
+              },
+              {
+                title: 'Голос',
+                beat: 'неизвестный-бит',
+                uniqueAction: '   ',
+                powerShift: 'money',
+                plan: 'План.',
+              },
+            ],
+          },
+          PLAN.volumes[1],
+          PLAN.volumes[2],
+        ],
+      },
+      { now: TEST_NOW }
+    );
+    expect(volumes[0].chapters[0].scenePlan).toEqual({
+      beat: 'confrontation',
+      uniqueAction: 'вскрыл сейф',
+      powerShift: 'power',
+    });
+    // Неизвестный бит и неизвестный сдвиг не попадают в типизированную карточку.
+    expect(volumes[0].chapters[1].scenePlan).toBeUndefined();
+  });
+
+  it('проносит поля разнообразия от разбора плана до карточек глав', () => {
+    const parsed = parseSeriesPlan(
+      JSON.stringify({
+        seriesTitle: 'Цикл',
+        volumes: [
+          {
+            title: 'Том 1',
+            period: '2026–2027',
+            chapters: [
+              {
+                title: 'Бункер',
+                beat: 'discovery',
+                uniqueAction: 'вскрыл сейф',
+                powerShift: 'knowledge',
+                plan: 'План.',
+              },
+              {
+                title: 'Голос',
+                beat: 'discovery',
+                uniqueAction: 'вскрыл сейф',
+                powerShift: 'trust',
+                plan: 'План.',
+              },
+            ],
+          },
+          {
+            title: 'Том 2',
+            period: '2028–2029',
+            chapters: [
+              {
+                title: 'Финал',
+                beat: 'trial',
+                uniqueAction: 'обвинил',
+                powerShift: 'power',
+                plan: 'План.',
+              },
+            ],
+          },
+        ],
+      })
+    )!;
+    const volumes = buildSeriesVolumes(sourceBook(), parsed, { now: TEST_NOW });
+    expect(volumes[0].chapters.map(chapter => chapter.scenePlan)).toEqual([
+      { beat: 'discovery', uniqueAction: 'вскрыл сейф', powerShift: 'knowledge' },
+      { beat: 'discovery', uniqueAction: 'вскрыл сейф', powerShift: 'trust' },
+    ]);
+    expect(seriesPlanWarnings(parsed)).toContain(
+      'Том 1, глава 2: действие «вскрыл сейф» уже было в главе 1.'
+    );
   });
 
   it('сеет канон тома и копит его для следующих томов', () => {
@@ -382,6 +555,16 @@ describe('buildSeriesSourceDigest', () => {
 });
 
 describe('seriesPlanStats', () => {
+  it('согласует превью и объём каждого тома при разном числе глав', () => {
+    const options = { authorSheetsPerVolume: 1 };
+    const volumes = buildSeriesVolumes(sourceBook(), PLAN, options);
+    expect(seriesPlanStats(PLAN, options).authorSheets).toBe(3);
+    for (const volume of volumes) {
+      const range = volume.generationConfig!.chapterWordRange!;
+      const chars = (range.min + range.max) * 3 * volume.chapters.length;
+      expect(Math.abs(chars - 40000)).toBeLessThan(10);
+    }
+  });
   it('считает главы и авторские листы', () => {
     const stats = seriesPlanStats(PLAN);
     expect(stats.volumes).toBe(3);

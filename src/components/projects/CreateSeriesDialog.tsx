@@ -129,7 +129,7 @@ export const CreateSeriesDialog: React.FC<CreateSeriesDialogProps> = ({
     [sourceBook, volumes, chaptersPerVolume, authorSheets, chatId]
   );
 
-  const stats = plan ? seriesPlanStats(plan) : null;
+  const stats = plan ? seriesPlanStats(plan, { authorSheetsPerVolume: authorSheets }) : null;
   const warnings = useMemo(() => (plan ? seriesPlanWarnings(plan) : []), [plan]);
   const expectedChapters = volumes * chaptersPerVolume;
   const expectedSheets = Math.round(
@@ -185,7 +185,9 @@ export const CreateSeriesDialog: React.FC<CreateSeriesDialogProps> = ({
     setIsCreating(true);
     setError(null);
     try {
-      const created = useBookStore.getState().createSeriesFromBook(sourceBook, plan);
+      const created = useBookStore.getState().createSeriesFromBook(sourceBook, plan, {
+        authorSheetsPerVolume: authorSheets,
+      });
       if (created.length === 0) {
         setError('Не удалось создать книги: хранилище не приняло запись.');
         return;

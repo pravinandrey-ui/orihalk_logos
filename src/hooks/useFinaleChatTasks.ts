@@ -5,6 +5,7 @@ import {
   type MetaChatTask,
 } from '../agents/runner';
 import type { Book } from '../types/book';
+import type { SeriesContext } from '../types/series';
 import type { FinaleAuditResult, FinaleMode, FinalePlanResult } from '../types/finale';
 import { useBookStore } from '../stores/useBookStore';
 
@@ -26,9 +27,9 @@ interface FinaleChatTasks {
   planChatTask: MetaChatTask<FinalePlanResult> | null;
   auditChatTask: MetaChatTask<FinaleAuditResult> | null;
   /** Внешний канал: собрать задание плана и открыть чат-шаг. */
-  openPlanTask: (book: Book) => void;
+  openPlanTask: (book: Book, series?: SeriesContext | null) => void;
   /** Внешний канал: собрать задание аудита и открыть чат-шаг. */
-  openAuditTask: (book: Book) => void;
+  openAuditTask: (book: Book, series?: SeriesContext | null) => void;
   applyPlan: (result: FinalePlanResult) => void;
   applyAudit: (result: FinaleAuditResult) => void;
   closePlanTask: () => void;
@@ -62,12 +63,14 @@ export function useFinaleChatTasks({
   }, [open, bookId]);
 
   const openPlanTask = useCallback(
-    (book: Book) => setPlanChatTask(buildFinalizerChatTask(book, mode, maxOpenThreads)),
+    (book: Book, series?: SeriesContext | null) =>
+      setPlanChatTask(buildFinalizerChatTask(book, mode, maxOpenThreads, series)),
     [mode, maxOpenThreads]
   );
 
   const openAuditTask = useCallback(
-    (book: Book) => setAuditChatTask(buildFinaleAuditChatTask(book, mode, maxOpenThreads)),
+    (book: Book, series?: SeriesContext | null) =>
+      setAuditChatTask(buildFinaleAuditChatTask(book, mode, maxOpenThreads, series)),
     [mode, maxOpenThreads]
   );
 

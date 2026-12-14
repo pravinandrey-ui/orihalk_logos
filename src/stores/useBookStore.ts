@@ -31,7 +31,8 @@ import { ExtractedEntityDiff } from '../types/agent';
 import type { RejectedDiffRecord } from '../types/revision';
 import { BookSummaries } from '../types/summary';
 import { ContinuationOptions, buildContinuationSeed } from '../utils/bookSummary';
-import { buildSeriesVolumes, withSeriesMembership, type SeriesPlan } from '../utils/bookSeries';
+import { seedSeriesArcs } from '../utils/seriesArcPlan';
+import { buildSeriesVolumes, volumePipeline, withSeriesMembership, type SeriesPlan, type SeriesVolumeOptions } from '../utils/bookSeries';
 import { Pipeline } from '../types/pipeline';
 import {
   deleteBookFromStorage,
@@ -263,7 +264,7 @@ export interface BookState
    * создаются тома с планами, общей Библией, стилем и каноном. Фокус не
    * переключается — серия создаётся «на потом», как копия книги.
    */
-  createSeriesFromBook: (source: Book, plan: SeriesPlan) => Book[];
+  createSeriesFromBook: (source: Book, plan: SeriesPlan, options?: SeriesVolumeOptions) => Book[];
   /** Отметить Библию как актуальную (после обновления сущностей). */
   touchBibleUpdatedAt: () => void;
   /** Отметить, что описания Библии сжаты на главе `chapterNumber`. */
@@ -1554,6 +1555,15 @@ export const useBookStore = create<BookState>((set, get) => ({
     const updated: Book = {
       ...created,
       seriesId: seed.seriesId,
+      pipeline: volumePipeline(resolveBookPipeline(source)),
+      entities: {
+        ...created.entities,
+        plotLines: seedSeriesArcs([], 1, source.entities.plotLines)[0].map(line => {
+          // У отдельного продолжения свой состав персонажей.
+          delete line.involvedCharacters;
+          return line;
+        }),
+      },
       continuedFrom: seed.continuedFrom,
       updatedAt: Date.now(),
     };
@@ -1566,7 +1576,7 @@ export const useBookStore = create<BookState>((set, get) => ({
     return updated;
   },
 
-  createSeriesFromBook: (source, plan) => {
+  createSeriesFromBook: (source, plan, options) => {
     // Источник входит в цикл тем же `seriesId`, что и тома: иначе `seriesBible`
     // не увидит оригинал и канон серии будет неполным. Меняется только метка,
     // текст и главы источника остаются как есть.
@@ -1574,7 +1584,7 @@ export const useBookStore = create<BookState>((set, get) => ({
     const sourceInSeries = withSeriesMembership(source, seriesId);
     if (!source.seriesId) patchStoredBook(source.id, { seriesId });
 
-    const volumes = buildSeriesVolumes(sourceInSeries, plan);
+    const volumes = buildSeriesVolumes(sourceInSeries, plan, options);
     const saved: Book[] = [];
     for (const volume of volumes) {
       const result = saveBookToStorage(volume);

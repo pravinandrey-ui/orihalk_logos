@@ -14,11 +14,14 @@
  */
 import type { Book, Chapter, ChapterWordRange, GenerationStepId } from '../types/book';
 import type { Character, EntitiesState, Item, Location } from '../types/entities';
+import { DEFAULT_PIPELINE, type Pipeline } from '../types/pipeline';
 import { stampBookSchema } from '../data/bookSchema';
 import { generateId } from './ids';
 import { normalizeChapterTitle } from './chapterTitle';
 import { normalizeKey } from './strings';
 import { seriesPlanVarietyWarnings } from './storyVariety';
+import { normalizeSceneExtras } from './scenePlan';
+import { parseSeriesArcs, seedSeriesArcs, type SeriesArcPlan } from './seriesArcPlan';
 import { suggestedPromptSetId } from '../data/workTypes';
 
 /**
@@ -26,6 +29,34 @@ import { suggestedPromptSetId } from '../data/workTypes';
  * критика и ревизии серия снова будет генерировать нейрослоп.
  */
 export const SERIES_STEPS: GenerationStepId[] = ['plan', 'text', 'critique', 'revision', 'world'];
+
+/** Одного generationConfig.steps недостаточно: собственный pipeline книги
+ * имеет приоритет, а глобальный пресет может быть сокращённым. */
+export function volumePipeline(source?: Pipeline): Pipeline {
+  const pipeline = structuredClone(source ?? DEFAULT_PIPELINE);
+  const stages = pipeline.stages;
+  const required = DEFAULT_PIPELINE.stages.map(template => {
+    const index = stages.findIndex(stage => stage.agentId === template.agentId && stage.kind === template.kind);
+    if (index >= 0) return { ...stages.splice(index, 1)[0], enabled: true };
+    const id = stages.some(stage => stage.id === template.id) ? generateId() : template.id;
+    const mode = source?.stages.find(stage => stage.kind === 'prose')?.mode ?? template.mode;
+    return { ...template, id, mode };
+  });
+  const [plan, text, critique, revision, world] = required;
+  return {
+    ...pipeline,
+    stages: [
+      plan,
+      ...stages.filter(stage => stage.kind === 'plan'),
+      text,
+      ...stages.filter(stage => stage.kind === 'prose' || stage.kind === 'analysis'),
+      critique,
+      revision,
+      ...stages.filter(stage => stage.kind === 'revision' || stage.kind === 'world'),
+      world,
+    ],
+  };
+}
 
 export const SERIES_VOLUMES_MIN = 2;
 export const SERIES_VOLUMES_MAX = 8;
@@ -83,6 +114,7 @@ export interface SeriesPlan {
   /** Жанр серии: источник мог определиться неверно при импорте. */
   genre?: string;
   volumes: SeriesVolumePlan[];
+  seriesArcs?: SeriesArcPlan[];
   /** Штампы и приёмы, запрещённые во всей серии (уходят в `styleAvoid` томов). */
   styleAvoid?: string[];
   /** Дисклеймер первой страницы: «все совпадения случайны» и т.п. */
@@ -198,8 +230,8 @@ function parseVolume(value: unknown, index: number): SeriesVolumePlan | null {
     .filter((chapter): chapter is SeriesChapterPlan => chapter !== null)
     .slice(0, SERIES_CHAPTERS_MAX)
     .map((chapter, chapterIndex) => ({
+      ...chapter,
       title: normalizeChapterTitle(chapter.title, `Глава ${chapterIndex + 1}`),
-      plan: chapter.plan,
     }));
   if (chapters.length === 0) return null;
   const period = asString(record.period) || asString(record.years);
@@ -247,10 +279,12 @@ export function parseSeriesPlan(text: string, fallbackTitle = ''): SeriesPlan | 
     .filter(Boolean)
     .slice(0, 20);
   const disclaimer = asString(record?.disclaimer);
+  const seriesArcs = parseSeriesArcs(record?.seriesArcs, volumes.length);
   return {
     seriesTitle: asString(record?.seriesTitle) || asString(record?.title) || fallbackTitle,
     ...(asString(record?.genre) ? { genre: asString(record?.genre) } : {}),
     volumes,
+    ...(seriesArcs.length ? { seriesArcs } : {}),
     ...(styleAvoid.length > 0 ? { styleAvoid } : {}),
     ...(disclaimer ? { disclaimer } : {}),
   };
@@ -350,13 +384,14 @@ ${digest ? `\n[РАЗБОР ИСХОДНОГО ТЕКСТА]\n${digest}\n` : ''}
 - Периоды томов идут по возрастанию и не пересекаются: книга 2 не может начинаться раньше книги 1.
 - Для каждого тома заполни canonEntities: новые персонажи (с voice — 1–2 предложения о манере речи), локации и предметы. Не повторяй в canonEntities исходных персонажей, если они не меняются.
 - У каждой главы: название из 3–7 слов, тип сцены beat (из списка: discovery, confrontation, negotiation, trial, escape, chase, betrayal, intimate, public, failure, recovery, preparation, consequence, sacrifice, ritual, investigation), уникальное действие uniqueAction (чего ещё не было в томе), что меняется powerShift (power / trust / knowledge) и план на 100–180 слов: цель сцены, препятствие, поворот, решение, цена и что меняется к концу.
-- Биты не повторяются больше 2–3 глав подряд; не больше одной «документальной» сцены на 3 главы. Запрещён шаблон «герой пришёл → ему показали бумагу → он подписал/отказался → забрал копию». Подпись или документ — только когда цена конкретна.
-- Сквозные линии должны закрываться в назначенных главах, а не «когда-нибудь».
+- Биты не повторяются больше двух глав подряд; не больше одной «документальной» сцены на 3 главы. Запрещён шаблон «герой пришёл → ему показали бумагу → он подписал/отказался → забрал копию». Подпись или документ — только когда цена конкретна.
+- Укажи в seriesArcs сквозные вопросы цикла, без спойлеров и ответов из будущего. firstVolume — номер первого тома линии, начиная с 1. В каждом следующем томе развивай её, развязку назначь в последнем. Локальные линии закрой в своём томе.
 - Не делай финал каждого тома одинаковым: у тома свой тип развязки.
 
 Верни строго один JSON-объект без markdown и комментариев:
 {
   "seriesTitle": "название цикла",
+  "seriesArcs": [{ "name": "название линии", "description": "нерешённый вопрос", "firstVolume": 1 }],
   "genre": "жанр серии",
   "disclaimer": "Все персонажи и совпадения случайны…",
   "volumes": [
@@ -378,7 +413,9 @@ ${digest ? `\n[РАЗБОР ИСХОДНОГО ТЕКСТА]\n${digest}\n` : ''}
 }`;
 }
 
-function volumeWordRange(wordsPerChapter: number): ChapterWordRange {
+function volumeWordRange(chapterCount: number, options: SeriesVolumeOptions): ChapterWordRange {
+  const wordsPerChapter = options.wordsPerChapter ??
+    Math.round(((options.authorSheetsPerVolume ?? 15) * AUTHOR_SHEET_CHARS) / 6 / Math.max(1, chapterCount));
   const min = clamp(Math.round(wordsPerChapter * 0.85), 400, 8_000);
   const max = clamp(Math.round(wordsPerChapter * 1.15), min + 100, 9_000);
   return { min, max };
@@ -503,8 +540,7 @@ function canonWithPeriod(source: Book, period?: string): Book['canon'] | undefin
  * Копируется то, что делает серию одной серией: жанр, стиль, канон, словарь,
  * аудитория, пайплайн и набор промптов. Не копируются: текст, бриф исходной
  * книги, саммари, обложка, история, завершённость и протухший план финала.
- * Библия персонажей/локаций/предметов переносится, сюжетные линии — нет: у нового
- * тома своя доска линий, иначе он стартует с закрытыми линиями источника.
+ * Из сюжетных линий переносятся только открытые вопросы цикла.
  */
 export function buildSeriesVolumes(
   source: Book,
@@ -513,12 +549,6 @@ export function buildSeriesVolumes(
 ): Book[] {
   const now = options.now ?? Date.now();
   const seriesId = source.seriesId || source.id;
-  const chaptersPerVolume = plan.volumes[0]?.chapters.length ?? 1;
-  const sheets = options.authorSheetsPerVolume ?? 15;
-  const wordsPerChapter =
-    options.wordsPerChapter ??
-    Math.round((sheets * AUTHOR_SHEET_CHARS) / 6 / Math.max(1, chaptersPerVolume));
-  const wordRange = volumeWordRange(wordsPerChapter);
   let cumulative: EntitiesState = {
     characters: structuredClone(source.entities.characters),
     locations: structuredClone(source.entities.locations),
@@ -527,23 +557,32 @@ export function buildSeriesVolumes(
   };
 
   const created: Book[] = [];
+  const arcs = seedSeriesArcs(plan.seriesArcs ?? [], plan.volumes.length, source.entities.plotLines);
   plan.volumes.forEach((volume, index) => {
     cumulative = mergeSeriesCanonEntities(cumulative, volume.canonEntities);
     const entities = structuredClone(cumulative);
+    entities.plotLines = arcs[index];
     const disclaimer = plan.disclaimer?.trim();
-    const chapters: Chapter[] = volume.chapters.map((item, chapterIndex) => ({
-      id: generateId(),
-      number: chapterIndex + 1,
-      title: normalizeChapterTitle(item.title, `Глава ${chapterIndex + 1}`),
-      plan: item.plan.trim(),
-      content: '',
-      ...(chapterIndex === 0 && disclaimer
-        ? { epigraph: { text: disclaimer, source: 'От автора' } }
-        : {}),
-      entitiesChanged: [],
-      contentHistory: [],
-      wordCount: 0,
-    }));
+    const chapters: Chapter[] = volume.chapters.map((item, chapterIndex) => {
+      // Тип сцены, уникальное действие и powerShift приходят из плана серии.
+      // Валидация типа происходит здесь: в типизированную карточку не попадает
+      // ни неизвестный бит, ни неизвестный тип сдвига.
+      const sceneExtras = normalizeSceneExtras(item);
+      return {
+        id: generateId(),
+        number: chapterIndex + 1,
+        title: normalizeChapterTitle(item.title, `Глава ${chapterIndex + 1}`),
+        plan: item.plan.trim(),
+        content: '',
+        ...(chapterIndex === 0 && disclaimer
+          ? { epigraph: { text: disclaimer, source: 'От автора' } }
+          : {}),
+        entitiesChanged: [],
+        contentHistory: [],
+        wordCount: 0,
+        ...(Object.keys(sceneExtras).length > 0 ? { scenePlan: sceneExtras } : {}),
+      };
+    });
     const createdAt = now + index;
     const previous = index === 0 ? source : created[index - 1];
     const title = volume.title.trim() || `${source.title}. Том ${index + 1}`;
@@ -589,7 +628,7 @@ export function buildSeriesVolumes(
       ...(source.terms ? { terms: structuredClone(source.terms) } : {}),
       ...(promptSetId ? { promptSetId } : {}),
       ...(source.humanizationLevel ? { humanizationLevel: source.humanizationLevel } : {}),
-      ...(source.pipeline ? { pipeline: structuredClone(source.pipeline) } : {}),
+      pipeline: volumePipeline(source.pipeline),
       ...(source.finaleConfig
         ? {
             finaleConfig: {
@@ -604,11 +643,11 @@ export function buildSeriesVolumes(
       continuedFrom: { bookId: previous.id, title: previous.title },
       generationConfig: {
         ...(source.generationConfig ?? {}),
-        steps: SERIES_STEPS,
+        steps: [...SERIES_STEPS],
         targetChapterCount: chapters.length,
         pauseBetweenChapters: false,
         channel: 'pipeline',
-        chapterWordRange: wordRange,
+        chapterWordRange: volumeWordRange(chapters.length, options),
       },
     }));
   });
@@ -636,6 +675,7 @@ export function parseSeriesPeriod(period?: string): { from: number; to: number }
  */
 export function seriesPlanWarnings(plan: SeriesPlan): string[] {
   const warnings: string[] = [...seriesPlanVarietyWarnings(plan).map(w => w.message)];
+  if (!plan.seriesArcs?.length) warnings.push('Не заданы сквозные линии серии (seriesArcs).');
   let previous: { from: number; to: number } | null = null;
   plan.volumes.forEach((volume, index) => {
     const period = parseSeriesPeriod(volume.period);
@@ -670,12 +710,12 @@ export interface SeriesPlanStats {
 }
 
 /** Оценка объёма плана для превью: 6 знаков на слово — та же оценка, что в промпте. */
-export function seriesPlanStats(plan: SeriesPlan): SeriesPlanStats {
+export function seriesPlanStats(plan: SeriesPlan, options: SeriesVolumeOptions = {}): SeriesPlanStats {
   const chapters = plan.volumes.reduce((sum, volume) => sum + volume.chapters.length, 0);
-  const estimatedChars = plan.volumes.reduce(
-    (sum, volume) => sum + volume.chapters.length * 2_300 * 6,
-    0
-  );
+  const estimatedChars = plan.volumes.reduce((sum, volume) => {
+    const { min, max } = volumeWordRange(volume.chapters.length, options);
+    return sum + volume.chapters.length * ((min + max) / 2) * 6;
+  }, 0);
   return {
     volumes: plan.volumes.length,
     chapters,

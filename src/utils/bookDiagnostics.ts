@@ -558,6 +558,7 @@ export function collectBookIssues(book: Book, extra: BookDiagnosticsExtra = {}):
   const nonFinalVolume = series && !series.isFinalVolume;
   const hasLocal = open.all.length > 0;
   const onlySeries = !hasLocal && seriesOpen.all.length > 0;
+  const totalOpen = open.all.length + seriesOpen.all.length;
   if (assessFinaleDistance(book).reached && (hasLocal || onlySeries)) {
     // В нефинальном томе «нормальны» только сквозные линии; открытая локальная
     // линия — дефект арки тома, и он остаётся warning.
@@ -569,7 +570,7 @@ export function collectBookIssues(book: Book, extra: BookDiagnosticsExtra = {}):
       certainty: 'fact',
       title: informational
         ? `Том ${series.position} из ${series.total}: сквозные линии продолжаются в следующем томе`
-        : `Финал написан, а линий открыто: ${countLabel(open.all.length, ['линия', 'линии', 'линий'])}`,
+        : `Финал написан, а линий открыто: ${countLabel(totalOpen, ['линия', 'линии', 'линий'])}`,
       detail: informational
         ? `Сквозных серии: ${seriesOpen.all.length}. Их закроет финал серии.`
         : `Локальных основных — ${countLabel(open.main.length, ['линия', 'линии', 'линий'])}${seriesOpen.all.length > 0 ? `, сквозных серии — ${seriesOpen.all.length}` : ''}. Читатель закроет книгу с вопросом, если нить оборвалась без ответа.`,

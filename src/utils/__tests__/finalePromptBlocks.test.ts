@@ -163,4 +163,49 @@ describe('buildFinaleContext', () => {
     expect(context).toContain('как закрыта: Развязка в первой главе.');
     expect(context).toContain('закрытие запланировано в главе 3');
   });
+
+  it('в последнем томе серии требует закрыть сквозные линии здесь', () => {
+    const book = makeBook({
+      entities: {
+        characters: [],
+        locations: [],
+        items: [],
+        plotLines: [plotLine('Сквозная арка', 'in_progress', { scope: 'series' })],
+      },
+    });
+
+    const context = buildFinaleContext(book, {
+      seriesId: 's',
+      position: 2,
+      total: 2,
+      isFinalVolume: true,
+      openSeriesArcs: ['Сквозная арка'],
+    });
+
+    expect(context).toContain('последний том серии');
+    expect(context).toContain('закрыть в этом последнем томе');
+  });
+
+  it('в нефинальном томе оставляет сквозные линии следующему тому', () => {
+    const book = makeBook({
+      entities: {
+        characters: [],
+        locations: [],
+        items: [],
+        plotLines: [plotLine('Сквозная арка', 'in_progress', { scope: 'series' })],
+      },
+    });
+
+    const context = buildFinaleContext(book, {
+      seriesId: 's',
+      position: 1,
+      total: 2,
+      isFinalVolume: false,
+      nextTitle: 'Том второй',
+      openSeriesArcs: ['Сквозная арка'],
+    });
+
+    expect(context).toContain('том 1 из 2');
+    expect(context).toContain('оставить открытыми до финала серии');
+  });
 });

@@ -9,6 +9,7 @@
  * Модуль чистый: никакого React и обращений к стору книги.
  */
 import type { Book } from '../../types/book';
+import type { SeriesContext } from '../../types/series';
 import type { FinaleAuditResult, FinaleMode, FinalePlanResult } from '../../types/finale';
 import type { BibleCompactionResult } from '../../types/agent';
 import type { ChapterStyleFeedback } from '../../types/styleFeedback';
@@ -22,6 +23,7 @@ import {
   parseFinaleAuditAnswer,
   parseFinalePlanAnswer,
 } from './finaleAgents';
+import { runDeterministicFinaleAudit } from '../../utils/finaleControl';
 import {
   buildBibleCompactionUserPrompt,
   entityKindLabel,
@@ -62,8 +64,11 @@ export function buildFinalizerChatTask(
   book: Book,
   mode: FinaleMode,
   maxOpenThreads: number,
-  chatId: string = DEFAULT_EXTERNAL_CHAT_ID
+  chatIdOrSeries: string | SeriesContext | null = DEFAULT_EXTERNAL_CHAT_ID,
+  seriesArg?: SeriesContext | null
 ): MetaChatTask<FinalePlanResult> {
+  const chatId = typeof chatIdOrSeries === 'string' ? chatIdOrSeries : DEFAULT_EXTERNAL_CHAT_ID;
+  const series = typeof chatIdOrSeries === 'string' ? seriesArg : chatIdOrSeries;
   const agent = getEffectiveAgentConfig('finalizer', book);
   const threads = normalizeMaxOpenThreads(maxOpenThreads);
   return jsonTask(
@@ -71,10 +76,10 @@ export function buildFinalizerChatTask(
       'finalizer',
       agent.name,
       resolveAgentSystemPrompt(agent, book),
-      buildFinalePlanUserPrompt(book, mode, threads),
+      buildFinalePlanUserPrompt(book, mode, threads, series),
       chatId
     ),
-    raw => parseFinalePlanAnswer(raw, book, mode, threads)
+    raw => parseFinalePlanAnswer(raw, book, mode, threads, series)
   );
 }
 
@@ -83,19 +88,23 @@ export function buildFinaleAuditChatTask(
   book: Book,
   mode: FinaleMode,
   maxOpenThreads: number,
-  chatId: string = DEFAULT_EXTERNAL_CHAT_ID
+  chatIdOrSeries: string | SeriesContext | null = DEFAULT_EXTERNAL_CHAT_ID,
+  seriesArg?: SeriesContext | null
 ): MetaChatTask<FinaleAuditResult> {
+  const chatId = typeof chatIdOrSeries === 'string' ? chatIdOrSeries : DEFAULT_EXTERNAL_CHAT_ID;
+  const series = typeof chatIdOrSeries === 'string' ? seriesArg : chatIdOrSeries;
   const agent = getEffectiveAgentConfig('finaleAuditor', book);
   const threads = normalizeMaxOpenThreads(maxOpenThreads);
+  const deterministic = runDeterministicFinaleAudit(book, mode, threads, series);
   return jsonTask(
     wrapExternalPrompt(
       'finaleAuditor',
       agent.name,
       resolveAgentSystemPrompt(agent, book),
-      buildFinaleAuditUserPrompt(book, mode, threads),
+      buildFinaleAuditUserPrompt(book, mode, threads, deterministic, series),
       chatId
     ),
-    raw => parseFinaleAuditAnswer(raw, book, mode, threads)
+    raw => parseFinaleAuditAnswer(raw, book, mode, threads, series)
   );
 }
 

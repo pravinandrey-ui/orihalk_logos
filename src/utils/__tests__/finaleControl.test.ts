@@ -436,3 +436,96 @@ describe('collectOpenThreadsByScope', () => {
     expect(series.all.map(line => line.name)).toEqual(['Сквозная']);
   });
 });
+
+/**
+ * Сквозные арки серии — задел следующих томов, а не долг финала тома. Только
+ * последний том серии подчиняет их режиму финала наравне с локальными линиями.
+ */
+describe('сквозные линии серии в финале тома', () => {
+  const seriesContext = (isFinalVolume: boolean) => ({
+    seriesId: 's',
+    position: isFinalVolume ? 2 : 1,
+    total: 2,
+    isFinalVolume,
+    openSeriesArcs: ['Сквозная арка'],
+  });
+
+  function bookWithScopes() {
+    return makeBook({
+      lines: [
+        plotLine('Локальная', 'in_progress', 'main'),
+        plotLine('Сквозная арка', 'in_progress', 'main', { scope: 'series' }),
+      ],
+    });
+  }
+
+  it('в нефинальном томе сквозная арка — intentionally_open и не входит в полноту', () => {
+    const book = bookWithScopes();
+    const plan = buildDeterministicFinalePlan(book, 'closed', 0, seriesContext(false));
+    const seriesThread = plan.threads.find(thread => thread.name === 'Сквозная арка');
+
+    expect(seriesThread?.verdict).toBe('intentionally_open');
+    expect(plan.verdict).toContain('остаются открытыми');
+    expect(computeFinaleCompleteness(book, 'closed', 0, seriesContext(false))).toBe(0);
+  });
+
+  it('в финальном томе сквозная арка — to_close и входит в полноту', () => {
+    const book = makeBook({
+      lines: [
+        plotLine('Локальная', 'resolved', 'main'),
+        plotLine('Сквозная арка', 'in_progress', 'main', { scope: 'series' }),
+      ],
+    });
+    const plan = buildDeterministicFinalePlan(book, 'closed', 0, seriesContext(true));
+    const seriesThread = plan.threads.find(thread => thread.name === 'Сквозная арка');
+
+    expect(seriesThread?.verdict).toBe('to_close');
+    expect(computeFinaleCompleteness(book, 'closed', 0, seriesContext(true))).toBe(50);
+  });
+
+  it('нормализация возвращает модель к правилу тома для сквозной арки', () => {
+    const book = bookWithScopes();
+    const plan = normalizeFinalePlan(
+      book,
+      {
+        ...buildDeterministicFinalePlan(book, 'closed', 0),
+        threads: [
+          {
+            name: 'Сквозная арка',
+            status: 'in_progress',
+            verdict: 'to_close',
+            note: 'Модель не знала про серию.',
+          },
+        ],
+      },
+      'closed',
+      0,
+      seriesContext(false)
+    );
+
+    expect(plan.threads[0].verdict).toBe('intentionally_open');
+  });
+
+  it('в финальном томе при «closed» возвращает сквозную арку к закрытию', () => {
+    const book = bookWithScopes();
+    const plan = normalizeFinalePlan(
+      book,
+      {
+        ...buildDeterministicFinalePlan(book, 'closed', 0),
+        threads: [
+          {
+            name: 'Сквозная арка',
+            status: 'in_progress',
+            verdict: 'intentionally_open',
+            note: 'Модель решила оставить крючок.',
+          },
+        ],
+      },
+      'closed',
+      0,
+      seriesContext(true)
+    );
+
+    expect(plan.threads[0].verdict).toBe('to_close');
+  });
+});

@@ -1,6 +1,7 @@
 /** Финализация книги: план завершения и аудит финала. */
 
 import { Book, type GenerationChannel } from '../../types/book';
+import type { SeriesContext } from '../../types/series';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import { FINALE_MODE_LABELS, FinaleAuditResult, FinaleMode, FinalePlanResult, normalizeMaxOpenThreads } from '../../types/finale';
 import {
@@ -61,6 +62,8 @@ export function finaleAuditLlmAllowed(book: Book): boolean {
 /** Явный выбор канала в диалоге важнее провенанса книги. */
 interface FinaleChannelOverride {
   channel?: 'api' | 'external';
+  /** Позиция тома в серии: приходит из данных приложения, а не из книги. */
+  series?: SeriesContext | null;
 }
 
 /** Человекочитаемая подпись режима финала для user-промпта. */
@@ -71,13 +74,28 @@ function finaleModeBlock(mode: FinaleMode, maxOpenThreads: number): string {
 }
 
 /**
+ * Блок серии: без него финализатор не отличает финал тома от финала цикла и
+ * закрывает сквозные арки в первом же томе (или оставляет их в последнем).
+ * `isFinalVolume` приходит из данных приложения (`bookList`), а не угадывается
+ * по названию или наличию `seriesId`.
+ */
+function seriesBlock(series?: SeriesContext | null): string {
+  if (!series) return '';
+  const next = series.nextTitle ? ` Следующий том — «${series.nextTitle}».` : '';
+  return series.isFinalVolume
+    ? `[СЕРИЯ]\nТом ${series.position} из ${series.total} — последний том серии, финальный том цикла. Сквозные линии серии (scope: series) закрываются здесь, вместе с локальными: не оставляй их открытыми и не делай задел на следующий том.`
+    : `[СЕРИЯ]\nТом ${series.position} из ${series.total} — нефинальный том серии.${next} Сквозные линии серии (scope: series) не закрывай: они остаются открытыми до финального тома, даже в режиме «closed».`;
+}
+
+/**
  * User-промпт финализатора — один на API и внешний чат. Вынесен отдельно, чтобы
  * два канала не разошлись в тексте задания (иначе «одинаковый результат» — обещание).
  */
 export function buildFinalePlanUserPrompt(
   book: Book,
   mode: FinaleMode,
-  maxOpenThreads: number
+  maxOpenThreads: number,
+  series?: SeriesContext | null
 ): string {
   // Строка факта в задании — страховка, а не гарантия: гарантией остаётся
   // `normalizeFinalePlan`, который отбрасывает утверждение о завершённости на
@@ -87,7 +105,8 @@ export function buildFinalePlanUserPrompt(
     distance.target,
     CHAPTER_FORMS
   )}. Не утверждай, что книга завершена, если это не так: план нужен именно тогда, когда финал впереди.`;
-  return `${buildFinaleContext(book)}\n\n---\n${finaleModeBlock(
+  const seriesInfo = seriesBlock(series);
+  return `${buildFinaleContext(book, series)}\n\n---\n${seriesInfo ? `${seriesInfo}\n\n` : ''}${finaleModeBlock(
     mode,
     maxOpenThreads
   )}\n\n${factBlock}\n\nСоставь план завершения книги: какие линии закрыть и в каких главах. Верни JSON строго указанного формата.`;
@@ -101,9 +120,11 @@ export function buildFinaleAuditUserPrompt(
   book: Book,
   mode: FinaleMode,
   maxOpenThreads: number,
-  deterministic: FinaleAuditResult = runDeterministicFinaleAudit(book, mode, maxOpenThreads)
+  deterministic: FinaleAuditResult = runDeterministicFinaleAudit(book, mode, maxOpenThreads),
+  series?: SeriesContext | null
 ): string {
-  return `${buildFinaleContext(book)}\n\n---\n${finaleModeBlock(
+  const seriesInfo = seriesBlock(series);
+  return `${buildFinaleContext(book, series)}\n\n---\n${seriesInfo ? `${seriesInfo}\n\n` : ''}${finaleModeBlock(
     mode,
     maxOpenThreads
   )}\n\n[ЛОКАЛЬНЫЙ ОТЧЁТ]\nОткрытых линий: ${deterministic.openThreads.length}; закрыто: ${
@@ -184,16 +205,18 @@ export async function runFinalizer(
   // Фолбэк тоже нормализуется: его вердикт («все линии закрыты — финал можно
   // считать готовым») на книге без единой главы — такая же неправда, как ответ
   // модели. Один нормализатор на оба канала и на оба пути.
+  const series = options.series ?? null;
   const fallback = normalizeFinalePlan(
     book,
-    buildDeterministicFinalePlan(book, mode, maxOpenThreads),
+    buildDeterministicFinalePlan(book, mode, maxOpenThreads, series),
     mode,
-    maxOpenThreads
+    maxOpenThreads,
+    series
   );
   if ((options.channel ?? finaleChannel(book, getSessionChannel())) === 'external') return fallback;
 
   const agent = getEffectiveAgentConfig('finalizer', book);
-  const userPrompt = buildFinalePlanUserPrompt(book, mode, maxOpenThreads);
+  const userPrompt = buildFinalePlanUserPrompt(book, mode, maxOpenThreads, series);
 
   try {
     const parsed = await callJsonAgent({
@@ -204,7 +227,7 @@ export async function runFinalizer(
       agentName: agent.name,
       errorLabel: 'Ошибка финализатора',
     });
-    const aiPlan = normalizeFinalePlan(book, parsed, mode, maxOpenThreads);
+    const aiPlan = normalizeFinalePlan(book, parsed, mode, maxOpenThreads, series);
     // Режим отладки: план не подменяет прогон, а ждёт решения в пробе. Пауза
     // финала при этом та же — новых пауз не появляется, вызывающий получает
     // детерминированный план, а ИИ-план лежит в очереди.
@@ -234,7 +257,8 @@ export async function runFinaleAudit(
   maxOpenThreads: number,
   options: FinaleChannelOverride = {}
 ): Promise<FinaleAuditResult> {
-  const deterministic = runDeterministicFinaleAudit(book, mode, maxOpenThreads);
+  const series = options.series ?? null;
+  const deterministic = runDeterministicFinaleAudit(book, mode, maxOpenThreads, series);
 
   // ИИ-часть включается только когда финал написан: до него аудитор судит
   // книгу, которой ещё нет, и выдаёт критические замечания на пустом месте.
@@ -245,7 +269,13 @@ export async function runFinaleAudit(
   if (!useSettingsStore.getState().finaleLlm) return deterministic;
 
   const agent = getEffectiveAgentConfig('finaleAuditor', book);
-  const userPrompt = buildFinaleAuditUserPrompt(book, mode, maxOpenThreads, deterministic);
+  const userPrompt = buildFinaleAuditUserPrompt(
+    book,
+    mode,
+    maxOpenThreads,
+    deterministic,
+    series
+  );
 
   try {
     const llm = await callJsonAgent({
@@ -269,12 +299,13 @@ export function parseFinalePlanAnswer(
   raw: string,
   book: Book,
   mode: FinaleMode,
-  maxOpenThreads: number
+  maxOpenThreads: number,
+  series?: SeriesContext | null
 ): FinalePlanResult | null {
   try {
     const parsed = FinalePlanResultSchema.parse(JSON.parse(cleanJsonString(raw)));
     // Чат-канал не добрее API-канала: один нормализатор на оба.
-    return normalizeFinalePlan(book, parsed, mode, maxOpenThreads);
+    return normalizeFinalePlan(book, parsed, mode, maxOpenThreads, series);
   } catch {
     return null;
   }
@@ -285,10 +316,11 @@ export function parseFinaleAuditAnswer(
   raw: string,
   book: Book,
   mode: FinaleMode,
-  maxOpenThreads: number
+  maxOpenThreads: number,
+  series?: SeriesContext | null
 ): FinaleAuditResult | null {
   try {
-    const deterministic = runDeterministicFinaleAudit(book, mode, maxOpenThreads);
+    const deterministic = runDeterministicFinaleAudit(book, mode, maxOpenThreads, series);
     const llm = FinaleAuditResultSchema.parse(JSON.parse(cleanJsonString(raw)));
     return mergeFinaleAudit(deterministic, llm);
   } catch {

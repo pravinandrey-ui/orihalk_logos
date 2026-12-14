@@ -6,6 +6,7 @@
  * канцелярская фактура между томами. Слой только читает книги.
  */
 import type { Book } from '../types/book';
+import { isPlotLineClosedStatus } from '../types/entities';
 import { normalizeKey } from './strings';
 import { BUREAUCRATIC_KEYWORDS, MAX_KEYWORD_DENSITY } from './storyVariety';
 
@@ -42,6 +43,64 @@ function nameDriftIssues(books: Book[]): SeriesContinuityIssue[] {
   return issues;
 }
 
+/**
+ * Потерянная сквозная арка: линия была открыта в томе N, но в следующем томе
+ * исчезла, так и не закрывшись. Это не «финал оставил крючок» (он виден по
+ * последнему тому), а именно обрыв: читатель ждёт продолжения, а его нет.
+ *
+ * Арка, которая вернулась в позднем томе, потерянной не считается: линия
+ * живёт, пусть и с пропуском. Закрытая перед исчезновением арка — тоже норма.
+ */
+function orphanSeriesArcIssues(books: Book[]): SeriesContinuityIssue[] {
+  interface ArcTrack {
+    name: string;
+    aliases: Set<string>;
+    status: string;
+    lastIndex: number;
+  }
+
+  const tracks = new Map<string, ArcTrack>();
+  books.forEach((book, index) => {
+    for (const line of book.entities?.plotLines ?? []) {
+      if (line.scope !== 'series') continue;
+      const id = line.seriesArcId?.trim() || normalizeKey(line.name);
+      if (!id) continue;
+      const existing = tracks.get(id);
+      if (existing) {
+        existing.status = line.status;
+        existing.lastIndex = index;
+        if (line.name) {
+          existing.name = line.name;
+          existing.aliases.add(line.name);
+        }
+        for (const alias of line.aliases ?? []) existing.aliases.add(alias);
+      } else {
+        tracks.set(id, {
+          name: line.name,
+          aliases: new Set([line.name, ...(line.aliases ?? [])].filter(Boolean)),
+          status: line.status,
+          lastIndex: index,
+        });
+      }
+    }
+  });
+
+  const issues: SeriesContinuityIssue[] = [];
+  for (const track of tracks.values()) {
+    const lostAfter = track.lastIndex;
+    const hasNextVolume = lostAfter < books.length - 1;
+    if (!hasNextVolume || isPlotLineClosedStatus(track.status)) continue;
+    issues.push({
+      kind: 'orphan-series-arc',
+      message: `Сквозная арка «${track.name}» была открыта в томе ${
+        lostAfter + 1
+      }, но в томе ${lostAfter + 2} не встречается. Закройте её или верните в следующий том.`,
+      volume: lostAfter + 2,
+    });
+  }
+  return issues;
+}
+
 /** Канцелярская плотность, повторяющаяся от тома к тому. */
 function crossVolumeClicheIssues(books: Book[]): SeriesContinuityIssue[] {
   const issues: SeriesContinuityIssue[] = [];
@@ -72,6 +131,7 @@ export function seriesContinuityIssues(books: Book[] | null | undefined): Series
   if (ordered.length === 0) return [];
   return [
     ...nameDriftIssues(ordered),
+    ...orphanSeriesArcIssues(ordered),
     ...crossVolumeClicheIssues(ordered),
   ];
 }

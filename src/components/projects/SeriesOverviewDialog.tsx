@@ -759,9 +759,11 @@ export const SeriesOverviewDialog: React.FC<SeriesOverviewDialogProps> = ({
                     <p className="text-xs font-semibold text-foreground">
                       {issue.kind === 'name-drift'
                         ? 'Дрейф имени'
-                        : issue.kind === 'cross-volume-cliche'
-                          ? 'Канцелярщина между томами'
-                          : 'Непрерывность'}
+                        : issue.kind === 'orphan-series-arc'
+                          ? 'Потерянная сквозная арка'
+                          : issue.kind === 'cross-volume-cliche'
+                            ? 'Канцелярщина между томами'
+                            : 'Непрерывность'}
                     </p>
                     <p className="mt-1 text-2xs text-muted-foreground">{issue.message}</p>
                   </div>

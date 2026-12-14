@@ -11,6 +11,7 @@ import {
 import { chaptersGenitive, countLabel } from '../../utils/pluralize';
 import { runFinaleAudit, runFinalizer } from '../../agents/runner';
 import { launchMetaChannel } from '../../utils/launchChannel';
+import { seriesContextFromMeta } from '../../types/series';
 import { MetaChatDialog } from './MetaChatDialog';
 import { useFinaleChatTasks } from '../../hooks/useFinaleChatTasks';
 import { SegmentedControl } from '../ui/segmented-control';
@@ -57,6 +58,16 @@ interface FinaleDialogProps {
 }
 
 /**
+ * Позиция тома берётся из данных приложения (`bookList`), а не угадывается по
+ * книге: только там видно, есть ли у серии следующий том. Без этого финализатор
+ * закрывает сквозные арки в первом томе или оставляет их в последнем.
+ */
+function seriesContextOf(book: Book): ReturnType<typeof seriesContextFromMeta> {
+  if (!book.seriesId) return null;
+  return seriesContextFromMeta(useBookStore.getState().bookList, book.seriesId, book.id);
+}
+
+/**
  * Диалог «Финализация книги» — **два** шага: тип финала → план завершения.
  *
  * Раньше штатный путь вёл третьим шагом в аудит: простыня данных, пять кнопок
@@ -80,6 +91,7 @@ export const FinaleDialog: React.FC<FinaleDialogProps> = ({
 }) => {
   const finaleLlm = useSettingsStore(state => state.finaleLlm);
   const completedAt = useBookStore(state => state.currentBook?.completedAt);
+  const bookList = useBookStore(state => state.bookList);
 
   const [step, setStep] = useState<FinaleStep>(initialStep);
   const [mode, setMode] = useState<FinaleMode>('closed');
@@ -110,7 +122,10 @@ export const FinaleDialog: React.FC<FinaleDialogProps> = ({
   // движения к финалу, а не оценку ненаписанной книги.
   const finaleWritten = book ? isFinaleWritten(book) : false;
   const distance = book ? assessFinaleDistance(book) : null;
-  const completenessBasis = book ? finaleCompletenessBasis(book) : 'chapters';
+  const series = book?.seriesId
+    ? seriesContextFromMeta(bookList, book.seriesId, book.id)
+    : null;
+  const completenessBasis = book ? finaleCompletenessBasis(book, series) : 'chapters';
 
   // Чат-шаги плана и аудита: состояние задач — в хуке, шаги диалога — здесь.
   const {
@@ -155,9 +170,10 @@ export const FinaleDialog: React.FC<FinaleDialogProps> = ({
     const currentBook = useBookStore.getState().currentBook;
     if (!currentBook) return;
     const resolved = resolveFinaleConfig(currentBook);
+    const seriesInfo = seriesContextOf(currentBook);
     // Внешний канал: ИИ-аудит выполняется в чате, API не вызывается.
     if ((channelOverride ?? channelRef.current) === 'external') {
-      openAuditTaskRef.current(currentBook);
+      openAuditTaskRef.current(currentBook, seriesInfo);
       return;
     }
     setIsBusy(true);
@@ -165,6 +181,7 @@ export const FinaleDialog: React.FC<FinaleDialogProps> = ({
     try {
       const result = await runFinaleAudit(currentBook, resolved.mode, resolved.maxOpenThreads, {
         channel: 'api',
+        series: seriesInfo,
       });
       setAudit(result);
     } catch (e) {
@@ -224,15 +241,19 @@ export const FinaleDialog: React.FC<FinaleDialogProps> = ({
     const currentBook = useBookStore.getState().currentBook;
     if (!currentBook) return;
     useBookStore.getState().updateFinaleConfig({ mode, maxOpenThreads, autoFinalize });
+    const seriesInfo = seriesContextOf(currentBook);
     // Внешний канал: вместо API-вызова отдаём собранный промпт в чат-шаг.
     if (channel === 'external') {
-      openPlanTask(currentBook);
+      openPlanTask(currentBook, seriesInfo);
       return;
     }
     setIsBusy(true);
     setError(null);
     try {
-      const result = await runFinalizer(currentBook, mode, maxOpenThreads, { channel: 'api' });
+      const result = await runFinalizer(currentBook, mode, maxOpenThreads, {
+        channel: 'api',
+        series: seriesInfo,
+      });
       setPlan(result);
       setApplied(false);
       setStep('plan');
@@ -530,7 +551,7 @@ export const FinaleDialog: React.FC<FinaleDialogProps> = ({
             onRetry={() => void handlePropose()}
             onComposeInChat={() => {
               const currentBook = useBookStore.getState().currentBook;
-              if (currentBook) openPlanTask(currentBook);
+              if (currentBook) openPlanTask(currentBook, seriesContextOf(currentBook));
             }}
             retryDisabled={isBusy}
           />

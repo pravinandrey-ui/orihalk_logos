@@ -512,3 +512,48 @@ describe('стиль книги', () => {
     expect(found?.title).toContain('5 комментариев потеряли цитату');
   });
 });
+
+/**
+ * Счётчик открытых линий в предупреждении — не локальный ноль: в финальном
+ * томе серии открытая сквозная арка тоже долг финала, и заголовок «открыто: 0»
+ * при ней читался бы как ложное «всё закрыто».
+ */
+describe('finale-open-lines: счётчик учитывает сквозные линии', () => {
+  it('в финальном томе считает сквозную арку, а не только локальные', () => {
+    const book = makeBook({
+      generationConfig: { targetChapterCount: 1 } as Book['generationConfig'],
+      chapters: [makeChapter({ number: 1, content: 'Финальный текст.' })],
+      entities: {
+        characters: [],
+        locations: [],
+        items: [],
+        plotLines: [
+          {
+            id: 'p1',
+            name: 'Сквозная арка',
+            description: '',
+            status: 'in_progress',
+            importance: 'main',
+            scope: 'series',
+            canonFacts: [],
+            details: '',
+          },
+        ],
+      },
+    });
+
+    const found = collectBookIssues(book, {
+      series: {
+        seriesId: 's',
+        position: 2,
+        total: 2,
+        isFinalVolume: true,
+        openSeriesArcs: ['Сквозная арка'],
+      },
+    }).find(item => item.code === 'finale-open-lines');
+
+    expect(found?.severity).toBe('warning');
+    expect(found?.title).toBe('Финал написан, а линий открыто: 1 линия');
+    expect(found?.title).not.toContain('0 линий');
+  });
+});

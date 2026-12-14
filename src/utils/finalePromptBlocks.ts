@@ -10,6 +10,7 @@
  */
 
 import { Book } from '../types/book';
+import type { SeriesContext } from '../types/series';
 import { hasBookFinale } from '../data/workTypes';
 import { PlotLine, isPlotLineClosedStatus } from '../types/entities';
 import { countLabel } from './pluralize';
@@ -182,15 +183,24 @@ export function buildFinalePlanBlock(book: Book, chapterNumber: number): string 
  * «как закрыты»), саммари/планы последних глав, план оставшихся глав и финал из
  * замысла. Без этого агенты не могут судить «план ↔ факт».
  */
-export function buildFinaleContext(book: Book): string {
+export function buildFinaleContext(book: Book, series?: SeriesContext | null): string {
   const lines = book.entities?.plotLines || [];
   const target = book.generationConfig?.targetChapterCount;
   const written = assessFinaleDistance(book).written;
+  const closesSeries = series?.isFinalVolume === true;
 
   const parts: string[] = [];
   parts.push('[ФАКТ КНИГИ]');
   parts.push(`Название: «${book.title}»`);
   parts.push(`Жанр: ${book.genre}`);
+  if (series) {
+    const next = series.nextTitle ? `; следующий том — «${series.nextTitle}»` : '';
+    parts.push(
+      closesSeries
+        ? `Серия: том ${series.position} из ${series.total} — последний том серии, финальный том цикла${next}.`
+        : `Серия: том ${series.position} из ${series.total}${next}.`
+    );
+  }
   parts.push(`Глав всего: ${book.chapters.length}; написано: ${written}`);
   if (target) parts.push(`Целевое число глав: ${target}`);
   // Расстояние до финала считается здесь, а не моделью: system-промпт финализатора
@@ -213,7 +223,11 @@ export function buildFinaleContext(book: Book): string {
       parts.push(...bookLines.map(line => threadLine(book, line)));
     }
     if (seriesLines.length > 0) {
-      parts.push('Сквозные линии серии (оставить открытыми до финала серии):');
+      parts.push(
+        closesSeries
+          ? 'Сквозные линии серии (закрыть в этом последнем томе вместе с локальными):'
+          : 'Сквозные линии серии (оставить открытыми до финала серии):'
+      );
       parts.push(...seriesLines.map(line => threadLine(book, line)));
     }
   }

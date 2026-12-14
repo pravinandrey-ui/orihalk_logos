@@ -10,6 +10,7 @@
  */
 
 import { Book } from '../types/book';
+import type { SeriesContext } from '../types/series';
 import { PlotLine, isPlotLineClosedStatus } from '../types/entities';
 import {
   DEFAULT_EARLY_PLAN_RATIO,
@@ -74,6 +75,24 @@ function splitOpenThreads(open: PlotLine[]): OpenThreads {
   };
 }
 
+/** Слить локальные и сквозные линии: нужно только на финальном томе серии. */
+function mergeOpenThreads(local: OpenThreads, series: OpenThreads): OpenThreads {
+  const all = [...local.all, ...series.all];
+  return {
+    main: [...local.main, ...series.main],
+    minor: [...local.minor, ...series.minor],
+    all,
+  };
+}
+
+/**
+ * Сквозные арки закрываются только в финальном томе серии. В нефинальном томе
+ * они — задел продолжения, а не долг этого финала.
+ */
+function closesSeriesArcs(series?: SeriesContext | null): boolean {
+  return series?.isFinalVolume === true;
+}
+
 /** Открытые линии по масштабу: локальные (книга) и сквозные (серия). */
 export function collectOpenThreadsByScope(book: Book): {
   book: OpenThreads;
@@ -97,8 +116,13 @@ function clampPercent(value: number): number {
  * написанных главах. Подпись в интерфейсе называет основание — иначе «100 %»
  * читалось бы как «финал соответствует замыслу» и на книге без единой главы.
  */
-export function finaleCompletenessBasis(book: Book): 'lines' | 'chapters' {
-  const local = (book.entities?.plotLines || []).filter(line => line.scope !== 'series');
+export function finaleCompletenessBasis(
+  book: Book,
+  series?: SeriesContext | null
+): 'lines' | 'chapters' {
+  const local = (book.entities?.plotLines || []).filter(
+    line => line.scope !== 'series' || closesSeriesArcs(series)
+  );
   return local.length === 0 ? 'chapters' : 'lines';
 }
 
@@ -113,11 +137,14 @@ export function finaleCompletenessBasis(book: Book): 'lines' | 'chapters' {
 export function computeFinaleCompleteness(
   book: Book,
   mode: FinaleMode = 'closed',
-  maxOpenThreads: number = DEFAULT_MAX_OPEN_THREADS
+  maxOpenThreads: number = DEFAULT_MAX_OPEN_THREADS,
+  series?: SeriesContext | null
 ): number {
   // Полнота тома считается по локальным линиям; сквозные линии закрывает финал
-  // серии, а не этот том.
-  const lines = (book.entities?.plotLines || []).filter(line => line.scope !== 'series');
+  // серии. Но в финальном томе серии они становятся долгом этого тома.
+  const lines = (book.entities?.plotLines || []).filter(
+    line => line.scope !== 'series' || closesSeriesArcs(series)
+  );
   if (lines.length === 0) {
     const distance = assessFinaleDistance(book);
     return clampPercent((distance.written / Math.max(1, distance.target)) * 100);
@@ -157,20 +184,25 @@ export function normalizeFinalePlan(
   book: Book,
   plan: FinalePlanResult,
   mode: FinaleMode,
-  maxOpenThreads: number = DEFAULT_MAX_OPEN_THREADS
+  maxOpenThreads: number = DEFAULT_MAX_OPEN_THREADS,
+  seriesContext?: SeriesContext | null
 ): FinalePlanResult {
   const distance = assessFinaleDistance(book);
-  const local = collectOpenThreadsByScope(book).book;
-  const series = collectOpenThreadsByScope(book).series;
-  const completeness = computeFinaleCompleteness(book, mode, maxOpenThreads);
+  const scoped = collectOpenThreadsByScope(book);
+  const closeSeries = closesSeriesArcs(seriesContext);
+  const open = closeSeries ? mergeOpenThreads(scoped.book, scoped.series) : scoped.book;
+  const reservedSeries = closeSeries ? 0 : scoped.series.all.length;
+  const completeness = computeFinaleCompleteness(book, mode, maxOpenThreads, seriesContext);
 
   const reserved =
-    series.all.length > 0
-      ? ` Сквозных линий серии (оставить открытыми): ${series.all.length}.`
-      : '';
+    reservedSeries > 0
+      ? ` Сквозных линий серии (оставить открытыми): ${reservedSeries}.`
+      : closeSeries && scoped.series.all.length > 0
+        ? ` Сквозных линий серии: ${scoped.series.all.length} — закрыть в этом последнем томе.`
+        : '';
   const deterministicVerdict =
-    local.all.length > 0
-      ? `Открытых локальных линий: ${local.all.length} (из них основных: ${local.main.length}) — их закрывает план завершения.${reserved}`
+    open.all.length > 0
+      ? `Открытых ${closeSeries ? '' : 'локальных '}линий: ${open.all.length} (из них основных: ${open.main.length}) — их закрывает план завершения.${reserved}`
       : `Локальных линий нет.${reserved || ' Сюжетных линий в книге нет — план завершения строится по главам.'}`;
 
   const modelVerdict = (plan.verdict || '').trim();
@@ -205,17 +237,42 @@ export function normalizeFinalePlan(
   const floorDelta = Math.min(0, minTarget - chapterCount);
   const chapterCountDelta = Math.max(plan.chapterCountDelta ?? 0, floorDelta);
 
+  const threads =
+    (plan.threads?.length ?? 0) > 0
+      ? plan.threads
+      : buildDeterministicFinalePlan(book, mode, maxOpenThreads, seriesContext).threads;
+
   return {
     ...plan,
     mode,
     completeness,
     verdict,
     suggestions,
-    // Пустые линии — не «линий нет»: список собирается из факта книги.
-    threads:
-      (plan.threads?.length ?? 0) > 0
-        ? plan.threads
-        : buildDeterministicFinalePlan(book, mode, maxOpenThreads).threads,
+    // Модель может не знать про скоуп серии: открытую сквозную арку в
+    // нефинальном томе возвращаем в «намеренно открытую», а не «к закрытию».
+    threads: threads.map(thread => {
+      const line = (book.entities?.plotLines ?? []).find(
+        item => normalizeKey(item.name) === normalizeKey(thread.name)
+      );
+      if (!line || line.scope !== 'series' || isClosedLine(line)) return thread;
+      if (!closeSeries) {
+        if (thread.verdict === 'intentionally_open') return thread;
+        return {
+          ...thread,
+          verdict: 'intentionally_open' as const,
+          note: thread.note || 'Сквозная арка серии остаётся открытой до финального тома.',
+        };
+      }
+      // В последнем томе при «closed» сквозная арка — такой же долг, как локальная.
+      if (mode === 'closed' && thread.verdict !== 'to_close') {
+        return {
+          ...thread,
+          verdict: 'to_close' as const,
+          note: thread.note || 'Финальный том серии: сквозную арку нужно закрыть здесь.',
+        };
+      }
+      return thread;
+    }),
     chapters,
     chapterCountDelta,
     empty,
@@ -397,19 +454,33 @@ export function assessFinaleApproach(book: Book, chapterNumber: number): FinaleA
   };
 }
 
-/** Вердикт по линии для режима финала: уже закрыта / к закрытию / намеренно открыта. */
-function verdictForLine(line: PlotLine, mode: FinaleMode): FinaleThreadVerdict {
+/**
+ * Вердикт по линии для режима финала: уже закрыта / к закрытию / намеренно
+ * открыта. Сквозная арка вне финального тома всегда «намеренно открыта»: её
+ * закрывает финал серии, а не финал этого тома.
+ */
+function verdictForLine(
+  line: PlotLine,
+  mode: FinaleMode,
+  closeSeries = false
+): FinaleThreadVerdict {
   if (isClosedLine(line)) return 'resolved';
+  if (line.scope === 'series' && !closeSeries) return 'intentionally_open';
   if (isMainLine(line)) return 'to_close';
   // Второстепенную линию можно намеренно оставить открытой в «гибридном» финале.
   return mode === 'closed' ? 'to_close' : 'intentionally_open';
 }
 
-function assessmentForLine(line: PlotLine, mode: FinaleMode, note = ''): FinaleThreadAssessment {
+function assessmentForLine(
+  line: PlotLine,
+  mode: FinaleMode,
+  closeSeries = false,
+  note = ''
+): FinaleThreadAssessment {
   return {
     name: line.name,
     status: line.status,
-    verdict: verdictForLine(line, mode),
+    verdict: verdictForLine(line, mode, closeSeries),
     resolutionChapter: line.resolutionChapter,
     resolutionSummary: line.resolutionSummary,
     note,
@@ -424,29 +495,46 @@ function assessmentForLine(line: PlotLine, mode: FinaleMode, note = ''): FinaleT
 export function buildDeterministicFinalePlan(
   book: Book,
   mode: FinaleMode,
-  maxOpenThreads: number = DEFAULT_MAX_OPEN_THREADS
+  maxOpenThreads: number = DEFAULT_MAX_OPEN_THREADS,
+  series?: SeriesContext | null
 ): FinalePlanResult {
   const lines = book.entities?.plotLines || [];
-  const { all, main } = collectBookOpenThreads(book);
-  const completeness = computeFinaleCompleteness(book, mode, maxOpenThreads);
+  const scoped = collectOpenThreadsByScope(book);
+  const closeSeries = closesSeriesArcs(series);
+  const { all, main } = closeSeries
+    ? mergeOpenThreads(scoped.book, scoped.series)
+    : scoped.book;
+  const reservedSeries = closeSeries ? 0 : scoped.series.all.length;
+  const completeness = computeFinaleCompleteness(book, mode, maxOpenThreads, series);
 
+  const seriesNote =
+    reservedSeries > 0
+      ? ` Сквозные линии серии (${reservedSeries}) остаются открытыми до финального тома.`
+      : '';
   const verdict =
     all.length === 0
-      ? 'Все сюжетные линии закрыты — финал можно считать готовым.'
-      : `Открытых линий: ${all.length} (из них основных: ${main.length}). Требуется план завершения.`;
+      ? `Все линии тома закрыты — финал можно считать готовым.${seriesNote}`
+      : `Открытых линий: ${all.length} (из них основных: ${main.length}). Требуется план завершения.${seriesNote}`;
+
+  const suggestions: string[] = [];
+  if (all.length > 0) {
+    suggestions.push(`Закрыть ${main.length} основных линий в завершающих главах.`);
+    suggestions.push(
+      `Допуск открытых крючков для режима «${FINALE_MODE_LABELS[mode]}» — ${normalizeMaxOpenThreads(maxOpenThreads)}.`
+    );
+  }
+  if (reservedSeries > 0) {
+    suggestions.push(
+      `Сквозные линии серии (${reservedSeries}) не закрывать: их закроет финальный том серии.`
+    );
+  }
 
   return {
     mode,
     completeness,
     verdict,
-    suggestions:
-      all.length > 0
-        ? [
-            `Закрыть ${main.length} основных линий в завершающих главах.`,
-            `Допуск открытых крючков для режима «${FINALE_MODE_LABELS[mode]}» — ${normalizeMaxOpenThreads(maxOpenThreads)}.`,
-          ]
-        : [],
-    threads: lines.map(line => assessmentForLine(line, mode)),
+    suggestions,
+    threads: lines.map(line => assessmentForLine(line, mode, closeSeries)),
     chapters: [],
     chapterCountDelta: 0,
   };
@@ -476,11 +564,15 @@ function openThreadRisk(line: PlotLine, isMain: boolean, mode: FinaleMode): Fina
 export function runDeterministicFinaleAudit(
   book: Book,
   mode: FinaleMode,
-  maxOpenThreads: number = DEFAULT_MAX_OPEN_THREADS
+  maxOpenThreads: number = DEFAULT_MAX_OPEN_THREADS,
+  series?: SeriesContext | null
 ): FinaleAuditResult {
   const lines = book.entities?.plotLines || [];
   const closedCount = lines.filter(isClosedLine).length;
-  const open = collectBookOpenThreads(book);
+  const scoped = collectOpenThreadsByScope(book);
+  const closeSeries = closesSeriesArcs(series);
+  // В нефинальном томе открытые сквозные арки — не риск: их закроет финал серии.
+  const open = closeSeries ? mergeOpenThreads(scoped.book, scoped.series) : scoped.book;
   const lastChapter = book.chapters.reduce((max, ch) => Math.max(max, ch.number || 0), 0);
   // До финала открытая линия финала — не дефект, а план: финальная глава её
   // закроет. Критическим риск становится только после написания финала.
@@ -593,7 +685,7 @@ export function runDeterministicFinaleAudit(
   }
   logicalScore = clampPercent(logicalScore);
 
-  const openThreads = open.all.map(line => assessmentForLine(line, mode));
+  const openThreads = open.all.map(line => assessmentForLine(line, mode, closeSeries));
   const hasCritical = risks.some(risk => risk.severity === 'critical');
   const allowance = mode === 'closed' ? 0 : normalizeMaxOpenThreads(maxOpenThreads);
 
