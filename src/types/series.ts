@@ -6,6 +6,7 @@
  * линии (`PlotLine.scope: 'series'`), финал серии и контекст конкретного тома.
  */
 import type { Book } from './book';
+import { normalizeKey } from '../utils/strings';
 
 /** Том серии: книга + порядок, период, арка и признак финала. */
 export interface SeriesVolume {
@@ -18,7 +19,10 @@ export interface SeriesVolume {
 
 /** Сквозная арка серии: имя и статус по всем томам. */
 export interface SeriesArc {
+  /** Стабильный id, если задан; иначе — нормализованное имя. */
+  id: string;
   name: string;
+  aliases: string[];
   status: string;
   /** В скольких томах встречается линия. */
   volumeCount: number;
@@ -72,18 +76,28 @@ export function buildSeries(books: Book[] | null | undefined, seriesId: string):
     isFinal: index === ordered.length - 1,
   }));
 
-  const arcMap = new Map<string, { status: string; volumes: Set<string> }>();
+  const arcMap = new Map<string, { name: string; aliases: Set<string>; status: string; volumes: Set<string> }>();
   for (const book of ordered) {
     for (const line of book.entities?.plotLines ?? []) {
       if (line.scope !== 'series') continue;
-      const entry = arcMap.get(line.name) ?? { status: line.status, volumes: new Set() };
+      const id = line.seriesArcId?.trim() || normalizeKey(line.name);
+      const entry = arcMap.get(id) ?? {
+        name: line.name,
+        aliases: new Set<string>(),
+        status: line.status,
+        volumes: new Set<string>(),
+      };
       entry.volumes.add(book.id);
       entry.status = line.status;
-      arcMap.set(line.name, entry);
+      if (line.name) entry.aliases.add(line.name);
+      for (const alias of line.aliases ?? []) entry.aliases.add(alias);
+      arcMap.set(id, entry);
     }
   }
-  const arcs: SeriesArc[] = [...arcMap.entries()].map(([name, entry]) => ({
-    name,
+  const arcs: SeriesArc[] = [...arcMap.entries()].map(([id, entry]) => ({
+    id,
+    name: entry.name,
+    aliases: [...entry.aliases],
     status: entry.status,
     volumeCount: entry.volumes.size,
   }));
