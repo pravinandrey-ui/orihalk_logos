@@ -206,7 +206,16 @@ export function buildFinaleContext(book: Book): string {
   if (lines.length === 0) {
     parts.push('Сюжетные линии не заведены — оцени финал по главам и замыслу.');
   } else {
-    parts.push(...lines.map(line => threadLine(book, line)));
+    const bookLines = lines.filter(line => line.scope !== 'series');
+    const seriesLines = lines.filter(line => line.scope === 'series');
+    if (bookLines.length > 0) {
+      parts.push('Локальные линии (закрыть в этой книге):');
+      parts.push(...bookLines.map(line => threadLine(book, line)));
+    }
+    if (seriesLines.length > 0) {
+      parts.push('Сквозные линии серии (оставить открытыми до финала серии):');
+      parts.push(...seriesLines.map(line => threadLine(book, line)));
+    }
   }
 
   // Ход глав — вся книга, а не «пять последних»: линия, открытая в начале и не

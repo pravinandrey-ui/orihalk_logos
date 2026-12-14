@@ -20,6 +20,8 @@ export const PROSE_ISSUE_LABELS: Record<ProseIssueKind, string> = {
   'paragraph-simile-overload': 'Сравнения в абзаце',
   'latex-math': 'Формула в тексте',
   'tense-shift': 'Смена времени',
+  'document-density': 'Канцелярщина',
+  'short-reply-run': 'Рубленый диалог',
 };
 
 /** Подпись по коду; неизвестный код остаётся собой, а не пустой строкой. */

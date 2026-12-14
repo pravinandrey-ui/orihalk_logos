@@ -25,7 +25,11 @@ export type ProseIssueKind =
   /** `$...$`, `\cup`, `\frac`, `P(A` и подобная формульная нотация. */
   | 'latex-math'
   /** Смесь прошедшего и настоящего времени выше порога. */
-  | 'tense-shift';
+  | 'tense-shift'
+  /** Плотность канцелярской лексики: подписи, протоколы, папки, журналы. */
+  | 'document-density'
+  /** Три и более коротких реплик подряд — рубленый диалог. */
+  | 'short-reply-run';
 
 export type ProseSeverity = 'P0' | 'P1' | 'P2';
 
@@ -73,6 +77,12 @@ export interface ProseMetrics {
   smellMarkersPer1000Words: number;
   /** Повторяющиеся n-граммы внутри главы. */
   repeatedNgrams: RepeatedNgram[];
+  /** Вхождений канцелярской лексики (подписи, протоколы, папки…). */
+  documentMarkers: number;
+  /** Канцелярских слов на 1 000 слов. */
+  documentMarkersPer1000Words: number;
+  /** Серий коротких реплик (три и более подряд). */
+  shortReplyRuns: number;
 }
 
 export interface ProseQualityReport {
@@ -99,6 +109,10 @@ export interface ProseQualityThresholds {
   similePerParagraph?: number;
   /** Доля времени меньшинства, при которой сообщаем о смешении времён. */
   tenseShiftRatio?: number;
+  /** Порог канцелярских слов на 1 000 слов. */
+  documentMarkersPer1000Words?: number;
+  /** Сколько коротких реплик подряд считать рубленым диалогом. */
+  shortReplyRunThreshold?: number;
 }
 
 export interface ProseQualityOptions {

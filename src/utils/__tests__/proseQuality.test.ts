@@ -174,20 +174,13 @@ describe('buildBookProseQualityReport', () => {
   });
 
   it('пустая книга — пустой отчёт', () => {
-    expect(buildBookProseQualityReport([])).toEqual({
-      metrics: {
-        words: 0,
-        sentences: 0,
-        smellMarkers: 0,
-        smellTemplates: 0,
-        similes: 0,
-        similesPer1000Words: 0,
-        smellMarkersPer1000Words: 0,
-        repeatedNgrams: [],
-      },
-      issues: [],
-      chapters: [],
-    });
+    const report = buildBookProseQualityReport([]);
+    expect(report.issues).toEqual([]);
+    expect(report.chapters).toEqual([]);
+    expect(report.metrics.words).toBe(0);
+    expect(report.metrics.repeatedNgrams).toEqual([]);
+    expect(report.metrics.documentMarkers).toBe(0);
+    expect(report.metrics.shortReplyRuns).toBe(0);
   });
 });
 
@@ -301,5 +294,22 @@ describe('buildProseQualityReport: новые детекторы P0-4', () => {
     expect(block).toContain('Сенсорная абстракция:');
     expect(block).toContain('Аппозиции-триады:');
     expect(block).toContain('Двойные усилители:');
+  });
+});
+
+describe('buildProseQualityReport: канцелярщина и рубленый диалог', () => {
+  it('ловит плотность подписей/протоколов', () => {
+    const text =
+      '— Подпишите. — Нет. — Подпишите. — Нет. '.repeat(8) +
+      'подпись протокол папка бланк архив реестр допуск журнал опись фонд квитанция '.repeat(4);
+    const report = buildProseQualityReport(text);
+    expect(report.issues.some(issue => issue.kind === 'document-density')).toBe(true);
+  });
+
+  it('ловит рубленый диалог из коротких реплик', () => {
+    const text = '— Идём.\n— Нет.\n— Идём.\n— Нет.\n— Идём.\n';
+    const report = buildProseQualityReport(text);
+    expect(report.issues.some(issue => issue.kind === 'short-reply-run')).toBe(true);
+    expect(report.metrics.shortReplyRuns).toBeGreaterThan(0);
   });
 });

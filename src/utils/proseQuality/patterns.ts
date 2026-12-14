@@ -690,3 +690,72 @@ export function detectTenseShift(text: string, minRatio = 0.25): TenseShiftInfo 
     end: anchor.end,
   };
 }
+
+/** Слова-маркеры «документальной» прозы: их плотность выдаёт процедурный сюжет. */
+const DOCUMENT_MARKERS = [
+  'подпис',
+  'протокол',
+  'папк',
+  'бланк',
+  'архив',
+  'реестр',
+  'допуск',
+  'журнал',
+  'опись',
+  'фонд',
+  'квитанц',
+];
+
+/** Число вхождений документной лексики (для бюджета на главу/том). */
+export function countDocumentMarkers(text: string): number {
+  const lower = text.toLowerCase();
+  return DOCUMENT_MARKERS.reduce((sum, word) => sum + (lower.split(word).length - 1), 0);
+}
+
+export interface ShortReplyRun {
+  quote: string;
+  start: number;
+  end: number;
+  count: number;
+}
+
+/**
+ * Серии коротких реплик: три и более подряд короче пяти слов — «рубленый»
+ * диалог, который модель выдаёт за динамику. Считаем реплики, начинающиеся с
+ * тире, по строкам.
+ */
+export function findShortReplyRuns(text: string, thresholdWords = 5): ShortReplyRun[] {
+  const lines = text.split('\n');
+  const runs: ShortReplyRun[] = [];
+  let run: { index: number; lines: string[] } | null = null;
+
+  const flush = () => {
+    if (run && run.lines.length >= 3) {
+      const quote = run.lines.join(' ');
+      runs.push({
+        quote,
+        start: run.index,
+        end: run.index + run.lines.length,
+        count: run.lines.length,
+      });
+    }
+    run = null;
+  };
+
+  lines.forEach((line, index) => {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('—')) {
+      flush();
+      return;
+    }
+    const words = trimmed.split(/\s+/).filter(Boolean).length;
+    if (words < thresholdWords) {
+      if (!run) run = { index, lines: [trimmed] };
+      else run.lines.push(trimmed);
+    } else {
+      flush();
+    }
+  });
+  flush();
+  return runs;
+}

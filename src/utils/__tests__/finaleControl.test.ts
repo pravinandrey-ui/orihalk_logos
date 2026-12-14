@@ -11,7 +11,7 @@ import {
   normalizeFinalePlan,
   resolveFinaleConfig,
   resolveRunPlan,
-} from '../finaleControl';
+  collectOpenThreadsByScope } from '../finaleControl';
 import { buildFinaleRoadBlock } from '../finalePromptBlocks';
 import { Book } from '../../types/book';
 import { makeChapter } from '../../test/factories';
@@ -417,5 +417,22 @@ describe('resolveFinaleConfig', () => {
     expect(resolved.mode).toBe('open');
     expect(resolved.maxOpenThreads).toBe(3);
     expect(resolved.autoFinalize).toBe(false);
+  });
+});
+
+describe('collectOpenThreadsByScope', () => {
+  it('разделяет локальные и сквозные линии', () => {
+    const book = makeBook({
+      lines: [
+        plotLine('Локальная', 'in_progress', 'main'),
+        plotLine('Сквозная', 'in_progress', 'main', { scope: 'series' }),
+      ],
+      chapterCount: 4,
+      writtenChapters: 4,
+      targetChapterCount: 4,
+    });
+    const { book: local, series } = collectOpenThreadsByScope(book);
+    expect(local.all.map(line => line.name)).toEqual(['Локальная']);
+    expect(series.all.map(line => line.name)).toEqual(['Сквозная']);
   });
 });

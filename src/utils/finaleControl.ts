@@ -58,10 +58,27 @@ interface OpenThreads {
 export function collectOpenThreads(book: Book): OpenThreads {
   const lines = book.entities?.plotLines || [];
   const open = lines.filter(line => !isClosedLine(line));
+  return splitOpenThreads(open);
+}
+
+function splitOpenThreads(open: PlotLine[]): OpenThreads {
   return {
     main: open.filter(isMainLine),
     minor: open.filter(line => !isMainLine(line)),
     all: open,
+  };
+}
+
+/** Открытые линии по масштабу: локальные (книга) и сквозные (серия). */
+export function collectOpenThreadsByScope(book: Book): {
+  book: OpenThreads;
+  series: OpenThreads;
+} {
+  const lines = book.entities?.plotLines || [];
+  const open = lines.filter(line => !isClosedLine(line));
+  return {
+    book: splitOpenThreads(open.filter(line => line.scope !== 'series')),
+    series: splitOpenThreads(open.filter(line => line.scope === 'series')),
   };
 }
 
@@ -92,7 +109,9 @@ export function computeFinaleCompleteness(
   mode: FinaleMode = 'closed',
   maxOpenThreads: number = DEFAULT_MAX_OPEN_THREADS
 ): number {
-  const lines = book.entities?.plotLines || [];
+  // Полнота тома считается по локальным линиям; сквозные линии закрывает финал
+  // серии, а не этот том.
+  const lines = (book.entities?.plotLines || []).filter(line => line.scope !== 'series');
   if (lines.length === 0) {
     const distance = assessFinaleDistance(book);
     return clampPercent((distance.written / Math.max(1, distance.target)) * 100);
@@ -135,13 +154,18 @@ export function normalizeFinalePlan(
   maxOpenThreads: number = DEFAULT_MAX_OPEN_THREADS
 ): FinalePlanResult {
   const distance = assessFinaleDistance(book);
-  const { all, main } = collectOpenThreads(book);
+  const local = collectOpenThreadsByScope(book).book;
+  const series = collectOpenThreadsByScope(book).series;
   const completeness = computeFinaleCompleteness(book, mode, maxOpenThreads);
 
+  const reserved =
+    series.all.length > 0
+      ? ` Сквозных линий серии (оставить открытыми): ${series.all.length}.`
+      : '';
   const deterministicVerdict =
-    all.length > 0
-      ? `Открытых линий: ${all.length} (из них основных: ${main.length}) — их закрывает план завершения.`
-      : 'Сюжетных линий в книге нет — план завершения строится по главам.';
+    local.all.length > 0
+      ? `Открытых локальных линий: ${local.all.length} (из них основных: ${local.main.length}) — их закрывает план завершения.${reserved}`
+      : `Локальных линий нет.${reserved || ' Сюжетных линий в книге нет — план завершения строится по главам.'}`;
 
   const modelVerdict = (plan.verdict || '').trim();
   const finaleWritten = distance.reached;

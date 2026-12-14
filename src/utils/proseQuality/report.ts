@@ -9,8 +9,10 @@ import {
   findAbstractSensory,
   findAppositiveTriads,
   findClicheEnding,
+  countDocumentMarkers,
   findDoubleQualifiers,
   findFirstSmellTemplate,
+  findShortReplyRuns,
   findLatexMath,
   findRepeatedNgrams,
   findSimileOverloadedParagraphs,
@@ -39,6 +41,8 @@ export const DEFAULT_PROSE_THRESHOLDS: ProseQualityThresholds = {
   similesPer1000Words: 9,
   repeatedNgramMinCount: 3,
   repeatedNgramSize: 4,
+  documentMarkersPer1000Words: 20,
+  shortReplyRunThreshold: 5,
   unexplainedTermWindow: 220,
   abstractSensoryWindow: 8,
   similePerParagraph: 1,
@@ -87,6 +91,11 @@ export function buildProseQualityReport(
     thresholds.repeatedNgramSize,
     thresholds.repeatedNgramMinCount
   );
+  const documentMarkers = countDocumentMarkers(text);
+  const shortReplyRuns = findShortReplyRuns(
+    text,
+    thresholds.shortReplyRunThreshold
+  );
 
   const metrics = {
     words,
@@ -97,6 +106,9 @@ export function buildProseQualityReport(
     similesPer1000Words: perThousand(similes, words),
     smellMarkersPer1000Words: perThousand(smellMarkers, words),
     repeatedNgrams,
+    documentMarkers,
+    documentMarkersPer1000Words: perThousand(documentMarkers, words),
+    shortReplyRuns: shortReplyRuns.length,
   };
 
   const issues: ProseIssue[] = [];
@@ -138,6 +150,27 @@ export function buildProseQualityReport(
       start: firstSmell?.start,
       end: firstSmell?.end,
       count: smellTemplates,
+    });
+  }
+
+  if (metrics.documentMarkersPer1000Words >= (thresholds.documentMarkersPer1000Words ?? 20)) {
+    issues.push({
+      kind: 'document-density',
+      severity: 'P1',
+      message: `Канцелярских слов ${documentMarkers} на ${words} слов (${metrics.documentMarkersPer1000Words} на 1 000). Сцена держится на документах и подписях, а не на конфликте.`,
+      count: documentMarkers,
+    });
+  }
+
+  if (shortReplyRuns.length > 0) {
+    issues.push({
+      kind: 'short-reply-run',
+      severity: 'P1',
+      message: `Рубленый диалог: ${shortReplyRuns.length} серий из коротких реплик подряд. Один развёрнутый ответ с паузой сильнее трёх коротких.`,
+      quote: shortReplyRuns[0].quote,
+      start: shortReplyRuns[0].start,
+      end: shortReplyRuns[0].end,
+      count: shortReplyRuns.length,
     });
   }
 
@@ -283,6 +316,9 @@ function emptyMetrics(): ProseQualityReport['metrics'] {
     similesPer1000Words: 0,
     smellMarkersPer1000Words: 0,
     repeatedNgrams: [],
+    documentMarkers: 0,
+    documentMarkersPer1000Words: 0,
+    shortReplyRuns: 0,
   };
 }
 
@@ -315,8 +351,18 @@ export function buildBookProseQualityReport(
       smellMarkers: sum.smellMarkers + chapter.report.metrics.smellMarkers,
       smellTemplates: sum.smellTemplates + chapter.report.metrics.smellTemplates,
       similes: sum.similes + chapter.report.metrics.similes,
+      documentMarkers: sum.documentMarkers + chapter.report.metrics.documentMarkers,
+      shortReplyRuns: sum.shortReplyRuns + chapter.report.metrics.shortReplyRuns,
     }),
-    { words: 0, sentences: 0, smellMarkers: 0, smellTemplates: 0, similes: 0 }
+    {
+      words: 0,
+      sentences: 0,
+      smellMarkers: 0,
+      smellTemplates: 0,
+      similes: 0,
+      documentMarkers: 0,
+      shortReplyRuns: 0,
+    }
   );
 
   const combinedNgrams = new Map<string, number>();
@@ -335,6 +381,7 @@ export function buildBookProseQualityReport(
     ...totals,
     similesPer1000Words: perThousand(totals.similes, totals.words),
     smellMarkersPer1000Words: perThousand(totals.smellMarkers, totals.words),
+    documentMarkersPer1000Words: perThousand(totals.documentMarkers, totals.words),
     repeatedNgrams,
   };
 
