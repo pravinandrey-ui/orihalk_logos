@@ -60,22 +60,25 @@ export function evaluatePlanGate(book: Book, chapterNumber: number): PlanGateIss
     });
   }
 
-  const cardIssues = validateScenePlan(chapter.scenePlan).filter(issue => issue.severity === 'P0');
-  if (cardIssues.length > 0) {
+  // Карточка планировщика — тип сцены, уникальное действие и сдвиг. Пять полей
+  // «цель/препятствие/поворот/решение/цена» живут в тексте плана, и требовать их
+  // в карточке значило бы предупреждать каждую главу без причины.
+  if (planText && (!chapter.scenePlan?.beat || !chapter.scenePlan?.uniqueAction?.trim())) {
     issues.push({
       code: 'scene-incomplete',
       severity: 'P1',
-      message: `Глава ${chapterNumber}: карточка сцены неполная — ${cardIssues
-        .map(issue => issue.message)
-        .join(' ')}`,
+      message: `Глава ${chapterNumber}: в плане нет типа сцены или уникального действия — проверка разнообразия не сработает.`,
     });
   }
 
+  // Блокировать прогон каждой выдуманной «школой № 114» — значит останавливать
+  // работу на пустом месте: писатель получает канон-блок и не должен её
+  // использовать, а фактическое нарушение в тексте ловит проза-гейт (P0).
   for (const token of unknownInstitutions(planText, book)) {
     issues.push({
       code: 'institution-number',
-      severity: 'P0',
-      message: `Глава ${chapterNumber}: «${token}» не найдено в каноне. Сначала внесите сущность в Библию или уберите её из плана.`,
+      severity: 'P1',
+      message: `Глава ${chapterNumber}: «${token}» нет в Библии. Внесите сущность в канон или не используйте её в тексте.`,
     });
   }
 

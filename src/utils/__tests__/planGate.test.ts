@@ -15,8 +15,8 @@ describe('evaluatePlanGate', () => {
     book.entities.characters.push({
       id: 'c1', name: 'Вера', description: '', school: 'школа № 1412',
     } as never);
-    const blocked = evaluatePlanGate(book, 1).find(issue => issue.code === 'institution-number');
-    expect(blocked?.severity).toBe('P0');
+    const flagged = evaluatePlanGate(book, 1).find(issue => issue.code === 'institution-number');
+    expect(flagged?.severity).toBe('P1');
     expect(evaluatePlanGate(book, 2).some(issue => issue.code === 'institution-number')).toBe(false);
   });
 
@@ -39,6 +39,10 @@ describe('evaluatePlanGate', () => {
       makeChapter({ number: 1, plan: 'Герой входит.', scenePlan: { goal: 'Войти' } as never }),
     ]);
     expect(evaluatePlanGate(partial, 1).map(issue => issue.code)).toEqual(['scene-incomplete']);
+    const card = bookWith([
+      makeChapter({ number: 1, plan: 'Герой входит.', scenePlan: { beat: 'discovery', uniqueAction: 'открывает дверь' } as never }),
+    ]);
+    expect(evaluatePlanGate(card, 1).map(issue => issue.code)).not.toContain('scene-incomplete');
     expect(evaluatePlanGate(empty, 9)).toEqual([]);
   });
 });
