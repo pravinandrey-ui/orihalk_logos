@@ -38,6 +38,7 @@ export interface ProxyMessage {
 
 export interface ProxyLLMRequest {
   provider?: string;
+  sessionId?: string;
   model?: string;
   customEndpoint?: string;
   systemPrompt?: string;

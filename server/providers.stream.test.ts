@@ -70,6 +70,24 @@ describe('extractStreamChunk', () => {
 });
 
 describe('transformUpstreamStream', () => {
+  it('Go: отличает штатное окончание от обрыва и исчерпания лимита', async () => {
+    const run = (tail: string) => new Response(transformUpstreamStream('opencodeGo',
+      new Response('data: {"choices":[{"delta":{"content":"Текст"}}]}\n\n' + tail).body!
+    )).text();
+    expect(await run('')).toContain('поток оборвался');
+    expect(await run('data: {"choices":[{"finish_reason":"length"}]}\n\ndata: [DONE]\n\n'))
+      .toContain('"retryable":false');
+    expect(await run('data: {"choices":[{"finish_reason":"stop"}]}')).toContain('[DONE]');
+    expect(await run('data: [DONE]')).toContain('Текст');
+  });
+  it('не выдаёт оборванную главу за завершённую при ошибке внутри потока Go', async () => {
+    const response = new Response(
+      'data: {"choices":[{"delta":{"content":"Начало"}}]}\n\ndata: {"error":{"message":"Лимит"}}\n\n'
+    );
+    const result = await new Response(transformUpstreamStream('opencodeGo', response.body!)).text();
+    expect(result).toContain('"error":"Лимит"');
+    expect(result).not.toContain('[DONE]');
+  });
   it('produces unified SSE with deltas, usage and DONE', async () => {
     const encoder = new TextEncoder();
     const upstream = new ReadableStream<Uint8Array>({

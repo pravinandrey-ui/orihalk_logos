@@ -7,6 +7,49 @@ import { Input } from '../ui/input';
 import { Badge } from '../ui/badge';
 import { selectableRowClass } from '../ui/selection';
 import { canSelectModel } from '../../data/providers';
+import { executeProviderCall } from '../../utils/llmClient';
+import { useApiStatsStore } from '../../stores/useApiStatsStore';
+
+/** Публичный каталог Go не подтверждает доступ к выбранной модели. */
+function GoModelProbe({ config }: { config: ProviderConfig }) {
+  const [status, setStatus] = useState<'idle' | 'pending' | 'success' | 'error'>('idle');
+  const busy = useApiStatsStore(state => !!state.activeRequest);
+  const current = React.useRef<AbortController | null>(null);
+  React.useEffect(() => {
+    setStatus('idle');
+    return () => current.current?.abort();
+  }, [config.apiKey, config.model, config.customEndpoint]);
+
+  const probe = async () => {
+    const stats = useApiStatsStore.getState();
+    if (stats.activeRequest) return;
+    const { controller, id } = stats.startRequest('Проверка модели', 'opencodeGo', config.model);
+    current.current = controller;
+    setStatus('pending');
+    try {
+      const reply = await executeProviderCall('opencodeGo', config, {
+        systemPrompt: 'Отвечай кратко.',
+        userPrompt: 'Ответь одним словом: готов.',
+        maxTokens: 256,
+      }, { signal: controller.signal, requestId: id });
+      if (!controller.signal.aborted) setStatus(reply.trim() ? 'success' : 'error');
+    } catch {
+      if (!controller.signal.aborted) setStatus('error');
+    }
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs" role="status">
+      <Button variant="outline" size="sm" data-testid="go-model-probe" onClick={probe}
+        disabled={busy || status === 'pending' || !config.apiKey.trim() || !config.model.trim()}>
+        {status === 'pending' ? 'Ждём ответ…' : 'Проверить генерацию'}
+      </Button>
+      {status === 'success' ? `Модель ${config.model} ответила.`
+        : status === 'error' ? 'Нет ответа. Проверьте ключ и доступ к модели.'
+        : 'Короткий запрос без текста книги. Расходует лимит Go.'}
+    </div>
+  );
+}
 
 interface ProviderModelsSectionProps {
   provider: LLMProvider;
@@ -65,7 +108,7 @@ export const ProviderModelsSection: React.FC<ProviderModelsSectionProps> = ({
     provider,
     apiKey: config.apiKey,
     baseUrl: config.baseUrl,
-    verified,
+    verified: verified || curated,
   });
   const hasModels = unlocked && models.length > 0;
 
@@ -80,7 +123,8 @@ export const ProviderModelsSection: React.FC<ProviderModelsSectionProps> = ({
     );
   }, [models, search]);
 
-  const verifyLabel = isLocal ? 'Проверить соединение' : 'Проверить и получить модели';
+  const verifyLabel = isLocal ? 'Проверить соединение' : provider === 'opencodeGo'
+    ? 'Получить каталог' : 'Проверить и получить модели';
 
   return (
     <div
@@ -131,6 +175,8 @@ export const ProviderModelsSection: React.FC<ProviderModelsSectionProps> = ({
         </Badge>
       </div>
 
+      {provider === 'opencodeGo' && <GoModelProbe config={config} />}
+
       {/* Ошибка запроса: сообщение и выход — проверенный список по умолчанию.
           Показывается и при закрытом гейте, иначе пользователь остался бы без выбора. */}
       {!loading && error && (
@@ -174,7 +220,7 @@ export const ProviderModelsSection: React.FC<ProviderModelsSectionProps> = ({
           <span>
             {isLocal
               ? 'Укажите адрес сервера и нажмите «Проверить соединение».'
-              : 'Выбор модели откроется после проверки ключа — источник пришлёт список доступных моделей.'}
+              : 'Чтобы выбрать модель, введите ключ и запросите каталог источника.'}
           </span>
         </div>
       ) : (

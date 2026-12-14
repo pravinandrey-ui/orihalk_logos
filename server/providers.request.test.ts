@@ -27,15 +27,18 @@ describe('buildUpstreamRequest', () => {
     expect(body.stream).toBe(false);
   });
 
-  it('builds an OpenCode Go request and models URL', () => {
+  it('identifies the Go client and preserves the conversation for streaming', () => {
     const req = buildUpstreamRequest(
       'opencodeGo',
-      { model: 'deepseek-v4.1-flash', systemPrompt: 'sys', userPrompt: 'usr' },
+      { model: 'deepseek-v4.1-flash', systemPrompt: 'sys', userPrompt: 'usr', sessionId: 'test-session' },
       'GO_KEY',
-      false
+      true
     );
     expect(req.url).toBe('https://opencode.ai/inference/go/openai/v1/chat/completions');
     expect(req.headers.Authorization).toBe('Bearer GO_KEY');
+    expect(req.headers['x-opencode-session']).toBe('test-session');
+    expect(req.headers['User-Agent']).toBe('orichalc-logos');
+    expect(JSON.parse(req.body).stream_options).toEqual({ include_usage: true });
     expect(JSON.parse(req.body).model).toBe('deepseek-v4.1-flash');
   });
 

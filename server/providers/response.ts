@@ -163,12 +163,18 @@ export function transformUpstreamStream(
   let completionTokens = 0;
   let totalTokens = 0;
   let hasUsage = false;
+  let goFinished = false;
+  let retryable = true;
 
   const processLine = (line: string): string => {
     const trimmed = line.trim();
     if (!trimmed.startsWith('data:')) return '';
     const payload = trimmed.slice(5).trim();
-    if (!payload || payload === '[DONE]') return '';
+    if (!payload) return '';
+    if (payload === '[DONE]') {
+      goFinished = true;
+      return '';
+    }
 
     let obj: unknown;
     try {
@@ -177,6 +183,21 @@ export function transformUpstreamStream(
       return '';
     }
 
+    const error = asRecord(obj)?.error;
+    if (error) {
+      const message = asString(error) || asString(asRecord(error)?.message);
+      throw new Error(message || `Ошибка потока ${provider}`);
+    }
+    if (provider === 'opencodeGo') {
+      const reason = asString(asRecord(asArray(asRecord(obj)?.choices)[0])?.finish_reason);
+      if (reason && reason !== 'stop') {
+        retryable = false;
+        throw new Error(reason === 'length'
+          ? 'OpenCode Go: ответ обрезан по лимиту токенов. Увеличьте лимит этапа.'
+          : `OpenCode Go: ответ не завершён (${reason}).`);
+      }
+      if (reason === 'stop') goFinished = true;
+    }
     const chunk = extractStreamChunk(provider, obj);
     let out = '';
     if (chunk.reasoning) {
@@ -217,6 +238,9 @@ export function transformUpstreamStream(
           buffer += decoder.decode();
           const tail = processLines(buffer.split('\n'));
           buffer = '';
+          if (provider === 'opencodeGo' && !goFinished) {
+            throw new Error('OpenCode Go: поток оборвался до завершения ответа.');
+          }
           if (tail) controller.enqueue(encoder.encode(tail));
 
           if (hasUsage) {
@@ -248,8 +272,9 @@ export function transformUpstreamStream(
           controller.enqueue(encoder.encode(`data: ${JSON.stringify({ heartbeat: true })}\n\n`));
         }
       } catch (e) {
+        void reader.cancel().catch(() => {});
         const message = e instanceof Error ? e.message : String(e);
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ error: message })}\n\n`));
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ error: message, retryable })}\n\n`));
         controller.close();
       }
     },

@@ -47,7 +47,10 @@ export const ApiSettingsModal: React.FC<ApiSettingsModalProps> = ({ open, onOpen
   // Модалка открывается на текущем основном провайдере, а не всегда на OpenRouter.
   const [activeTab, setActiveTab] = useState<LLMProvider>(settings.defaultProvider);
   const [testStatus, setTestStatus] = useState<{ [K in LLMProvider]?: 'testing' | 'success' | 'error' }>({});
-  const [testMessage, setTestMessage] = useState<string | null>(null);
+  const requests = React.useRef<Partial<Record<LLMProvider, number>>>({});
+  const testMessage = testStatus[activeTab] === 'success'
+    ? 'Список моделей получен из источника. Доступ к генерации проверяется отдельно.'
+    : null;
   /**
    * Ключ (или адрес локального сервера) подтверждён источником в этой сессии.
    * Живёт в состоянии модалки: она смонтирована постоянно (`pages/Index.tsx`),
@@ -75,7 +78,8 @@ export const ApiSettingsModal: React.FC<ApiSettingsModalProps> = ({ open, onOpen
     anthropic: false,
     local: false,
   });
-  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Partial<Record<LLMProvider, string>>>({});
+  const fetchError = errors[activeTab] ?? null;
   /**
    * Блок «Проверить окружение» раскрыт. Открывается сам после сбоя проверки
    * локального адреса: причина сбоя `fetch` в браузере не читается, поэтому
@@ -101,8 +105,11 @@ export const ApiSettingsModal: React.FC<ApiSettingsModalProps> = ({ open, onOpen
   const verifyProvider = async (prov: LLMProvider) => {
     const config = settings[prov];
     const isLocal = prov === 'local';
-    setFetchError(null);
-    setTestMessage(null);
+    const request = (requests.current[prov] ?? 0) + 1;
+    requests.current[prov] = request;
+    const isCurrent = () => requests.current[prov] === request;
+    const setFetchError = (message?: string) => setErrors(prev => ({ ...prev, [prov]: message }));
+    setFetchError();
     setCuratedFallback(prev => ({ ...prev, [prov]: false }));
 
     if (isLocal && !(config.baseUrl || '').trim()) {
@@ -128,14 +135,15 @@ export const ApiSettingsModal: React.FC<ApiSettingsModalProps> = ({ open, onOpen
         config.customEndpoint,
         config.baseUrl
       );
+      if (!isCurrent()) return;
       if (!models || models.length === 0) {
         throw new Error('Источник не вернул моделей для выбора.');
       }
       setProviderModels(prev => ({ ...prev, [prov]: models }));
       setVerified(prev => ({ ...prev, [prov]: true }));
       setTestStatus(prev => ({ ...prev, [prov]: 'success' }));
-      setTestMessage('Соединение проверено — список моделей получен из источника.');
     } catch (e: unknown) {
+      if (!isCurrent()) return;
       // Ошибка не запирает пользователя: остаётся проверенный список по умолчанию.
       setVerified(prev => ({ ...prev, [prov]: false }));
       setTestStatus(prev => ({ ...prev, [prov]: 'error' }));
@@ -144,7 +152,7 @@ export const ApiSettingsModal: React.FC<ApiSettingsModalProps> = ({ open, onOpen
       // диагностику, она назовёт причину (CORS, сервер не запущен, не тот путь).
       if (isLocal) setDiagnosticsOpen(true);
     } finally {
-      setIsFetchingModels(prev => ({ ...prev, [prov]: false }));
+      if (isCurrent()) setIsFetchingModels(prev => ({ ...prev, [prov]: false }));
     }
   };
 
@@ -155,8 +163,6 @@ export const ApiSettingsModal: React.FC<ApiSettingsModalProps> = ({ open, onOpen
    */
   const switchTab = (prov: LLMProvider) => {
     setActiveTab(prov);
-    setTestMessage(null);
-    setFetchError(null);
     setDiagnosticsOpen(false);
     if (prov === 'local' && !verified.local && !isFetchingModels.local) {
       if ((settings.local.baseUrl || '').trim()) void verifyProvider('local');
@@ -167,16 +173,14 @@ export const ApiSettingsModal: React.FC<ApiSettingsModalProps> = ({ open, onOpen
   const showCuratedModels = (prov: LLMProvider) => {
     setProviderModels(prev => ({ ...prev, [prov]: DEFAULT_CURATED_MODELS[prov] }));
     setCuratedFallback(prev => ({ ...prev, [prov]: true }));
-    setVerified(prev => ({ ...prev, [prov]: true }));
-    setFetchError(null);
+    setTestStatus(prev => ({ ...prev, [prov]: undefined }));
+    setErrors(prev => ({ ...prev, [prov]: undefined }));
   };
 
   // Открытие модалки: вкладка — текущий основной провайдер, статусы сброшены.
   useEffect(() => {
     if (!open) return;
     setActiveTab(useSettingsStore.getState().settings.defaultProvider);
-    setTestMessage(null);
-    setFetchError(null);
   }, [open]);
 
   /**
@@ -188,10 +192,11 @@ export const ApiSettingsModal: React.FC<ApiSettingsModalProps> = ({ open, onOpen
    * «Соединение проверено» про уже другой ключ.
    */
   const resetVerification = (prov: LLMProvider) => {
+    requests.current[prov] = (requests.current[prov] ?? 0) + 1;
+    setIsFetchingModels(prev => ({ ...prev, [prov]: false }));
     setVerified(prev => ({ ...prev, [prov]: false }));
     setTestStatus(prev => ({ ...prev, [prov]: undefined }));
-    setTestMessage(null);
-    setFetchError(null);
+    setErrors(prev => ({ ...prev, [prov]: undefined }));
     setCuratedFallback(prev => ({ ...prev, [prov]: false }));
   };
 
@@ -237,7 +242,7 @@ export const ApiSettingsModal: React.FC<ApiSettingsModalProps> = ({ open, onOpen
           </span>
         ) : activeTestStatus === 'success' ? (
           <span className="inline-flex items-center gap-1.5 font-medium text-success dark:text-success">
-            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" /> Соединение проверено
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" /> Каталог получен
           </span>
         ) : activeTestStatus === 'error' ? (
           <span className="flex items-start gap-1.5 text-danger line-clamp-2 break-words">
@@ -246,7 +251,7 @@ export const ApiSettingsModal: React.FC<ApiSettingsModalProps> = ({ open, onOpen
           </span>
         ) : (
           <span className="text-muted-foreground">
-            {activeIsLocal ? 'Ключ не нужен — проверьте соединение' : 'Ключ ещё не проверен'}
+            {curatedFallback[activeTab] ? 'Резервный каталог' : activeIsLocal ? 'Ключ не нужен — проверьте соединение' : 'Каталог не загружен'}
           </span>
         )}
       </div>

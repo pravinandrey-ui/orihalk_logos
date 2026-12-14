@@ -118,7 +118,7 @@ export async function handleLLM(req: Request, env: ProxyEnv): Promise<Response> 
     return jsonResponse({ error: described.error, code: described.code }, upstream.status);
   }
 
-  if (stream && upstream.body) {
+  if (stream && upstream.body && !upstream.headers.get('content-type')?.includes('application/json')) {
     return new Response(transformUpstreamStream(provider, upstream.body), {
       status: 200,
       headers: {

@@ -60,6 +60,7 @@ export function buildUpstreamRequest(
       };
       // «Без лимита» — параметр не отправляем, провайдер применит свой максимум.
       if (maxTokens != null) body.max_tokens = maxTokens;
+      if (provider === 'opencodeGo' && stream) body.stream_options = { include_usage: true };
       if (!reasoner) body.temperature = temperature;
       if (jsonMode) body.response_format = { type: 'json_object' };
 
@@ -70,6 +71,11 @@ export function buildUpstreamRequest(
       if (provider === 'openrouter') {
         headers['HTTP-Referer'] = BRAND.attribution.referer;
         headers['X-Title'] = BRAND.attribution.title;
+      }
+      if (provider === 'opencodeGo') {
+        headers['User-Agent'] = BRAND.slug;
+        headers['x-opencode-session'] = typeof req.sessionId === 'string' && /^[\w-]{1,128}$/.test(req.sessionId)
+          ? req.sessionId : crypto.randomUUID();
       }
 
       return { url: customBase || defaultUrls[provider], headers, body: JSON.stringify(body) };

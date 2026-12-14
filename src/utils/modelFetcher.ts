@@ -282,32 +282,18 @@ async function fetchOpenCodeGoModels(apiKey: string, customEndpoint?: string): P
   if (!apiKey?.trim()) {
     throw new Error('Введите API-ключ OpenCode Go для получения моделей');
   }
-  try {
-    const data = await getRaw('opencodeGo', apiKey, customEndpoint);
-    const list = asArray(asRecord(data)?.data);
-    if (list.length > 0) {
-      return list
-        .map(model => asRecord(model) ?? {})
-        .filter(model => {
-          const type = asString(model.type).toLowerCase();
-          return !type || type === 'chat';
-        })
-        .map(model => {
-          const id = asString(model.id);
-          const name = asString(model.name) || id;
-          const description =
-            asString(model.description) || `Модель OpenCode Go: ${asString(model.owned_by) || id}`;
-          return { id, name, description };
-        });
-    }
-  } catch (error) {
-    console.warn('OpenCode Go models endpoint fallback', error);
-  }
-  return [
-    { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', description: 'Быстрая модель OpenCode Go' },
-    { id: 'kimi-k3', name: 'Kimi K3', description: 'Длинный контекст и проза' },
-    { id: 'glm-5.3', name: 'GLM-5.3', description: 'Логика и диалоги' },
-  ];
+  const data = await getRaw('opencodeGo', apiKey, customEndpoint);
+  const models = asArray(asRecord(data)?.data).flatMap(item => {
+    const model = asRecord(item);
+    const id = asString(model?.id).trim();
+    const type = asString(model?.type).toLowerCase();
+    if (!id || (type && type !== 'chat')) return [];
+    const name = asString(model?.name) || id;
+    const description = asString(model?.description) || `Модель OpenCode Go: ${id}`;
+    return [{ id, name, description }];
+  });
+  if (!models.length) throw new Error('OpenCode Go не вернул доступных текстовых моделей.');
+  return models;
 }
 
 // 4b. DeepSeek
@@ -316,35 +302,12 @@ async function fetchDeepSeekModels(apiKey: string, customEndpoint?: string): Pro
     throw new Error('Введите API-ключ DeepSeek для получения моделей');
   }
 
-  try {
-    const data = await getRaw('deepseek', apiKey, customEndpoint);
-    const list = asArray(asRecord(data)?.data);
-    if (list.length > 0) {
-      return list.map(model => {
-        const id = asString(asRecord(model)?.id);
-        return {
-          id,
-          name: id,
-          description: id === 'deepseek-reasoner' ? 'Модель глубоких рассуждений R1' : 'Универсальная диалоговая модель V3',
-        };
-      });
-    }
-  } catch (e) {
-    console.warn('DeepSeek models endpoint fallback', e);
-  }
-
-  return [
-    {
-      id: 'deepseek-chat',
-      name: 'DeepSeek V3 (deepseek-chat)',
-      description: 'Флагманская модель для прозы, диалогов и структурированных данных',
-    },
-    {
-      id: 'deepseek-reasoner',
-      name: 'DeepSeek R1 (deepseek-reasoner)',
-      description: 'Продвинутое логическое мышление и анализ драматургии',
-    },
-  ];
+  const data = await getRaw('deepseek', apiKey, customEndpoint);
+  return asArray(asRecord(data)?.data).flatMap(model => {
+    const id = asString(asRecord(model)?.id).trim();
+    const description = id === 'deepseek-reasoner' ? 'Модель глубоких рассуждений R1' : 'Универсальная диалоговая модель V3';
+    return id ? [{ id, name: id, description }] : [];
+  });
 }
 
 // 5. Anthropic
@@ -353,30 +316,12 @@ async function fetchAnthropicModels(apiKey: string, customEndpoint?: string): Pr
     throw new Error('Введите API-ключ Anthropic для получения моделей');
   }
 
-  try {
-    const data = await getRaw('anthropic', apiKey, customEndpoint);
-    const list = asArray(asRecord(data)?.data);
-    if (list.length > 0) {
-      return list.map(model => {
-        const m = asRecord(model) ?? {};
-        const id = asString(m.id);
-        return {
-          id,
-          name: asString(m.display_name) || id,
-          description: id,
-        };
-      });
-    }
-  } catch (e) {
-    console.warn('Anthropic models endpoint fallback', e);
-  }
-
-  return [
-    { id: 'claude-3-7-sonnet-20250219', name: 'Claude 3.7 Sonnet', description: 'Новейшая гибридная модель с адаптивным мышлением и богатым языком', tag: 'New' },
-    { id: 'claude-3-5-sonnet-20241022', name: 'Claude 3.5 Sonnet (v2)', description: 'Эталон для литературного повествования и драматургии', tag: 'Популярно' },
-    { id: 'claude-3-5-haiku-20241022', name: 'Claude 3.5 Haiku', description: 'Сверхбыстрая и экономичная модель для быстрых черновиков' },
-    { id: 'claude-3-opus-20240229', name: 'Claude 3 Opus', description: 'Глубокая проработка персонажей и психологии' },
-  ];
+  const data = await getRaw('anthropic', apiKey, customEndpoint);
+  return asArray(asRecord(data)?.data).flatMap(model => {
+    const m = asRecord(model);
+    const id = asString(m?.id).trim();
+    return id ? [{ id, name: asString(m?.display_name) || id, description: id }] : [];
+  });
 }
 
 // 6. Локальный OpenAI-совместимый сервер (Ollama / LM Studio / vLLM).

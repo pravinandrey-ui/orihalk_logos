@@ -54,10 +54,8 @@ type ExecuteArg = AbortSignal | ExecuteOptions | undefined;
 /* Проверка доступности backend-прокси                                 */
 /* ------------------------------------------------------------------ */
 /*
- * Вызовы провайдеров идут напрямую из браузера (см. `executeProviderCall`).
- * Проверка доступности прокси осталась только для загрузки списка моделей
- * (`modelFetcher.ts`): при работающем сервере список тянется через `/api/models`,
- * иначе — напрямую из браузера.
+ * Каталоги и чат Go используют встроенный прокси, когда он доступен.
+ * У Go прямой запрос из браузера может не пройти проверку CORS.
  */
 
 let proxyHealthPromise: Promise<boolean> | null = null;
@@ -173,6 +171,7 @@ function isAbortError(err: unknown): boolean {
 function isRetryable(err: unknown): boolean {
   const e = err as HttpError;
   if (isAbortError(e)) return false;
+  if (e?.code === 'incomplete-generation') return false;
   // Молчание провайдера — тот же класс сбоя, что сеть, и так же повторяемо.
   // `status` намеренно не подставляем: `classifyError` назвал бы пустоту «сетью».
   if (e?.code === EMPTY_RESPONSE_CODE) return true;
@@ -442,12 +441,67 @@ async function callOpenAICompatible(
   });
 }
 
+// Один непрозрачный идентификатор на книгу в окне приложения, включая
+// повторы и параллельные этапы. Название и локальный id книги не передаются.
+const goSessions = new Map<string, string>();
+
+function goSessionId(requestId?: string): string {
+  const stats = useApiStatsStore.getState();
+  const book = (requestId ? stats.activeRequests[requestId] : stats.activeRequest)?.bookId ?? '';
+  const session = goSessions.get(book) ?? crypto.randomUUID();
+  goSessions.set(book, session);
+  return session;
+}
+
+async function callGoProxy(
+  config: ProviderConfig,
+  params: NormalizedParams,
+  signal: AbortSignal,
+  sessionId: string,
+  stream?: SseHandlers
+): Promise<ProviderCallResult> {
+  const response = await fetch('/api/llm', {
+    method: 'POST',
+    signal,
+    headers: { 'Content-Type': 'application/json', 'x-provider-key': config.apiKey.trim() },
+    body: JSON.stringify({
+      ...params,
+      provider: 'opencodeGo',
+      sessionId,
+      model: config.model,
+      customEndpoint: config.customEndpoint,
+      stream: !!stream,
+    }),
+  });
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null);
+    const message = asString(readPath(body, ['error'])) || `OpenCode Go HTTP ${response.status}`;
+    throw httpError(message, response.status, parseRetryAfter(response), asString(readPath(body, ['code'])));
+  }
+  return readStreamedOrJson(response, stream, frame => {
+    const error = asString(readPath(frame, ['error']));
+    if (error && readPath(frame, ['retryable']) === false) {
+      throw httpError(error, undefined, undefined, 'incomplete-generation');
+    }
+    return {
+      delta: asString(readPath(frame, ['delta'])),
+      heartbeat: !!(readPath(frame, ['heartbeat']) || readPath(frame, ['reasoning'])),
+      usage: readPath(frame, ['usage']),
+      error,
+    };
+  }, raw => {
+    const data: unknown = JSON.parse(raw);
+    return { text: asString(readPath(data, ['text'])), usage: normalizeUsage(readPath(data, ['usage'])) };
+  });
+}
+
 async function callDirect(
   provider: LLMProvider,
   config: ProviderConfig,
   params: NormalizedParams,
   signal: AbortSignal,
-  stream?: SseHandlers
+  stream?: SseHandlers,
+  requestId?: string
 ): Promise<ProviderCallResult> {
   switch (provider) {
     case 'openai':
@@ -458,16 +512,19 @@ async function callDirect(
       return callGemini(config, params, signal, stream);
     case 'deepseek':
       return callOpenAICompatible(config, params, signal, 'https://api.deepseek.com/v1/chat/completions', 'deepseek-chat', {}, stream);
-    case 'opencodeGo':
+    case 'opencodeGo': {
+      const sessionId = goSessionId(requestId);
+      if (await isProxyAvailable()) return callGoProxy(config, params, signal, sessionId, stream);
       return callOpenAICompatible(
         config,
         params,
         signal,
         'https://opencode.ai/inference/go/openai/v1/chat/completions',
         'deepseek-v4.1-flash',
-        {},
+        { 'x-opencode-session': sessionId },
         stream
       );
+    }
     case 'openrouter':
       return callOpenAICompatible(
         config,
@@ -525,7 +582,9 @@ export async function executeProviderCall(
   const maxTokens = params.maxTokens;
   // Стрим разрешён и для JSON-агентов: JSON собирается из накопленного текста,
   // а пользователь видит индикатор прогресса вместо «молчания».
-  const stream = !!options.stream;
+  // У Go долгий непотоковый ответ не отдаёт заголовки до конца рассуждения.
+  // Прокси успевает вернуть 504. Собираем поток даже для агентов без превью.
+  const stream = !!options.stream || provider === 'opencodeGo';
 
   // Фиксируем полное описание запроса заранее — оно попадёт в журнал даже при сбое.
   useApiStatsStore.getState().attachRequestInfo({
@@ -617,7 +676,7 @@ export async function executeProviderCall(
     // Повтор после сбоя начинает ответ заново: иначе половина прошлой попытки
     // осталась бы в накопленном тексте и в буфере превью.
     accumulated = '';
-    if (stream) useApiStatsStore.getState().clearStream();
+    if (options.stream) useApiStatsStore.getState().clearStream();
     // Лимит взводится **на попытку**, а не на весь вызов: худший случай — две
     // попытки, то есть 2 × лимит провайдера. Автор видит «Ожидание ответа» и
     // может прервать; прерывание обрывает и цикл повторов (`withRetry` смотрит
@@ -640,7 +699,8 @@ export async function executeProviderCall(
           stableUserPrefix: params.stableUserPrefix,
         },
         controller.signal,
-        streamHandlers
+        streamHandlers,
+        requestId
       );
       // Пустой поток — не результат, а сбойная попытка: проверка живёт здесь, а не
       // после `withRetry`, поэтому «молчащий» провайдер спрашивается ещё раз, а не
@@ -664,8 +724,7 @@ export async function executeProviderCall(
   };
 
   try {
-    // Все вызовы провайдеров идут напрямую из браузера: ключ и запрос не покидают
-    // пользовательскую вкладку. Ретраи остаются за `withRetry`, а пустой поток
+    // Ретраи остаются за `withRetry`, а пустой поток
     // считается сбойной попыткой там же (`runDirect`): журнал вызовов и
     // статистика видят ошибку провайдера, а не генерацию.
     const result = await withRetry(attempt => runDirect(attempt), controller.signal);
