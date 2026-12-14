@@ -91,20 +91,23 @@ test('мастер: набор промптов определяется по ж
 
   // Подсказка контура — про **этот** набор: имя, его этапы и разница с текущим
   // составом. Раньше подсказка была одной на все наборы и обещала то, чего в
-  // данных не было.
+  // данных не было. Теперь дефолт «ИИ пишет» — полный контур, поэтому «не
+  // хватает» нет: рекомендация набора уже выполнена.
   const contour = page.getByTestId('wizard-stage-contour');
   await expect(contour).toContainText('Набор «Детектив и процедурал» рекомендует');
   await expect(contour).toContainText('План → Текст → Критика → Ревизия → Мир');
-  await expect(page.getByTestId('wizard-stage-contour-missing')).toContainText(
-    'не хватает: Критика, Ревизия'
-  );
+  await expect(page.getByTestId('wizard-stage-contour-missing')).toHaveCount(0);
 
-  // «Добавить этапы жанра» стоит там же, где этапы, и дополняет состав:
-  // в списке появляется критика, «Мир» остаётся последним.
+  // «Добавить этапы жанра» дополняет состав, а не перезаписывает: сняли
+  // «Критику» руками — подсказка называет её, кнопка возвращает, и «Мир»
+  // по-прежнему последний.
+  await page.getByRole('button', { name: 'Убрать этап «Критика»' }).click();
+  await expect(page.getByTestId('wizard-stage-contour-missing')).toContainText(
+    'не хватает: Критика'
+  );
   await page.getByTestId('wizard-apply-stage-hint').click();
   await expect(page.getByTestId('wizard-step-row-critique')).toBeVisible();
   await expect(page.getByTestId('wizard-world-last-badge')).toBeVisible();
-  // Дополнили до контура — «не хватает» больше не печатается.
   await expect(page.getByTestId('wizard-stage-contour-missing')).toHaveCount(0);
 });
 

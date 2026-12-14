@@ -213,17 +213,24 @@ test('мастер идёт четырьмя шагами, а «Мир» ост�
   await expect(page.getByTestId('wizard-open-stages')).toHaveCount(0);
   await expect(page.getByTestId('wizard-prompt-adaptation-link')).toHaveCount(0);
 
-  // Добавление «Критики» ставит её перед «Миром», а не после него.
-  await page.getByText('Критика', { exact: true }).click();
+  // Полный контур «ИИ пишет» — пять этапов сразу, «Мир» последним.
+  for (const step of ['plan', 'text', 'critique', 'revision', 'world'] as const) {
+    await expect(page.getByTestId(`wizard-step-row-${step}`)).toBeVisible();
+  }
   const critique = page.getByTestId('wizard-step-row-critique');
+  const revision = page.getByTestId('wizard-step-row-revision');
   const world = page.getByTestId('wizard-step-row-world');
-  await expect(critique).toBeVisible();
 
   const critiqueBox = await critique.boundingBox();
+  const revisionBox = await revision.boundingBox();
   const worldBox = await world.boundingBox();
   expect(critiqueBox).not.toBeNull();
+  expect(revisionBox).not.toBeNull();
   expect(worldBox).not.toBeNull();
+  // Сетка в два ряда: «Критика» выше, «Ревизия» и «Мир» — в одном ряду, но
+  // «Ревизия» левее: «Мир» последний и по порядку, и по положению.
   expect(critiqueBox!.y).toBeLessThan(worldBox!.y);
+  expect(revisionBox!.x).toBeLessThan(worldBox!.x);
   await expect(page.getByTestId('wizard-world-last-badge')).toBeVisible();
 });
 
@@ -449,6 +456,62 @@ test('режим «Я пишу сам» убирает прогон и оста�
   await expect(page.getByTestId('wizard-step-row-plan')).toHaveCount(0);
 });
 
+test('новый рассказ в «ИИ пишет» стартует с полного контура из пяти этапов', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await seedBook(page, BOOK);
+  await gotoApp(page);
+  await openWizard(page);
+
+  await page
+    .getByRole('radiogroup', { name: 'Тип произведения' })
+    .getByRole('radio', { name: 'Рассказ', exact: true })
+    .click();
+  await expect(page.getByTestId('wizard-mode-ai')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('wizard-title-input').fill('Пепел и звёзды');
+  for (let i = 0; i < 2; i += 1) {
+    await page.getByRole('button', { name: 'Далее' }).click();
+  }
+  await expect(page.getByRole('button', { name: /Шаг 3 из 4/ })).toBeVisible();
+
+  for (const step of ['plan', 'text', 'critique', 'revision', 'world'] as const) {
+    await expect(page.getByTestId(`wizard-step-row-${step}`)).toBeVisible();
+  }
+  await expect(page.getByTestId('wizard-world-last-badge')).toBeVisible();
+  // Канал — выбор автора: дефолт мастера остаётся прежним, полный контур его
+  // не перезаписывает.
+  await expect(page.getByTestId('wizard-channel-free')).toBeVisible();
+});
+
+test('быстрый клик «Создать» берёт актуальный разбор, а не состояние до debounce', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await seedBook(page, BOOK);
+  await gotoApp(page);
+  await openWizard(page);
+
+  await page.getByTestId('wizard-title-input').fill('Пепел и звёзды');
+  for (let i = 0; i < 3; i += 1) {
+    await page.getByRole('button', { name: 'Далее' }).click();
+  }
+
+  // Счётчик показывает разбор по живому тексту, а состояние в мастере кладётся
+  // с паузой 500 мс. Нажимаем «Создать» сразу после вставки — до этой паузы.
+  const answer = page.getByPlaceholder(/Вставьте ответ модели или напишите замысел/);
+  await answer.fill(
+    '## КОНФЛИКТ\nМесть за отца\n\n## ФИНАЛ\nГерой прощает'
+  );
+  await expect(page.getByTestId('brief-recognized-count')).toContainText('Распознано 2 из 11');
+  await page.getByTestId('wizard-finish').click();
+
+  // Прежний гейт спрашивал «Замысел не разобран» рядом с «распознан» — теперь
+  // в завершение уходит тот же живой разбор, что показывает счётчик.
+  await expect(page.getByText('Замысел не разобран', { exact: true })).toHaveCount(0);
+  const gate = page.getByRole('button', { name: 'Создать всё равно' });
+  if (await gate.count()) await gate.click();
+  await expect(page.getByTestId('wizard-finish')).toHaveCount(0, { timeout: 30_000 });
+});
+
 test('«Применить этапы» не стирает выбор, а пустой пайплайн не создаёт книгу', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await seedBook(page, BOOK);
@@ -472,8 +535,8 @@ test('«Применить этапы» не стирает выбор, а пу�
   await page.getByTestId('wizard-apply-stage-hint').click();
   await expect(page.getByText(/Добавлены этапы/)).toBeVisible();
 
-  // Состав стал надмножеством: «План», «Текст» и «Мир» на месте, «Критика»
-  // добавилась, «Мир» по-прежнему последний этап.
+  // Состав снова полный: «План» вернулся, «Текст», «Критика» и «Мир» на месте,
+  // «Мир» по-прежнему последний этап.
   await expect(page.getByTestId('wizard-step-row-plan')).toBeVisible();
   await expect(page.getByTestId('wizard-step-row-text')).toBeVisible();
   await expect(page.getByTestId('wizard-step-row-critique')).toBeVisible();

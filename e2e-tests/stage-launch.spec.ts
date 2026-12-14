@@ -117,12 +117,12 @@ test('чипс этапа — навигация: меняет главное д
   const cta = page.getByTestId('action-bar-primary');
   await expect(page.locator('[data-chip-id="text"]')).toHaveAttribute('aria-current', 'step');
 
-  // «Мир» доступен как чипс навигации: клик выбирает этап, но не запускает его.
-  await page.locator('[data-chip-id="world"]').click();
+  // Соседний этап полного контура — «Критика», а «Мир» за пределами окна.
+  await page.locator('[data-chip-id="critique"]').click();
 
-  await expect(page.locator('[data-chip-id="world"]')).toHaveAttribute('aria-current', 'step');
-  await expect(page.getByTestId('pipeline-current-stage')).toContainText('Мир');
-  await expect(cta).toHaveAttribute('aria-label', 'Запустить «Мир»');
+  await expect(page.locator('[data-chip-id="critique"]')).toHaveAttribute('aria-current', 'step');
+  await expect(page.getByTestId('pipeline-current-stage')).toContainText('Критика');
+  await expect(cta).toHaveAttribute('aria-label', 'Запустить «Критика»');
   await expect(page.getByTestId('api-activity-overlay')).toHaveCount(0);
 });
 

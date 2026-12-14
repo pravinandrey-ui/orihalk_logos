@@ -35,7 +35,7 @@ const BOOK: BookFixture = {
 };
 
 /** Имя встроенного пресета по умолчанию: с него панель и открывается. */
-const BUILTIN_NAME = 'План, текст, мир';
+const BUILTIN_NAME = 'План, текст, критика, ревизия, мир';
 
 async function openPipelines(page: Page): Promise<void> {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -97,12 +97,9 @@ test('карточка встроенного этапа читается дву
   await expect(page.getByText('только для API')).toHaveCount(0);
   await expect(page.getByText('только для внешнего режима')).toHaveCount(0);
 
-  // Выключенный этап приглушён пунктиром и пометкой, а не `opacity` на всей
-  // карточке: текст полей остаётся читаемым.
-  const disabled = page.getByTestId('pipeline-stage-critique');
-  await expect(disabled).toHaveAttribute('data-enabled', 'false');
-  await expect(disabled).toHaveCSS('border-top-style', 'dashed');
-  await expect(disabled).toContainText('Этап выключен — в прогоне не участвует');
+  for (const stage of ['critique', 'revision']) {
+    await expect(page.getByTestId(`pipeline-stage-${stage}`)).toHaveAttribute('data-enabled', 'true');
+  }
 });
 
 test('«Открыть в «Агентах»» ведёт на вкладку «Агенты», а не в мастерскую', async ({ page }) => {
@@ -145,6 +142,13 @@ test('«Создать свою копию» создаёт копию, пере
   await expect(name).toHaveValue(`${BUILTIN_NAME} (копия)`);
   await expect(page.getByTestId('pipelines-add-stage')).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Удалить этап' }).first()).toBeVisible();
+
+  // Отключение проверяем на редактируемой копии: базовый пресет теперь полный.
+  const disabled = page.getByTestId('pipeline-stage-critique');
+  await disabled.getByRole('checkbox', { name: 'Этап «Критика» включён' }).click();
+  await expect(disabled).toHaveAttribute('data-enabled', 'false');
+  await expect(disabled).toHaveCSS('border-top-style', 'dashed');
+  await expect(disabled).toContainText('Этап выключен — в прогоне не участвует');
 
   // Копия правится по-настоящему: имя уезжает в хранилище, а не в никуда.
   await name.fill('Моя копия контура');

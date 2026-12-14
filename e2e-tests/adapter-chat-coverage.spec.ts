@@ -30,6 +30,8 @@ const ADAPTED_JSON = JSON.stringify(
   {
     outliner: { systemPrompt: LONG_PROMPT },
     writer: { systemPrompt: LONG_PROMPT },
+    critic: { systemPrompt: LONG_PROMPT },
+    reviser: { systemPrompt: LONG_PROMPT },
   },
   null,
   2
@@ -65,11 +67,11 @@ test('чат-адаптер не выдаёт запрет адаптации з
   await expect(blocked).toContainText('Хранитель мира');
   await expect(blocked).toContainText('строгая JSON-схема');
 
-  // Состав промпта — по адаптируемым агентам пайплайна (План → Текст), без «Мира».
-  await expect(assist.getByText('Агентов в промпте: 2')).toBeVisible();
+  // В полном контуре адаптируются все этапы, кроме «Мира».
+  await expect(assist.getByText('Агентов в промпте: 4')).toBeVisible();
 
   await page.getByTestId('adapter-chat-answer').fill(ADAPTED_JSON);
-  await expect(page.getByTestId('adapter-chat-status')).toContainText('Готово промптов: 2 из 2');
+  await expect(page.getByTestId('adapter-chat-status')).toContainText('Готово промптов: 4 из 4');
 
   // Раз все адаптируемые агенты вернулись, «Пропущены» появляться не должно.
   await expect(page.getByTestId('adapter-chat-skipped')).toHaveCount(0);

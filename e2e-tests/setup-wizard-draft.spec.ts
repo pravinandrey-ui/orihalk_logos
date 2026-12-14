@@ -57,24 +57,28 @@ test('черновик мастера переживает закрытие вм
   for (let i = 0; i < 2; i += 1) {
     await page.getByRole('button', { name: 'Далее' }).click();
   }
-  await page.getByRole('checkbox', { name: 'Критика' }).click();
+  // Дефолт «ИИ пишет» — полный контур; «Применить этапы жанра» теперь не нужен.
   await expect(page.getByTestId('wizard-step-row-critique')).toBeVisible();
-  // Автосохранение идёт с дебаунсом (`WIZARD_SAVE_DEBOUNCE_MS` = 800), поэтому
-  // ждём не время, а факт записи: в индексе книг появляется сохранённый шаг
-  // черновика (`buildBookIndexEntry` в utils/storage.ts). Два «Далее» — шаг 2
-  // (нумерация с нуля), и «Критика» уже в наборе этапов черновика.
+  await expect(page.getByTestId('wizard-step-row-revision')).toBeVisible();
+  // Сняли «Критику» руками: это решение автора, и оно должно пережить закрытие.
+  await page.getByRole('button', { name: 'Убрать этап «Критика»' }).click();
+  await expect(page.getByTestId('wizard-step-row-critique')).toHaveCount(0);
+  // Ждём факт записи: в индексе книг появляется сохранённый шаг черновика
+  // (`buildBookIndexEntry` в utils/storage.ts). Два «Далее» — шаг 2 (с нуля).
   await waitForIndexedDbValue(page, STORAGE_KEYS.booksIndex, '"wizardDraft":{"step":2');
-  // Состав этапов пишется тем же дебаунсом (800 мс), но в документ книги, а не
-  // в индекс: ждём фактическую запись, иначе Escape успевает раньше и «Критика»
-  // остаётся только в React-состоянии.
   const indexRaw = await readIndexedDbValue(page, STORAGE_KEYS.booksIndex);
   const draftMeta = JSON.parse(indexRaw).find(
     (item: { title?: string }) => item.title === TITLE
   ) as { id?: string } | undefined;
   expect(draftMeta?.id).toBeTruthy();
+  // Дискретные решения пишутся сразу, без дебаунса набора текста: ждём запись
+  // состава в документ книги, иначе Escape успеет раньше правки.
   await expect
-    .poll(() => readRecordValue(page, 'books', draftMeta!.id!), { timeout: 5_000 })
-    .toContain('critique');
+    .poll(async () => {
+      const record = await readRecordValue(page, 'books', draftMeta!.id!);
+      return record ? (JSON.parse(record).wizardDraft?.fields?.steps ?? []) : [];
+    }, { timeout: 5_000 })
+    .toEqual(['plan', 'text', 'revision', 'world']);
 
   // 3. Закрытие ничего не спрашивает — мастер просто уходит.
   await page.keyboard.press('Escape');
@@ -88,9 +92,11 @@ test('черновик мастера переживает закрытие вм
   await page.getByRole('button', { name: 'Мастер', exact: true }).first().click();
   await expect(page.getByTestId('wizard-draft-status')).toBeVisible();
 
-  // 6. Мастер открылся на сохранённом шаге, и состав этапов на месте: «Критика»
-  // не входит в стартовый набор — её добавил автор.
-  await expect(page.getByTestId('wizard-step-row-critique')).toBeVisible();
+  // 6. Мастер открылся на сохранённом шаге, и правка состава на месте: «Критика»
+  // была снята автором, полный дефолт её не вернул.
+  await expect(page.getByTestId('wizard-step-row-critique')).toHaveCount(0);
+  await expect(page.getByTestId('wizard-step-row-revision')).toBeVisible();
+  await expect(page.getByTestId('wizard-world-last-badge')).toBeVisible();
 
   // 7. Название и набор промптов вернулись тоже: два «Назад» до «Идеи и стиля».
   for (let i = 0; i < 2; i += 1) {
@@ -98,6 +104,45 @@ test('черновик мастера переживает закрытие вм
   }
   await expect(page.getByTestId('wizard-title-input')).toHaveValue(TITLE);
   await expect(page.getByTestId('wizard-prompt-set-label')).toHaveText('Детектив и процедурал');
+});
+
+test('reload сразу после смены шага, этапов и канала не теряет их', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await seedBook(page, BOOK);
+  await gotoApp(page);
+  await openWizard(page);
+
+  await page.getByTestId('wizard-title-input').fill(TITLE);
+  for (let i = 0; i < 2; i += 1) {
+    await page.getByRole('button', { name: 'Далее' }).click();
+  }
+  await expect(page.getByRole('button', { name: /Шаг 3 из 4/ })).toBeVisible();
+
+  // Три дискретных действия подряд и сразу перезагрузка: раньше они жили
+  // в окне дебаунса 800 мс, и черновик возвращал прежний шаг, этапы и канал.
+  await page.getByTestId('wizard-channel-premium').click();
+  await page.getByRole('button', { name: 'Убрать этап «Критика»' }).click();
+  await page.getByRole('button', { name: 'Далее' }).click();
+  await expect(page.getByRole('button', { name: /Шаг 4 из 4/ })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByTestId('boot-splash')).toHaveCount(0, { timeout: 30_000 });
+  await page
+    .getByRole('navigation')
+    .getByRole('button', { name: 'Книги', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Мастер', exact: true }).first().click();
+
+  await expect(page.getByRole('button', { name: /Шаг 4 из 4/ })).toBeVisible();
+  // Один «Назад»: с шага «Запуск» на шаг «Как работают агенты», где и живёт канал.
+  await page.getByRole('button', { name: 'Назад' }).click();
+  await expect(page.getByRole('button', { name: /Шаг 3 из 4/ })).toBeVisible();
+  await expect(page.getByTestId('wizard-channel-premium')).toHaveAttribute(
+    'aria-checked',
+    'true'
+  );
+  await expect(page.getByTestId('wizard-step-row-critique')).toHaveCount(0);
+  await expect(page.getByTestId('wizard-step-row-revision')).toBeVisible();
 });
 
 test('повторный вход в мастер предлагает продолжить черновик из Библиотеки', async ({ page }) => {
