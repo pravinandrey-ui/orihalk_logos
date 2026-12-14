@@ -1420,6 +1420,11 @@ export function useContinuousGeneration(
 
         case 'world': {
           if (!chapter.content?.trim()) break;
+          // Текст мог измениться между вызовом и применением (принятая ревизия
+          // пришла позже старта «Мира»). Один раз повторяем этап по актуальному
+          // тексту, а не останавливаем весь прогон.
+          let worldRetried = false;
+          for (;;) {
           // Версия текста на старте «Мира»: ответ относится к ней. Если автор
           // правил главу, пока модель думала, дифф применять нельзя — он опишет
           // уже не тот текст. У ревизии та же проверка есть; здесь она раньше
@@ -1447,6 +1452,15 @@ export function useContinuousGeneration(
             }
             const contentAfterWorld = getChapter()?.content ?? '';
             if (isWorldDiffStale(contentBeforeWorld, contentAfterWorld)) {
+              if (!worldRetried) {
+                worldRetried = true;
+                pushRunEvent({
+                  kind: 'warning',
+                  text: `Текст главы изменился во время «Мира» — повторяем по текущему тексту · глава ${chapterNumber}`,
+                  chapterNumber,
+                });
+                continue;
+              }
               failedStages.add(stage.id);
               timelineRef.current = markStageFinished(
                 timelineRef.current,
@@ -1477,6 +1491,8 @@ export function useContinuousGeneration(
               passportAppliedByWorld = true;
             }
             worldApplied = true;
+          }
+          break;
           }
           break;
         }
