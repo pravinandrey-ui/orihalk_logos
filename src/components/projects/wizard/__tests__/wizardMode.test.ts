@@ -1,23 +1,61 @@
 import { describe, expect, it } from 'vitest';
-import { COLLECTION_FULL_STEPS, modeToSteps, stepsForKind } from '../wizardMode';
+import {
+  FULL_STORY_STEPS,
+  WIZARD_MODES,
+  modeToSteps,
+  stepsForKind,
+  stepsToMode,
+} from '../wizardMode';
+import { orderWizardSteps } from '../../setupWizardConfig';
 
-/**
- * Стартовый состав этапов. Для сборника в «ИИ пишет» он обязан совпадать с
- * профилем `collection-full` (план → текст → критика → ревизия → мир), иначе
- * рекомендованный набор из `workTypes` не применяется.
- */
+/** Стартовый состав этапов: полный контур «ИИ пишет» для всех новых проектов. */
+describe('modeToSteps', () => {
+  it('«ИИ пишет» даёт полный контур: план, текст, критика, ревизия, мир', () => {
+    expect(modeToSteps('ai')).toEqual(['plan', 'text', 'critique', 'revision', 'world']);
+  });
+
+  it('«Мир» в полном контуре последний, от любого порядка входа', () => {
+    const full = modeToSteps('ai');
+    expect(full[full.length - 1]).toBe('world');
+    expect(orderWizardSteps([...full].reverse())).toEqual(full);
+  });
+
+  it('возвращается копия: правка списка не меняет дефолт и плитку режима', () => {
+    const steps = modeToSteps('ai');
+    steps.pop();
+    expect(FULL_STORY_STEPS).toEqual(['plan', 'text', 'critique', 'revision', 'world']);
+    expect(WIZARD_MODES.find(mode => mode.id === 'ai')?.steps).toEqual(FULL_STORY_STEPS);
+    expect(modeToSteps('ai')).toEqual(FULL_STORY_STEPS);
+  });
+
+  it('явные режимы «Помощники» и «Я пишу сам» не меняются', () => {
+    expect(modeToSteps('assist')).toEqual(['plan', 'critique', 'revision', 'world']);
+    expect(modeToSteps('self')).toEqual(['world']);
+  });
+});
+
+/** Тип больше не задаёт короткий контур. */
 describe('stepsForKind', () => {
-  it('сборник в «ИИ пишет» получает полный профиль рассказа', () => {
-    expect(stepsForKind('collection', 'ai')).toEqual(COLLECTION_FULL_STEPS);
+  it('книга, рассказ и сборник в «ИИ пишет» стартуют с полного контура', () => {
+    for (const kind of ['book', 'story', 'collection'] as const) {
+      expect(stepsForKind(kind, 'ai')).toEqual(FULL_STORY_STEPS);
+    }
   });
 
-  it('книга и рассказ остаются на коротком контуре режима', () => {
-    expect(stepsForKind('book', 'ai')).toEqual(modeToSteps('ai'));
-    expect(stepsForKind('story', 'ai')).toEqual(modeToSteps('ai'));
+  it('режим сильнее типа: помощники и «я пишу сам» не получают прозу', () => {
+    for (const kind of ['book', 'story', 'collection'] as const) {
+      expect(stepsForKind(kind, 'assist')).toEqual(modeToSteps('assist'));
+      expect(stepsForKind(kind, 'self')).toEqual(['world']);
+    }
+  });
+});
+
+describe('stepsToMode', () => {
+  it('полный контур опознаётся как «ИИ пишет»', () => {
+    expect(stepsToMode(FULL_STORY_STEPS)).toBe('ai');
   });
 
-  it('помощники и «я пишу сам» не получают прозу сборника', () => {
-    expect(stepsForKind('collection', 'assist')).toEqual(modeToSteps('assist'));
-    expect(stepsForKind('collection', 'self')).toEqual(modeToSteps('self'));
+  it('старый контур из трёх этапов не выдаёт явный режим', () => {
+    expect(stepsToMode(['plan', 'text', 'world'])).toBeNull();
   });
 });

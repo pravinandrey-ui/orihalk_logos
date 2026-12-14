@@ -6,15 +6,25 @@
  * переключается, тоста нет. Пустая форма черновик не создаёт: мусор в списке
  * книг не нужен.
  *
+ * Дебаунс только у набора текста. Дискретные решения — шаг мастера, состав
+ * этапов, каналы и режимы — пишутся сразу: раньше они жили в окне 800 мс, и
+ * перезагрузка в это окно возвращала прежний шаг и прежние этапы. Перед уходом
+ * со страницы отложенный ввод досылается принудительно.
+ *
  * Запись идёт только через стор (`saveWizardDraft`) — второго пути записи нет.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useBookStore } from '../../../stores/useBookStore';
 import { getBookById } from '../../../utils/storage';
+import { flushStorage } from '../../../utils/storage/index';
 import type { WizardDraft, WizardDraftFields } from '../../../types/wizardDraft';
-import { isWizardDraftMeaningful, toWizardDraft } from './wizardDraft';
+import {
+  isWizardDraftMeaningful,
+  toWizardDraft,
+  wizardDecisionSignature,
+} from './wizardDraft';
 
-/** Пауза после последнего нажатия, прежде чем писать черновик. */
+/** Пауза после последнего нажатия, перед записью набираемого текста. */
 export const WIZARD_SAVE_DEBOUNCE_MS = 800;
 
 interface UseWizardDraftBookArgs {
@@ -23,7 +33,7 @@ interface UseWizardDraftBookArgs {
   resumeBookId?: string;
   /** Значимые поля мастера в форме черновика. */
   draft: WizardDraftFields;
-  /** Текущий шаг мастера — он же «шаг N из 5» в карточке. */
+  /** Текущий шаг мастера — он же «шаг N из 4» в карточке. */
   step: number;
 }
 
@@ -79,24 +89,59 @@ export function useWizardDraftBook({
   // до срабатывания.
   const latestRef = useRef({ draft, step });
   latestRef.current = { draft, step };
-  const signature = JSON.stringify(draft);
+
+  /** Единственная запись черновика: и по таймеру, и при уходе со страницы. */
+  const persistDraft = useCallback(() => {
+    const { draft: latest, step: latestStep } = latestRef.current;
+    if (!isWizardDraftMeaningful(latest)) return;
+    const id = useBookStore
+      .getState()
+      .saveWizardDraft(draftIdRef.current, toWizardDraft(latest, latestStep));
+    // `null` — названия ещё нет, книги-черновика не существует.
+    if (id && draftIdRef.current !== id) {
+      draftIdRef.current = id;
+      setDraftBookId(id);
+    }
+    if (id) setSavedAt(Date.now());
+  }, []);
+
+  const decision = wizardDecisionSignature(draft, step);
+  const decisionRef = useRef(decision);
+  const signature = JSON.stringify({ draft, step });
 
   useEffect(() => {
     if (!open || !meaningful) return;
-    const timer = window.setTimeout(() => {
-      const { draft: latest, step: latestStep } = latestRef.current;
-      const id = useBookStore
-        .getState()
-        .saveWizardDraft(draftIdRef.current, toWizardDraft(latest, latestStep));
-      // `null` — названия ещё нет, книги-черновика не существует.
-      if (id && draftIdRef.current !== id) {
-        draftIdRef.current = id;
-        setDraftBookId(id);
-      }
-      if (id) setSavedAt(Date.now());
-    }, WIZARD_SAVE_DEBOUNCE_MS);
+    if (decisionRef.current !== decision) {
+      // Шаг, этапы или канал — дискретное действие: пишем сразу, без окна
+      // дебаунса, которое перезагрузка успевала съесть.
+      decisionRef.current = decision;
+      persistDraft();
+      return;
+    }
+    const timer = window.setTimeout(persistDraft, WIZARD_SAVE_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [open, meaningful, signature]);
+  }, [open, meaningful, signature, decision, persistDraft]);
+
+  // Перезагрузка/Electron-reload убивает таймер вместе со страницей: досылаем
+  // отложенный ввод в хранилище по тем же сигналам, что и редактор главы.
+  useEffect(() => {
+    if (!open) return;
+    const flush = () => {
+      persistDraft();
+      void flushStorage();
+    };
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('beforeunload', flush);
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('beforeunload', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [open, persistDraft]);
 
   const other = bookList.find(meta => meta.wizardDraft && meta.id !== draftBookId);
 

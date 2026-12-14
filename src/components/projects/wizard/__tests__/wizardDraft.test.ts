@@ -4,7 +4,10 @@ import {
   fromWizardDraft,
   isWizardDraftMeaningful,
   toWizardDraft,
+  wizardDecisionSignature,
+  wizardTypedSignature,
 } from '../wizardDraft';
+import { modeToSteps } from '../wizardMode';
 import { DEFAULT_CHAPTER_WORD_RANGE } from '../../../../utils/chapterVolume';
 import type { WizardDraft, WizardDraftFields } from '../../../../types/wizardDraft';
 
@@ -32,7 +35,7 @@ function fields(overrides: Partial<WizardDraftFields> = {}): WizardDraftFields {
     defaultProvider: 'deepseek',
     fallbackProvider: 'none',
     tempPreset: 'balanced',
-    steps: ['plan', 'text', 'world'],
+    steps: modeToSteps('ai'),
     pauseBetweenChapters: true,
     generateStructure: true,
     startNow: false,
@@ -76,7 +79,27 @@ describe('toWizardDraft / fromWizardDraft', () => {
   it('черновик читается тем же составом полей', () => {
     const restored = fromWizardDraft(toWizardDraft(fields({ title: 'Тихий город' }), 3, 42));
     expect(restored?.title).toBe('Тихий город');
-    expect(restored?.steps).toEqual(['plan', 'text', 'world']);
+    expect(restored?.steps).toEqual(modeToSteps('ai'));
+  });
+
+  it('запись без поля steps получает текущий полный дефолт «ИИ пишет»', () => {
+    const partial = {
+      version: 3,
+      step: 0,
+      savedAt: 0,
+      fields: { ...fields(), steps: undefined },
+    } as unknown as WizardDraft;
+    expect(fromWizardDraft(partial)?.steps).toEqual(modeToSteps('ai'));
+  });
+
+  it('старый черновик с тремя этапами не переписывается новым дефолтом', () => {
+    const old = {
+      version: 3,
+      step: 2,
+      savedAt: 0,
+      fields: fields({ steps: ['plan', 'text', 'world'] }),
+    } as WizardDraft;
+    expect(fromWizardDraft(old)?.steps).toEqual(['plan', 'text', 'world']);
   });
 
   it('версия схемы — 3, и набор промптов со своими агентами переживает round-trip', () => {
@@ -128,6 +151,37 @@ describe('toWizardDraft / fromWizardDraft', () => {
     expect(restored?.promptSetOverride).toBeNull();
     expect(restored?.customStages).toEqual([]);
     expect(restored?.stageModes.plan).toBeTruthy();
+  });
+});
+
+describe('подписи автосохранения', () => {
+  it('смена шага — дискретное решение, а не набор текста', () => {
+    const base = fields({ title: 'Тихий город' });
+    expect(wizardDecisionSignature(base, 2)).not.toBe(wizardDecisionSignature(base, 3));
+    expect(wizardTypedSignature(base)).toBe(wizardTypedSignature(base));
+  });
+
+  it('смена этапов и канала — дискретное решение', () => {
+    const base = fields();
+    const changed = fields({
+      steps: ['plan', 'text', 'critique', 'revision', 'world'],
+      stageModePreset: 'premium',
+      stageModes: {
+        plan: 'api',
+        text: 'api',
+        world: 'api',
+        critique: 'api',
+        revision: 'api',
+      },
+    });
+    expect(wizardDecisionSignature(changed, 2)).not.toBe(wizardDecisionSignature(base, 2));
+  });
+
+  it('набор текста меняет только текстовую подпись: для него остаётся дебаунс', () => {
+    const base = fields({ title: 'Тихий город' });
+    const typed = fields({ title: 'Тихий город и море' });
+    expect(wizardTypedSignature(typed)).not.toBe(wizardTypedSignature(base));
+    expect(wizardDecisionSignature(typed, 2)).toBe(wizardDecisionSignature(base, 2));
   });
 });
 

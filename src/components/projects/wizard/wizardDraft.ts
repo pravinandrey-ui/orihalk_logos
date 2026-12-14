@@ -10,6 +10,7 @@ import { sessionOrDefaultChannel } from '../../../utils/launchChannel';
 import type { GenerationStepId } from '../../../types/book';
 import type { StageMode } from '../../../types/pipeline';
 import type { WizardDraft, WizardDraftFields } from '../../../types/wizardDraft';
+import { modeToSteps } from './wizardMode';
 
 /**
  * Версия схемы черновика: несовпавшую запись просто не восстанавливаем.
@@ -99,7 +100,9 @@ export function fromWizardDraft(draft: WizardDraft | undefined): WizardDraftFiel
     briefRaw: fields.briefRaw ?? '',
     creativeBrief: fields.creativeBrief ?? null,
     chapterWordRange: fields.chapterWordRange ?? { ...DEFAULT_CHAPTER_WORD_RANGE },
-    steps: fields.steps ?? ['plan', 'text', 'world'],
+    // Старые черновики со своим составом читаются как есть; только запись без
+    // поля `steps` получает текущий дефолт «ИИ пишет» — полный контур.
+    steps: fields.steps ?? modeToSteps('ai'),
     // Поля v3 читаются терпимо: запись без них (или с частичным набором) не
     // роняет мастер, а получает нейтральные значения сессии.
     promptSetOverride: fields.promptSetOverride ?? null,
@@ -112,6 +115,36 @@ export function fromWizardDraft(draft: WizardDraft | undefined): WizardDraftFiel
       customToneInstructions: fields.style?.customToneInstructions ?? '',
     },
   };
+}
+
+/**
+ * Подпись набираемых текстов: меняется на каждом нажатии, поэтому её запись
+ * идёт с дебаунсом — иначе черновик писался бы на каждую клавишу.
+ */
+export function wizardTypedSignature(fields: WizardDraftFields): string {
+  return JSON.stringify([
+    fields.title,
+    fields.synopsis,
+    fields.briefRaw,
+    fields.style.customToneInstructions,
+  ]);
+}
+
+/**
+ * Подпись дискретных решений: шаг мастера, состав этапов, каналы, режимы, тип.
+ *
+ * Такое изменение — одно действие автора, и оно пишется сразу, без дебаунса:
+ * иначе перезагрузка в окне 800 мс теряла последний шаг и выбранные этапы.
+ */
+export function wizardDecisionSignature(fields: WizardDraftFields, step: number): string {
+  return JSON.stringify({
+    ...fields,
+    title: undefined,
+    synopsis: undefined,
+    briefRaw: undefined,
+    style: undefined,
+    step,
+  });
 }
 
 /** Шаг возврата: не выходим за пределы мастера при испорченном черновике. */

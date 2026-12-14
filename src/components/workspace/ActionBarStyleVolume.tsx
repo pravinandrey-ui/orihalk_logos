@@ -39,7 +39,7 @@ function useVolumeSettings() {
     if (!book) return;
     store.updateGenerationConfig({
       ...(book.generationConfig ?? {
-        steps: ['plan', 'text', 'world'],
+        steps: ['plan', 'text', 'critique', 'revision', 'world'],
         targetChapterCount: 5,
         pauseBetweenChapters: true,
       }),
@@ -57,7 +57,7 @@ function useVolumeSettings() {
     const clamped = Math.max(1, Math.min(max, parseInt(raw, 10) || 1));
     store.updateGenerationConfig({
       ...(book.generationConfig ?? {
-        steps: ['plan', 'text', 'world'],
+        steps: ['plan', 'text', 'critique', 'revision', 'world'],
         targetChapterCount: 5,
         pauseBetweenChapters: true,
       }),

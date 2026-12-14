@@ -60,10 +60,20 @@ describe('getAdaptedAgentIds', () => {
 describe('hasBookPipelineChanges', () => {
   const base: Pipeline = DEFAULT_PIPELINE;
 
+  it('не теряет модель этапа, резерв или температуру при совпадении состава с пресетом', () => {
+    const route = { provider: 'opencodeGo', model: 'deepseek-v4.1-flash' } as const;
+    for (const override of [{ model: route }, { fallbackModel: route }, { temperature: 0 }]) {
+      const stages = base.stages.map(stage => stage.id === 'text' ? { ...stage, ...override } : stage);
+      expect(hasBookPipelineChanges(stages, base)).toBe(true);
+    }
+  });
+
   it('reports no change when wizard defaults match the preset', () => {
     const stages: PipelineStage[] = [
       makeStage({ id: 'plan', agentId: 'outliner', kind: 'plan', icon: 'plan' }),
       makeStage({ id: 'text', agentId: 'writer', kind: 'prose', icon: 'pen' }),
+      makeStage({ id: 'critique', agentId: 'critic', kind: 'analysis', icon: 'star' }),
+      makeStage({ id: 'revision', agentId: 'reviser', kind: 'revision', icon: 'wand' }),
       makeStage({ id: 'world', agentId: 'entityExtractor', kind: 'world', icon: 'globe' }),
     ];
     expect(hasBookPipelineChanges(stages, base)).toBe(false);
@@ -82,6 +92,8 @@ describe('hasBookPipelineChanges', () => {
     const apiWithChat: PipelineStage[] = [
       makeStage({ id: 'plan', agentId: 'outliner', kind: 'plan', icon: 'plan', mode: 'api', externalChatId: 'kimi' }),
       makeStage({ id: 'text', agentId: 'writer', kind: 'prose', icon: 'pen' }),
+      makeStage({ id: 'critique', agentId: 'critic', kind: 'analysis', icon: 'star' }),
+      makeStage({ id: 'revision', agentId: 'reviser', kind: 'revision', icon: 'wand' }),
       makeStage({ id: 'world', agentId: 'entityExtractor', kind: 'world', icon: 'globe' }),
     ];
     expect(hasBookPipelineChanges(apiWithChat, base)).toBe(false);

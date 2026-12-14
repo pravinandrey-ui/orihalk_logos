@@ -149,8 +149,8 @@ export const DEFAULT_PIPELINE_ID = 'default';
 
 export const DEFAULT_PIPELINE: Pipeline = {
   id: DEFAULT_PIPELINE_ID,
-  name: 'План, текст, мир',
-  description: 'Короткий контур: проверки и правки выключены — включаются в конструкторе',
+  name: 'План, текст, критика, ревизия, мир',
+  description: 'Проверка и правка текста до обновления Библии мира',
   stages: [
     {
       id: 'plan',
@@ -176,7 +176,7 @@ export const DEFAULT_PIPELINE: Pipeline = {
       kind: 'analysis',
       label: 'Критика',
       icon: 'star',
-      enabled: false,
+      enabled: true,
       mode: 'api',
     },
     {
@@ -185,7 +185,7 @@ export const DEFAULT_PIPELINE: Pipeline = {
       kind: 'revision',
       label: 'Ревизия',
       icon: 'wand',
-      enabled: false,
+      enabled: true,
       mode: 'api',
     },
     {

@@ -95,6 +95,18 @@ describe('validatePipeline', () => {
     expect(codes([healthy[0]])).toContain('no-prose-stage');
   });
 
+  it('rejects writing without a plan stage — the truncated series path', () => {
+    const text = healthy.find(stage => stage.kind === 'prose')!;
+    const world = healthy.find(stage => stage.kind === 'world')!;
+    const issue = validatePipeline([text, world], configs).issues.find(
+      item => item.code === 'no-plan-stage'
+    );
+    expect(issue?.severity).toBe('error');
+    // «Я пишу сам» без прозы остаётся легальным контуром помощников.
+    const analysis = healthy.find(stage => stage.kind === 'analysis');
+    expect(codes(analysis ? [analysis] : [])).not.toContain('no-plan-stage');
+  });
+
   it('warns about plan after prose and world before the text-changing stage', () => {
     const issueCodes = codes([
       stage({ id: 't', agentId: 'writer', kind: 'prose', label: 'Текст' }),

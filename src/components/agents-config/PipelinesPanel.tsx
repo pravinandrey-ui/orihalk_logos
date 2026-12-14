@@ -226,7 +226,7 @@ export const PipelinesPanel: React.FC = () => {
     setScope('global');
     useBookStore.getState().updateGenerationConfig({
       ...(currentBook.generationConfig || {
-        steps: ['plan', 'text', 'world'],
+        steps: ['plan', 'text', 'critique', 'revision', 'world'],
         targetChapterCount: 5,
         pauseBetweenChapters: true,
       }),

@@ -326,6 +326,17 @@ export function validatePipeline(
     }
   }
 
+  // 8b. Проза без плана — усечённый контур: писатель получает сразу текст
+  // задания и повторяет шаблон прошлой главы. «Я пишу сам» сюда не попадает:
+  // там прозы нет вовсе, и ветка выше уже назвала это контуром помощников.
+  if (enabledKinds.includes('prose') && !enabledKinds.includes('plan')) {
+    push(
+      'no-plan-stage',
+      'error',
+      'Этап «План» отсутствует: глава уйдёт в текст без плана и повторит прошлую. Добавьте «План» или выберите полный контур.'
+    );
+  }
+
   // 9. Порядок этапов.
   const firstProse = enabled.findIndex(stage => stage.kind === 'prose');
   const firstPlan = enabled.findIndex(stage => stage.kind === 'plan');

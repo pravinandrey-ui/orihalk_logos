@@ -327,7 +327,7 @@ const MIN_TARGET_CHAPTERS = 1;
 const MAX_TARGET_CHAPTERS = 200;
 
 /** Шаги генерации по умолчанию, если у источника их нет (как в мастере настройки). */
-const DEFAULT_CONTINUATION_STEPS: GenerationStepId[] = ['plan', 'text', 'world'];
+const DEFAULT_CONTINUATION_STEPS: GenerationStepId[] = ['plan', 'text', 'critique', 'revision', 'world'];
 
 function normalizeTargetChapterCount(value: unknown, fallback: number): number {
   const n = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : fallback;
@@ -355,7 +355,7 @@ export function buildContinuationSeed(
 
   const generationConfig: BookGenerationConfig = {
     ...(sourceConfig || {}),
-    steps: sourceConfig?.steps?.length ? sourceConfig.steps : DEFAULT_CONTINUATION_STEPS,
+    steps: [...DEFAULT_CONTINUATION_STEPS],
     targetChapterCount,
     pauseBetweenChapters: sourceConfig?.pauseBetweenChapters ?? false,
     channel,

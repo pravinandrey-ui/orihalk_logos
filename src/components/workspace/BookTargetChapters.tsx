@@ -59,7 +59,7 @@ export const BookTargetChapters: React.FC<{
     if (clamped === book.generationConfig?.targetChapterCount) return;
     updateGenerationConfig({
       ...(book.generationConfig ?? {
-        steps: ['plan', 'text', 'world'],
+        steps: ['plan', 'text', 'critique', 'revision', 'world'],
         targetChapterCount: clamped,
         pauseBetweenChapters: true,
       }),

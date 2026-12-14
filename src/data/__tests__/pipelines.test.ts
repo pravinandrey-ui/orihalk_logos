@@ -17,8 +17,8 @@ const byId = (id: string) => BUILTIN_PIPELINES.find(pipeline => pipeline.id === 
 /** Ожидаемые имена и описания — таблица из плана, а не «как получилось». */
 const EXPECTED: Record<string, { name: string; description: string }> = {
   default: {
-    name: 'План, текст, мир',
-    description: 'Короткий контур: проверки и правки выключены — включаются в конструкторе',
+    name: 'План, текст, критика, ревизия, мир',
+    description: 'Проверка и правка текста до обновления Библии мира',
   },
   fast: {
     name: 'План и текст',
@@ -96,7 +96,8 @@ describe('встроенные пресеты', () => {
     expect(byId('free').stages.every(stage => stage.mode === 'external')).toBe(true);
   });
 
-  it('«План, текст, мир» и «Премиум» не изменились по составу', () => {
+  it('базовый и премиум-пресеты включают полный состав', () => {
+    expect(byId('default').stages.every(stage => stage.enabled)).toBe(true);
     expect(byId('default').stages.map(stage => stage.id)).toEqual(
       DEFAULT_PIPELINE.stages.map(stage => stage.id)
     );

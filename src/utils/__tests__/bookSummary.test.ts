@@ -295,7 +295,7 @@ describe('buildContinuationSeed', () => {
     expect(seed.continuedFrom).toEqual({ bookId: 'book-7', title: 'Чёрный маяк' });
     expect(seed.generationConfig?.targetChapterCount).toBe(8);
     expect(seed.generationConfig?.channel).toBe('api');
-    expect(seed.generationConfig?.steps).toEqual(['plan', 'text']);
+    expect(seed.generationConfig?.steps).toEqual(['plan', 'text', 'critique', 'revision', 'world']);
     expect(seed.generationConfig?.pauseBetweenChapters).toBe(true);
   });
 

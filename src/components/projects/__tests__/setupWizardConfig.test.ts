@@ -10,6 +10,7 @@ import {
   mergeGenreStageHint,
   orderWizardSteps,
 } from '../setupWizardConfig';
+import { modeToSteps } from '../wizard/wizardMode';
 import { contourForPromptSet } from '../../../data/genreSets';
 import { BUILTIN_PIPELINES } from '../../../data/pipelines';
 import type { GenerationStepId } from '../../../types/book';
@@ -22,6 +23,13 @@ describe('шаги мастера', () => {
 
   it('порядок этапов заканчивается «Миром»', () => {
     expect(WIZARD_STEP_ORDER[WIZARD_STEP_ORDER.length - 1]).toBe('world');
+  });
+
+  it('полный дефолт «ИИ пишет» уже упорядочен и заканчивается «Миром»', () => {
+    const full = modeToSteps('ai');
+    expect(full).toEqual(['plan', 'text', 'critique', 'revision', 'world']);
+    expect(orderWizardSteps([...full].reverse())).toEqual(full);
+    expect(full[full.length - 1]).toBe('world');
   });
 });
 

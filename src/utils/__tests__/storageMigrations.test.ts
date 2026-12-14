@@ -19,6 +19,22 @@ import { initialPipelines } from '../../stores/usePipelineStore';
 import { STORAGE_KEYS, bookKey } from '../storageKeys';
 import { readPath } from '../jsonValue';
 
+it('v11 включает критику и ревизию только в неизменённом базовом пресете', () => {
+  const preset = initialPipelines.find(p => p.id === 'default')!;
+  const old = {
+    ...preset, name: 'План, текст, мир',
+    stages: preset.stages.map(stage => ({
+      ...stage, enabled: !['critique', 'revision'].includes(stage.id),
+    })),
+  };
+  const migrate = () => migratePipelines({ pipelines: [old] }, 10, initialPipelines).pipelines[0];
+  expect(migrate().stages.filter(stage => stage.enabled).map(stage => stage.id))
+    .toEqual(['plan', 'text', 'critique', 'revision', 'world']);
+  old.stages[1].temperature = 0;
+  expect(migrate().stages[1].temperature).toBe(0);
+  expect(migrate().stages[2].enabled).toBe(false);
+});
+
 describe('реестр ключей', () => {
   it('все живые ключи — под текущим брендом', () => {
     expect(STORAGE_KEYS.booksIndex).toBe('orichalc-logos-books-index');
@@ -45,7 +61,7 @@ describe('версии схем', () => {
     // пресеты стали неизменяемыми), итерация 145 — до 8 («Глубокий» = восемь
     // этапов), итерация 148 — до 9 (человеческие имена и описания), v10 —
     // «Лёгкий 20/80» появляется аддитивно у старых установок.
-    expect(PIPELINES_SCHEMA_VERSION).toBe(10);
+    expect(PIPELINES_SCHEMA_VERSION).toBe(11);
     expect(API_STATS_SCHEMA_VERSION).toBe(4);
     expect(LIBRARY_SCHEMA_VERSION).toBe(3);
   });
@@ -135,7 +151,7 @@ describe('миграция пайплайнов v2 -> v3', () => {
       'Мой классический (копия)'
     );
     expect(migrated.pipelines.find(pipeline => pipeline.id === 'default')?.name).toBe(
-      'План, текст, мир'
+      'План, текст, критика, ревизия, мир'
     );
   });
 

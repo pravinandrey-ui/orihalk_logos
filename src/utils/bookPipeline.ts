@@ -32,7 +32,7 @@ function effectiveExternalChat(stage: PipelineStage): string | null {
  * Отличается ли пайплайн, собранный мастером, от базового глобального пресета.
  *
  * Сравниваются только per-book настройки этапов: режим, внешний чат, флаг
- * `enabled`, per-book override промпта и относительный порядок/состав этапов.
+ * `enabled`, модели, температура, промпт и относительный порядок/состав этапов.
  * Если разницы нет — книге не нужен свой пайплайн, и она остаётся на глобальном
  * пресете (иначе ломается выбор пресетов в конструкторе).
  */
@@ -44,10 +44,16 @@ export function hasBookPipelineChanges(stages: PipelineStage[], base: Pipeline):
     // Свой этап (агент вне пресета) пресет описать не может.
     if (!baseStage) return true;
     if (stage.agentId !== baseStage.agentId) return true;
+    if (stage.temperature !== baseStage.temperature) return true;
+    for (const key of ['model', 'fallbackModel'] as const) {
+      if (stage[key]?.provider !== baseStage[key]?.provider || stage[key]?.model !== baseStage[key]?.model) {
+        return true;
+      }
+    }
     if (stage.enabled !== baseStage.enabled) return true;
     if (stageMode(stage) !== stageMode(baseStage)) return true;
     if (effectiveExternalChat(stage) !== effectiveExternalChat(baseStage)) return true;
-    if ((stage.systemPromptOverride || '').trim().length > 0) return true;
+    if ((stage.systemPromptOverride ?? '').trim() !== (baseStage.systemPromptOverride ?? '').trim()) return true;
   }
 
   // Относительный порядок общих этапов: перестановка в мастере — тоже разница.

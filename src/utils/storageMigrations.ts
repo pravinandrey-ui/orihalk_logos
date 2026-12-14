@@ -52,7 +52,7 @@ export const THEME_SCHEMA_VERSION = 1;
  *     Меняются только `name`/`description` встроенных id: этапы, `workTypes` и
  *     копии `<id>_copy` не трогаются — правки автора живут в копиях с v7.
  */
-export const PIPELINES_SCHEMA_VERSION = 10;
+export const PIPELINES_SCHEMA_VERSION = 11;
 /**
  * v4: расход считается по книге (`byBook`) и вызовы получают метку `bookId`.
  */
@@ -85,6 +85,7 @@ function stageSignature(stage: PipelineStage): string {
     stage.model?.model ?? '',
     stage.fallbackModel?.provider ?? '',
     stage.fallbackModel?.model ?? '',
+    stage.temperature ?? null,
   ]);
 }
 
@@ -258,6 +259,15 @@ export function migratePipelines(
     const canonical = canonicalById.get(pipeline.id);
     if (!canonical) {
       restored.push(pipeline);
+      continue;
+    }
+    // v11: включаем проверку и ревизию только у штатной тройки v10.
+    if (version < 11 && pipeline.id === DEFAULT_PIPELINE_ID &&
+        pipeline.name === 'План, текст, мир' &&
+        samePresetStages(pipeline.stages, canonical.stages.map(stage => ({
+          ...stage, enabled: stage.id !== 'critique' && stage.id !== 'revision',
+        })))) {
+      restored.push(structuredClone(canonical));
       continue;
     }
     const stagesDiverge = !samePresetStages(pipeline.stages, canonical.stages);

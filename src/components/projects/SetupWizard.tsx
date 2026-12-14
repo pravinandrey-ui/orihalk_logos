@@ -27,6 +27,7 @@ import {
 } from '../../utils/collectionDefaults';
 import {
   CreativeBrief,
+  countRecognizedComponents,
   missingHighLeverageComponents,
   parseCreativeBrief,
 } from '../../types/creativeBrief';
@@ -80,7 +81,7 @@ import { CustomStyleWizard } from '../style/CustomStyleWizard';
 import { useMannerSelection, type MannerValue } from '../style/useMannerSelection';
 import { askConfirm } from '../../utils/confirmAction';
 
-/** Стартовый состав этапов: режим «ИИ пишет» задаёт его в одном месте. */
+/** Стартовый состав этапов: полный контур «ИИ пишет» задаётся в одном месте. */
 const WIZARD_INITIAL_STEPS = modeToSteps('ai');
 
 interface SetupWizardProps {
@@ -149,6 +150,22 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
   // Замысел пришёл из «Придумать с ИИ»: на шаге «Запуск» он уже разобран, поэтому
   // блок проработки свёрнут в строку, а не спрятан.
   const [briefFromIdea, setBriefFromIdea] = useState(false);
+  /**
+   * Разобранный замысел на момент чтения — не состояние с задержкой 500 мс.
+   *
+   * `ExternalChatAssist` показывает счётчик по живому тексту и кладёт разбор в
+   * состояние с дебаунсом, поэтому быстрый клик «Создать» видел старый
+   * `creativeBrief` и спрашивал «Замысел не разобран» рядом с «распознан».
+   * Парсер тот же, что и у счётчика; пустое поле оставляет замысел из идеи или
+   * введённый вручную — мы его не перетираем.
+   */
+  const briefForSave = useMemo<CreativeBrief | null>(() => {
+    if (!briefRaw.trim()) return creativeBrief;
+    const parsed = parseCreativeBrief(briefRaw);
+    if (countRecognizedComponents(parsed) > 0) return parsed;
+    // Неразобраный ввод не стирает замысел из идеи — он остаётся в книге.
+    return briefFromIdea ? creativeBrief : null;
+  }, [briefRaw, creativeBrief, briefFromIdea]);
 
   // Шаг 2 — Объём и план
   const [targetChapterCount, setTargetChapterCount] = useState(5);
@@ -485,14 +502,10 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     setSteps(stepsForKind(kind, next));
   };
 
-  // Смена типа — другой стартовый состав: сборник получает полный профиль
-  // рассказа. Режим при этом не трогаем — его выбирает автор.
-  const previousKindRef = useRef(kind);
-  useEffect(() => {
-    if (previousKindRef.current === kind) return;
-    previousKindRef.current = kind;
-    setSteps(stepsForKind(kind, mode));
-  }, [kind, mode]);
+  // Смена типа больше не меняет состав этапов: полный контур «ИИ пишет»
+  // одинаков для книги, рассказа и сборника, а помощники и «Я пишу сам»
+  // задаются режимом. Ручной выбор этапов и каналов не перезаписываем — в том
+  // числе при восстановлении черновика с другим типом.
 
   // Любое изменение состава нормализует порядок: «Мир» остаётся последним.
   const toggleStep = (s: GenerationStepId) =>
@@ -591,7 +604,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
       selectedAuthors,
       tone,
       briefRaw,
-      creativeBrief,
+      creativeBrief: briefForSave,
       targetChapterCount,
       outlineMode,
       storyCount,
@@ -835,7 +848,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     // Сырой замысел без разбора не уходит в книгу: структура из него не
     // соберётся, и автор получит пустую книгу при непустом поле. Спрашиваем —
     // вернуться и разобрать или создать без замысла.
-    if (briefRaw.trim() && !creativeBrief) {
+    if (briefRaw.trim() && !briefForSave) {
       const confirmed = await askConfirm({
         title: 'Замысел не разобран',
         description:
@@ -846,9 +859,9 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     }
     // Красная зона входа: бриф есть, но механизм/правила/цена/игра пусты.
     // Не блокируем, а называем цену: архитектор заполнит пустоты клише.
-    // Разбор идёт с задержкой; на финальном клике читаем сырой текст сами,
-    // чтобы гейт не сработал по прошлой версии брифа.
-    const briefForGate = briefRaw.trim() ? parseCreativeBrief(briefRaw) : creativeBrief;
+    // Разбор в состоянии приходит с задержкой, поэтому и гейт, и завершение
+    // читают один и тот же живой разбор (`briefForSave`), а не прошлый бриф.
+    const briefForGate = briefForSave;
     const missingHighLeverage = briefForGate
       ? missingHighLeverageComponents(briefForGate)
       : [];
