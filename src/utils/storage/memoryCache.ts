@@ -25,9 +25,11 @@ export const DOCUMENT_WRITE_DEBOUNCE_MS = 500;
 /** Потолок отложенной записи: длинная серия правок всё равно уходит на диск. */
 const MAX_WRITE_DEBOUNCE_MS = 4000;
 
-interface CacheWriteState {
-  /** Сколько записей ещё не улетело в драйвер. */
+export interface CacheWriteState {
+  /** Сколько записей ещё не улетело в драйвер: KV + книги + удаления областей. */
   pending: number;
+  /** Сброс уже снял очередь, но драйвер ещё не подтвердил запись. */
+  flushing: boolean;
   /** Ошибка последнего сброса (квота, недоступный диск) — для плашки предупреждения. */
   error: unknown;
 }
@@ -75,6 +77,8 @@ let lastError: unknown = null;
 let lastFlushAt: number | null = null;
 /** Сколько раз подряд сброс упал — ограничивает авто-повторы, чтобы не крутить цикл. */
 let flushFailureCount = 0;
+/** Идёт запись в драйвер (подтверждения ещё нет): «Сохранено» пока рано. */
+let flushing = false;
 
 function notify(): void {
   for (const listener of [...listeners]) {
@@ -129,11 +133,21 @@ export function subscribeMemoryCache(listener: Listener): () => void {
  * пока значения не изменились: React сравнивает снапшоты через `Object.is`, и
  * новый объект на каждый вызов уводит индикатор сохранения в бесконечный ререндер.
  */
-let writeState: CacheWriteState = { pending: 0, error: null };
+let writeState: CacheWriteState = { pending: 0, flushing: false, error: null };
+
+/** Всё, что ещё не подтверждено драйвером — включая записи рукописи. */
+function queuedWriteCount(): number {
+  return pending.size + recordPending.size + recordScopeRemovals.size + deferredRemovals.size;
+}
 
 export function getCacheWriteState(): CacheWriteState {
-  if (writeState.pending !== pending.size || writeState.error !== lastError) {
-    writeState = { pending: pending.size, error: lastError };
+  const count = queuedWriteCount();
+  if (
+    writeState.pending !== count ||
+    writeState.flushing !== flushing ||
+    writeState.error !== lastError
+  ) {
+    writeState = { pending: count, flushing, error: lastError };
   }
   return writeState;
 }
@@ -188,6 +202,7 @@ export function detachDriver(): void {
   lastError = null;
   lastFlushAt = null;
   flushFailureCount = 0;
+  flushing = false;
 }
 
 /** API записей подключённого драйвера (`null` до `initStorage` / без поддержки). */
@@ -519,139 +534,149 @@ async function flushOnce(): Promise<void> {
     return;
   }
 
-  pending.clear();
-  recordPending.clear();
-  recordScopeRemovals.clear();
-  firstDirtyAt = null;
+  // Очередь уже снята, но драйвер ещё не подтвердил запись: индикатор обязан
+  // оставаться в «Сохранение…» и в этот зазор, иначе «Сохранено» появляется
+  // до того, как данные реально легли на диск.
+  flushing = true;
   notify();
+  try {
+    pending.clear();
+    recordPending.clear();
+    recordScopeRemovals.clear();
+    firstDirtyAt = null;
+    notify();
 
-  let failure: unknown = null;
-  // Ошибка именно записей книги: от неё зависит удаление старого монолита.
-  let recordFailure: unknown = null;
+    let failure: unknown = null;
+    // Ошибка именно записей книги: от неё зависит удаление старого монолита.
+    let recordFailure: unknown = null;
 
-  // KV-часть (настройки, индексы, журналы) — как раньше.
-  if (kvBatch.length > 0) {
-    const writes: StorageEntry[] = [];
-    const removals: string[] = [];
-    for (const entry of kvBatch) {
-      if (entry.value === null) removals.push(entry.key);
-      else writes.push({ key: entry.key, value: entry.value });
-    }
-    try {
-      if (writes.length > 0) await active.setMany(writes);
-      for (const key of removals) await active.remove(key);
-    } catch (error) {
-      failure = error;
-      // Возвращаем неудачные записи в очередь — иначе данные молча потерялись бы.
+    // KV-часть (настройки, индексы, журналы) — как раньше.
+    if (kvBatch.length > 0) {
+      const writes: StorageEntry[] = [];
+      const removals: string[] = [];
       for (const entry of kvBatch) {
-        if (pending.has(entry.key)) continue;
-        if (entry.value === null) pending.set(entry.key, null);
-        else if (values.get(entry.key) === entry.value) pending.set(entry.key, entry.value);
+        if (entry.value === null) removals.push(entry.key);
+        else writes.push({ key: entry.key, value: entry.value });
       }
-    }
-  }
-
-  // Записи книги: каждый store — своим батчем, область — диапазоном.
-  if (recordsApi && (recordBatch.length > 0 || scopes.length > 0)) {
-    const puts = new Map<RecordStoreId, StorageEntry[]>();
-    const removals = new Map<RecordStoreId, string[]>();
-    for (const entry of recordBatch) {
-      if (entry.value === null) {
-        const list = removals.get(entry.store) ?? [];
-        list.push(entry.key);
-        removals.set(entry.store, list);
-      } else {
-        const list = puts.get(entry.store) ?? [];
-        list.push({ key: entry.key, value: entry.value });
-        puts.set(entry.store, list);
-      }
-    }
-
-    const failedScopes: typeof scopes = [];
-
-    // Области — первыми: «удалить книгу/главу, затем импортировать с тем же id»
-    // должен закончиться новыми записями, а не удалением только что записанных.
-    for (const scope of scopes) {
       try {
-        await recordsApi.removeScope(scope.store, scope.scopeKey);
+        if (writes.length > 0) await active.setMany(writes);
+        for (const key of removals) await active.remove(key);
       } catch (error) {
-        recordFailure = recordFailure ?? error;
-        failedScopes.push(scope);
+        failure = error;
+        // Возвращаем неудачные записи в очередь — иначе данные молча потерялись бы.
+        for (const entry of kvBatch) {
+          if (pending.has(entry.key)) continue;
+          if (entry.value === null) pending.set(entry.key, null);
+          else if (values.get(entry.key) === entry.value) pending.set(entry.key, entry.value);
+        }
       }
     }
 
-    // Если удаление области не удалось, записи не пишем: иначе новая запись
-    // осталась бы на диске, а повторное удаление области снесло бы её позже.
-    if (!recordFailure) {
-      try {
-        for (const [store, entries] of puts) await recordsApi.putMany(store, entries);
-        for (const [store, keys] of removals) await recordsApi.removeMany(store, keys);
-      } catch (error) {
-        recordFailure = error;
-      }
-    }
-
-    if (recordFailure) {
-      failure = failure ?? recordFailure;
-      // Области, удалённые/перезаписанные, пока шла запись. Старые записи из них
-      // не воскрешаем: иначе сбой квоты после удаления книги вернул бы её на диск.
-      const pendingScopes = [...recordScopeRemovals.values()];
+    // Записи книги: каждый store — своим батчем, область — диапазоном.
+    if (recordsApi && (recordBatch.length > 0 || scopes.length > 0)) {
+      const puts = new Map<RecordStoreId, StorageEntry[]>();
+      const removals = new Map<RecordStoreId, string[]>();
       for (const entry of recordBatch) {
-        const id = pendingRecordId(entry.store, entry.key);
-        if (recordPending.has(id)) continue;
-        if (
-          pendingScopes.some(
-            scope => scope.store === entry.store && keyInScope(entry.key, scope.scopeKey)
-          )
-        ) {
-          continue;
-        }
         if (entry.value === null) {
-          // Удаление нужно, только если запись всё ещё в памяти; если её уже
-          // вернули/перезаписали — не удаляем более новое.
-          if (recordValues.get(entry.store)?.has(entry.key)) recordPending.set(id, entry);
-        } else if (recordValues.get(entry.store)?.get(entry.key) === entry.value) {
-          // Значение в памяти совпадает с неудавшимся — значит, более новой
-          // записи нет и повтор безопасен. Иначе новее уже в `recordPending`.
-          recordPending.set(id, entry);
+          const list = removals.get(entry.store) ?? [];
+          list.push(entry.key);
+          removals.set(entry.store, list);
+        } else {
+          const list = puts.get(entry.store) ?? [];
+          list.push({ key: entry.key, value: entry.value });
+          puts.set(entry.store, list);
         }
       }
-      // Возвращаем только неудавшиеся области: успешные повторять нельзя —
-      // они снесли бы записи, записанные после них.
-      for (const scope of failedScopes) {
-        recordScopeRemovals.set(`${scope.store}\u001f${scope.scopeKey}`, scope);
+
+      const failedScopes: typeof scopes = [];
+
+      // Области — первыми: «удалить книгу/главу, затем импортировать с тем же id»
+      // должен закончиться новыми записями, а не удалением только что записанных.
+      for (const scope of scopes) {
+        try {
+          await recordsApi.removeScope(scope.store, scope.scopeKey);
+        } catch (error) {
+          recordFailure = recordFailure ?? error;
+          failedScopes.push(scope);
+        }
+      }
+
+      // Если удаление области не удалось, записи не пишем: иначе новая запись
+      // осталась бы на диске, а повторное удаление области снесло бы её позже.
+      if (!recordFailure) {
+        try {
+          for (const [store, entries] of puts) await recordsApi.putMany(store, entries);
+          for (const [store, keys] of removals) await recordsApi.removeMany(store, keys);
+        } catch (error) {
+          recordFailure = error;
+        }
+      }
+
+      if (recordFailure) {
+        failure = failure ?? recordFailure;
+        // Области, удалённые/перезаписанные, пока шла запись. Старые записи из них
+        // не воскрешаем: иначе сбой квоты после удаления книги вернул бы её на диск.
+        const pendingScopes = [...recordScopeRemovals.values()];
+        for (const entry of recordBatch) {
+          const id = pendingRecordId(entry.store, entry.key);
+          if (recordPending.has(id)) continue;
+          if (
+            pendingScopes.some(
+              scope => scope.store === entry.store && keyInScope(entry.key, scope.scopeKey)
+            )
+          ) {
+            continue;
+          }
+          if (entry.value === null) {
+            // Удаление нужно, только если запись всё ещё в памяти; если её уже
+            // вернули/перезаписали — не удаляем более новое.
+            if (recordValues.get(entry.store)?.has(entry.key)) recordPending.set(id, entry);
+          } else if (recordValues.get(entry.store)?.get(entry.key) === entry.value) {
+            // Значение в памяти совпадает с неудавшимся — значит, более новой
+            // записи нет и повтор безопасен. Иначе новее уже в `recordPending`.
+            recordPending.set(id, entry);
+          }
+        }
+        // Возвращаем только неудавшиеся области: успешные повторять нельзя —
+        // они снесли бы записи, записанные после них.
+        for (const scope of failedScopes) {
+          recordScopeRemovals.set(`${scope.store}\u001f${scope.scopeKey}`, scope);
+        }
       }
     }
-  }
 
-  // Старый монолит книги удаляем только теперь: записи уже на диске, и сбой
-  // удаления не может оставить книгу без обеих копий.
-  if (
-    deferredRemovals.size > 0 &&
-    !recordFailure &&
-    recordPending.size === 0 &&
-    recordScopeRemovals.size === 0
-  ) {
-    for (const key of [...deferredRemovals]) {
-      try {
-        await active.remove(key);
-        deferredRemovals.delete(key);
-      } catch (error) {
-        failure = failure ?? error;
+    // Старый монолит книги удаляем только теперь: записи уже на диске, и сбой
+    // удаления не может оставить книгу без обеих копий.
+    if (
+      deferredRemovals.size > 0 &&
+      !recordFailure &&
+      recordPending.size === 0 &&
+      recordScopeRemovals.size === 0
+    ) {
+      for (const key of [...deferredRemovals]) {
+        try {
+          await active.remove(key);
+          deferredRemovals.delete(key);
+        } catch (error) {
+          failure = failure ?? error;
+        }
       }
     }
-  }
 
-  if (failure) {
-    lastError = failure;
-    // Транзиентный сбой не должен ждать следующей записи, но бесконечный цикл
-    // при полной квоте тоже не нужен: три попытки, дальше — по событию/записи.
-    flushFailureCount += 1;
-    if (flushFailureCount <= 3) scheduleFlush(2000 * flushFailureCount);
-  } else {
-    lastError = null;
-    lastFlushAt = Date.now();
-    flushFailureCount = 0;
+    if (failure) {
+      lastError = failure;
+      // Транзиентный сбой не должен ждать следующей записи, но бесконечный цикл
+      // при полной квоте тоже не нужен: три попытки, дальше — по событию/записи.
+      flushFailureCount += 1;
+      if (flushFailureCount <= 3) scheduleFlush(2000 * flushFailureCount);
+    } else {
+      lastError = null;
+      lastFlushAt = Date.now();
+      flushFailureCount = 0;
+    }
+    notify();
+  } finally {
+    flushing = false;
+    notify();
   }
-  notify();
 }

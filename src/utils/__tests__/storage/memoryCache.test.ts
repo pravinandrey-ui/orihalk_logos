@@ -18,6 +18,7 @@ import {
 } from '../../storage/memoryCache';
 import type { RecordStoreApi } from '../../storage/types';
 import { chapterRecordKey } from '../../storage/recordKeys';
+import { createEmulatedRecordStore } from '../../storage/recordEmulation';
 import { makeFakeDriver, type FakeDriver } from './fakeDriver';
 
 /**
@@ -196,5 +197,71 @@ describe('memoryCache: отложенная запись', () => {
     // Старая запись не вернулась в очередь, удаление области выполнилось.
     expect(putCalls).toBe(1);
     expect(scopeRemoved).toBe(1);
+  });
+});
+
+describe('memoryCache: состояние записи для индикатора', () => {
+  it('считает отложенные записи книг, а не только KV', async () => {
+    attachDriver(driver, createEmulatedRecordStore(driver));
+    recordSet('chapters', chapterRecordKey('book-1', 'ch-1'), 'текст главы');
+
+    // Редактор уже снял свой debounce, но запись рукописи ещё в кэше.
+    expect(getCacheWriteState()).toMatchObject({ pending: 1, flushing: false, error: null });
+
+    await flushMemoryCache();
+    expect(getCacheWriteState()).toMatchObject({ pending: 0, flushing: false, error: null });
+  });
+
+  it('держит «в полёте», пока драйвер не подтвердил снятую очередь', async () => {
+    const records = createEmulatedRecordStore(driver);
+    const putMany = records.putMany.bind(records);
+    let release: (() => void) | null = null;
+    records.putMany = async (store, entries) => {
+      await new Promise<void>(resolve => {
+        release = resolve;
+      });
+      await putMany(store, entries);
+    };
+    attachDriver(driver, records);
+    recordSet('chapters', chapterRecordKey('book-1', 'ch-1'), 'текст главы');
+
+    const flush = flushMemoryCache();
+    for (let i = 0; i < 20 && !release; i += 1) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    expect(release, 'putMany должен быть вызван').toBeTruthy();
+    // Очередь уже пуста, но данные ещё не на диске: «Сохранено» было бы ложью.
+    expect(getCacheWriteState()).toMatchObject({ pending: 0, flushing: true, error: null });
+
+    (release as (() => void) | null)?.();
+    await flush;
+    expect(getCacheWriteState()).toMatchObject({ pending: 0, flushing: false, error: null });
+  });
+
+  it('не показывает успех после сбоя и во время повтора', async () => {
+    attachDriver(driver, createEmulatedRecordStore(driver));
+    driver.failRecordWrites = true;
+    recordSet('chapters', chapterRecordKey('book-1', 'ch-1'), 'текст главы');
+
+    await flushMemoryCache();
+    const failed = getCacheWriteState();
+    expect(failed.pending).toBe(1);
+    expect(failed.flushing).toBe(false);
+    expect(failed.error).toBeTruthy();
+
+    // Запланирован авто-повтор: ошибка живёт до подтверждения записи.
+    driver.failRecordWrites = false;
+    await flushMemoryCache();
+    expect(getCacheWriteState()).toMatchObject({ pending: 0, flushing: false, error: null });
+  });
+
+  it('возвращает стабильный снимок, пока состояние не менялось', () => {
+    const before = getCacheWriteState();
+    expect(getCacheWriteState()).toBe(before);
+
+    cacheSet('a', '1');
+    const dirty = getCacheWriteState();
+    expect(dirty).not.toBe(before);
+    expect(getCacheWriteState()).toBe(dirty);
   });
 });
