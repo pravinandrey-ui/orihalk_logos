@@ -47,6 +47,8 @@ export interface SeriesPlan {
   volumes: SeriesVolumePlan[];
   /** Штампы и приёмы, запрещённые во всей серии (уходят в `styleAvoid` томов). */
   styleAvoid?: string[];
+  /** Дисклеймер первой страницы: «все совпадения случайны» и т.п. */
+  disclaimer?: string;
 }
 
 export interface SeriesVolumeOptions {
@@ -146,11 +148,13 @@ export function parseSeriesPlan(text: string, fallbackTitle = ''): SeriesPlan | 
     .map(asString)
     .filter(Boolean)
     .slice(0, 20);
+  const disclaimer = asString(record?.disclaimer);
   return {
     seriesTitle: asString(record?.seriesTitle) || asString(record?.title) || fallbackTitle,
     ...(asString(record?.genre) ? { genre: asString(record?.genre) } : {}),
     volumes,
     ...(styleAvoid.length > 0 ? { styleAvoid } : {}),
+    ...(disclaimer ? { disclaimer } : {}),
   };
 }
 
@@ -218,6 +222,7 @@ ${digest ? `\n[РАЗБОР ИСХОДНОГО ТЕКСТА]\n${digest}\n` : ''}
 {
   "seriesTitle": "название цикла",
   "genre": "жанр серии",
+  "disclaimer": "Все персонажи и совпадения случайны…",
   "volumes": [
     {
       "title": "название тома",
@@ -274,12 +279,16 @@ export function buildSeriesVolumes(
 
   const created: Book[] = [];
   plan.volumes.forEach((volume, index) => {
+    const disclaimer = plan.disclaimer?.trim();
     const chapters: Chapter[] = volume.chapters.map((item, chapterIndex) => ({
       id: generateId(),
       number: chapterIndex + 1,
       title: normalizeChapterTitle(item.title, `Глава ${chapterIndex + 1}`),
       plan: item.plan.trim(),
       content: '',
+      ...(chapterIndex === 0 && disclaimer
+        ? { epigraph: { text: disclaimer, source: 'От автора' } }
+        : {}),
       entitiesChanged: [],
       contentHistory: [],
       wordCount: 0,

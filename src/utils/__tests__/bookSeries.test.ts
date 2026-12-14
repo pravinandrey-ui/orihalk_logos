@@ -154,6 +154,19 @@ describe('buildSeriesVolumes', () => {
     expect(volumes.every(book => book.styleConfig?.styleAvoid?.length === 3)).toBe(true);
   });
 
+  it('переносит дисклеймер в эпиграф первой главы', () => {
+    const volumes = buildSeriesVolumes(
+      sourceBook(),
+      { ...PLAN, disclaimer: 'Все совпадения случайны.' },
+      { now: TEST_NOW }
+    );
+    expect(volumes[0].chapters[0].epigraph).toEqual({
+      text: 'Все совпадения случайны.',
+      source: 'От автора',
+    });
+    expect(volumes[1].chapters[0].epigraph?.text).toBe('Все совпадения случайны.');
+  });
+
   it('уважает seriesId источника и не создаёт второй цикл', () => {
     const source = { ...sourceBook(), seriesId: 'existing-series' };
     const volumes = buildSeriesVolumes(source, PLAN, { now: TEST_NOW });
