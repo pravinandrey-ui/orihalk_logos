@@ -123,6 +123,11 @@ export interface PlotLine extends EntityCanonFields {
   name: string;
   description: string;
   status: PlotLineStatus;
+  /**
+   * Масштаб линии: `book` — закрывается в этой книге, `series` — сквозная арка
+   * серии и закрывается финализатором серии, а не тома.
+   */
+  scope?: 'book' | 'series';
   /** id рассказа сборника (нет — общий канон сборника или книга без рассказов). */
   storyId?: string;
   involvedCharacters?: string[]; // IDs связанных персонажей

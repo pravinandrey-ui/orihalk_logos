@@ -33,11 +33,12 @@ type IssueCode =
   | 'no-style'
   | 'chapter-out-of-range'
   | 'config-drift'
+  | 'truncated-pipeline'
   | 'api-errors'
   | 'analysis-missing'
   | 'manual-edit';
 
-type IssueLayer = 'idea' | 'structure' | 'prompt' | 'canon' | 'style' | 'volume' | 'technical';
+type IssueLayer = 'idea' | 'structure' | 'pipeline' | 'prompt' | 'canon' | 'style' | 'volume' | 'technical';
 export type IssueSeverity = 'critical' | 'warning' | 'info';
 
 type IssueActionKind =
@@ -85,6 +86,7 @@ const LAYER_ORDER: IssueLayer[] = [
 export const LAYER_LABELS: Record<IssueLayer, string> = {
   idea: 'Замысел',
   structure: 'Структура',
+  pipeline: 'Пайплайн',
   prompt: 'Промпт и модель',
   canon: 'Канон',
   style: 'Стиль',

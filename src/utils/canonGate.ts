@@ -14,7 +14,8 @@ export type CanonIssueCode =
   | 'age-context'
   | 'forbidden-term'
   | 'latex-math'
-  | 'spelling';
+  | 'spelling'
+  | 'institution-number';
 
 export interface CanonIssue {
   code: CanonIssueCode;
@@ -31,6 +32,7 @@ export const CANON_ISSUE_LABELS: Record<CanonIssueCode, string> = {
   'forbidden-term': 'Запрещённая лексика',
   'latex-math': 'Формула в тексте',
   spelling: 'Написание имени',
+  'institution-number': 'Учреждение с номером без канона',
 };
 
 function escapeRegex(value: string): string {
@@ -167,6 +169,39 @@ function checkLatex(text: string): CanonIssue[] {
   return issues;
 }
 
+/**
+ * Номера учреждений и классов, которых нет в каноне.
+ *
+ * Модель любит придумать «школу № 147» или «класс 7-Б» на пустом месте. Если
+ * номер не встречается ни в одной сущности Библии, ни в фактах канона — это
+ * новая сущность, и её надо либо ввести в канон, либо убрать.
+ */
+function checkInstitutionNumbers(text: string, book: Book): CanonIssue[] {
+  const known = [
+    ...(book.entities?.characters ?? []).map(c => `${c.name} ${c.fullName ?? ''}`),
+    ...(book.entities?.locations ?? []).map(l => l.name),
+    ...(book.entities?.items ?? []).map(i => i.name),
+    ...(book.canon?.facts ?? []),
+  ]
+    .join('\n')
+    .toLowerCase();
+
+  const issues: CanonIssue[] = [];
+  const re = /(?:школ[аы]|учреждени[ея]|объект|класс|палат[аы]|дело)\s*(?:№|номер|#)?\s*\d{1,4}(?:\s*[-–]\s*[А-ЯЁ])?/gi;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(text)) !== null) {
+    const token = match[0].toLowerCase();
+    if (known.includes(token)) continue;
+    issues.push({
+      code: 'institution-number',
+      severity: 'P1',
+      message: `«${match[0].trim()}» не найдено в каноне: новая учрежденческая сущность без записи в Библии.`,
+      quote: sentenceAround(text, match.index, match[0].length),
+    });
+  }
+  return issues;
+}
+
 function checkSpelling(text: string): CanonIssue[] {
   const issues: CanonIssue[] = [];
   const re = /Эвклид[А-Яа-яЁё]*/gi;
@@ -192,6 +227,7 @@ export function checkCanon(text: string, book: Book): CanonIssue[] {
     ...checkAgeContext(text, characters),
     ...checkLatex(text),
     ...checkForbiddenTerms(text, book),
+    ...checkInstitutionNumbers(text, book),
     ...checkSpelling(text),
   ];
   const rank = { P0: 0, P1: 1, P2: 2 } as const;

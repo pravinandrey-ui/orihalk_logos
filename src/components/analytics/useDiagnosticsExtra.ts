@@ -19,6 +19,8 @@ import { auditPrompts } from '../../utils/promptAudit';
 import type { BookDiagnosticsExtra } from '../../utils/bookDiagnostics';
 import { readBookSpend } from '../../utils/bookSpend';
 import { buildStageSystemPrompt, buildStageUserPrompt } from '../../agents/runner';
+import { useBookStore } from '../../stores/useBookStore';
+import { seriesContextFromMeta } from '../../types/series';
 
 /** Этапы, правящие текст: только их промпт сверяем с настройками объёма. */
 const TEXT_STAGE_KINDS = ['prose', 'revision'];
@@ -59,6 +61,15 @@ export function useDiagnosticsExtra(book: Book | null): BookDiagnosticsExtra {
       },
       failedRequests,
     };
+
+    if (book.seriesId) {
+      const series = seriesContextFromMeta(
+        useBookStore.getState().bookList,
+        book.seriesId,
+        book.id
+      );
+      if (series) extra.series = series;
+    }
 
     // Сбой сборки промпта не должен уносить раздел: причина не создаётся,
     // но в «Ограничениях» появляется честная строка.

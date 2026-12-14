@@ -30,9 +30,13 @@ import { detectVoiceDrift } from './voice';
 import { findGenreBriefGaps } from './genreChecks';
 
 /** Сводки соседних разделов: только счётчики и подписи, без текстов. */
+import type { SeriesContext } from '../types/series';
+
 export interface BookDiagnosticsExtra {
   pipeline?: { errors: number; warnings: number; stageLabels?: string[] };
   promptAudit?: { count: number };
+  /** Контекст серии: без него нефинальный том судится как самостоятельная книга. */
+  series?: SeriesContext;
   /** Сбои API из журнала вызовов. */
   failedRequests?: number;
   /** Сборка промпта для аудита упала: причина не создаётся, но нужна оговорка. */
@@ -300,6 +304,25 @@ function collectPromptIssues(book: Book, extra: BookDiagnosticsExtra, out: BookI
     });
   }
 
+  const steps = book.generationConfig?.steps ?? [];
+  const truncatedPipeline =
+    steps.includes('text') &&
+    !book.importSource &&
+    (!steps.includes('plan') || !steps.includes('critique') || !steps.includes('revision'));
+  if (truncatedPipeline) {
+    out.push({
+      code: 'truncated-pipeline',
+      layer: 'pipeline',
+      severity: 'warning',
+      certainty: 'fact',
+      title: 'Пайплайн усечён: нет плана, критика или ревизии',
+      detail: 'Генерация без критика и ревизора возвращает нейрослоп. Дополните пайплайн до полного контура.',
+      action: { kind: 'open-agent-tab', label: 'Открыть пайплайн', tab: 'pipelines' },
+      occurrences: 1,
+      systemic: false,
+    });
+  }
+
   const legacyChannel = book.generationConfig?.channel;
   if (legacyChannel === 'api' || legacyChannel === 'external') {
     out.push({
@@ -529,14 +552,20 @@ export function collectBookIssues(book: Book, extra: BookDiagnosticsExtra = {}):
   collectCanonIssues(book, out);
 
   const open = collectOpenThreads(book);
+  const series = extra.series;
+  const nonFinalVolume = series && !series.isFinalVolume;
   if (assessFinaleDistance(book).reached && open.all.length > 0) {
     out.push({
       code: 'finale-open-lines',
       layer: 'structure',
-      severity: 'warning',
+      severity: nonFinalVolume ? 'info' : 'warning',
       certainty: 'fact',
-      title: `Финал написан, а линий открыто: ${countLabel(open.all.length, ['линия', 'линии', 'линий'])}`,
-      detail: `Основных среди них — ${countLabel(open.main.length, ['линия', 'линии', 'линий'])}. Читатель закроет книгу с вопросом, если нить оборвалась без ответа.`,
+      title: nonFinalVolume
+        ? `Том ${series.position} из ${series.total}: линии продолжаются в следующем томе`
+        : `Финал написан, а линий открыто: ${countLabel(open.all.length, ['линия', 'линии', 'линий'])}`,
+      detail: nonFinalVolume
+        ? `Открытых линий: ${open.all.length}. В нефинальном томе это норма: сквозные арки закроет финал серии.`
+        : `Основных среди них — ${countLabel(open.main.length, ['линия', 'линии', 'линий'])}. Читатель закроет книгу с вопросом, если нить оборвалась без ответа.`,
       action: { kind: 'open-finale', label: 'Открыть аудит финала', step: 'audit' },
       occurrences: 1,
       systemic: false,
@@ -553,7 +582,7 @@ export function collectBookIssues(book: Book, extra: BookDiagnosticsExtra = {}):
       layer: 'canon',
       // Написанный финал делает расхождение критичным: книга уже закрыта, а
       // обещанные развязки не состоялись — исправлять нечем, кроме новой главы.
-      severity: assessFinaleDistance(book).reached ? 'critical' : 'warning',
+      severity: assessFinaleDistance(book).reached && !nonFinalVolume ? 'critical' : 'warning',
       certainty: 'fact',
       title: `План завершения разошёлся с текстом: ${countLabel(drift.length, ['линия', 'линии', 'линий'])}`,
       detail: describeFinaleDrift(drift),

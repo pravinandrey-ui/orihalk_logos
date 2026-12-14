@@ -4,6 +4,8 @@ import { collectBookIssues } from '../../utils/bookDiagnostics';
 import { filterIgnoredIssues, type BookIssue } from '../../utils/bookIssue';
 import { selectNotificationIssues } from '../../utils/issueRelevance';
 import { useIssueNotify } from '../../hooks/useIssueNotify';
+import { useBookStore } from '../../stores/useBookStore';
+import { seriesContextFromMeta } from '../../types/series';
 import { reportError } from '../../utils/errorReporter';
 
 /**
@@ -51,7 +53,19 @@ export function useIssueNotifications(
         // неизменившиеся главы не пересчитываются каждые 600 мс. Игнорированные
         // причины отбрасываются сразу — они не должны попадать ни в бейдж, ни в
         // уведомление (но остаются в «Аналитике»).
-        setIssues(filterIgnoredIssues(collectBookIssues(book), book.ignoredIssueKeys));
+        const series = book.seriesId
+          ? seriesContextFromMeta(
+              useBookStore.getState().bookList,
+              book.seriesId,
+              book.id
+            )
+          : undefined;
+        setIssues(
+          filterIgnoredIssues(
+            collectBookIssues(book, { series: series ?? undefined }),
+            book.ignoredIssueKeys
+          )
+        );
       } catch (error) {
         // Пустой список — это «причин нет», а не «считать не смогли»: сбой
         // обязан остаться в журнале, иначе дефект в диагностике не виден.

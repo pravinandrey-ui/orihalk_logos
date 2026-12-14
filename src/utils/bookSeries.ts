@@ -12,13 +12,20 @@
  * Оригинал здесь не мутируется. Привязка источника к серии — отдельная чистая
  * функция `withSeriesMembership`, которую применяет стор одной записью.
  */
-import type { Book, Chapter, ChapterWordRange } from '../types/book';
+import type { Book, Chapter, ChapterWordRange, GenerationStepId } from '../types/book';
 import type { Character, EntitiesState, Item, Location } from '../types/entities';
 import { stampBookSchema } from '../data/bookSchema';
 import { generateId } from './ids';
 import { normalizeChapterTitle } from './chapterTitle';
 import { normalizeKey } from './strings';
+import { seriesPlanVarietyWarnings } from './storyVariety';
 import { suggestedPromptSetId } from '../data/workTypes';
+
+/**
+ * Полный контур тома серии. Усечённый `['text', 'world']` запрещён: без плана,
+ * критика и ревизии серия снова будет генерировать нейрослоп.
+ */
+export const SERIES_STEPS: GenerationStepId[] = ['plan', 'text', 'critique', 'revision', 'world'];
 
 export const SERIES_VOLUMES_MIN = 2;
 export const SERIES_VOLUMES_MAX = 8;
@@ -31,6 +38,12 @@ export const AUTHOR_SHEET_CHARS = 40_000;
 export interface SeriesChapterPlan {
   title: string;
   plan: string;
+  /** Тип сцены из `Beat`: инструмент разнообразия. */
+  beat?: string;
+  /** Чего ещё не было в этом томе. */
+  uniqueAction?: string;
+  /** Что меняется: власть, доверие или знание. */
+  powerShift?: string;
 }
 
 export interface SeriesCanonCharacter {
@@ -117,7 +130,17 @@ function parseChapter(value: unknown): SeriesChapterPlan | null {
   if (!record) return null;
   const title = asString(record.title);
   const plan = asString(record.plan) || asString(record.summary) || asString(record.description);
-  return title || plan ? { title, plan } : null;
+  if (!title && !plan) return null;
+  const beat = asString(record.beat);
+  const uniqueAction = asString(record.uniqueAction);
+  const powerShift = asString(record.powerShift);
+  return {
+    title,
+    plan,
+    ...(beat ? { beat } : {}),
+    ...(uniqueAction ? { uniqueAction } : {}),
+    ...(powerShift ? { powerShift } : {}),
+  };
 }
 
 function parseCanonEntry(value: unknown): SeriesCanonEntry | null {
@@ -326,7 +349,8 @@ ${digest ? `\n[РАЗБОР ИСХОДНОГО ТЕКСТА]\n${digest}\n` : ''}
 - У каждого тома: название, синопсис на 4–6 предложений, период действия (например «2027–2031»), ${chapters} глав.
 - Периоды томов идут по возрастанию и не пересекаются: книга 2 не может начинаться раньше книги 1.
 - Для каждого тома заполни canonEntities: новые персонажи (с voice — 1–2 предложения о манере речи), локации и предметы. Не повторяй в canonEntities исходных персонажей, если они не меняются.
-- У каждой главы: название из 3–7 слов и план на 100–180 слов: цель сцены, препятствие, поворот, решение, цена и что меняется к концу.
+- У каждой главы: название из 3–7 слов, тип сцены beat (из списка: discovery, confrontation, negotiation, trial, escape, chase, betrayal, intimate, public, failure, recovery, preparation, consequence, sacrifice, ritual, investigation), уникальное действие uniqueAction (чего ещё не было в томе), что меняется powerShift (power / trust / knowledge) и план на 100–180 слов: цель сцены, препятствие, поворот, решение, цена и что меняется к концу.
+- Биты не повторяются больше 2–3 глав подряд; не больше одной «документальной» сцены на 3 главы. Запрещён шаблон «герой пришёл → ему показали бумагу → он подписал/отказался → забрал копию». Подпись или документ — только когда цена конкретна.
 - Сквозные линии должны закрываться в назначенных главах, а не «когда-нибудь».
 - Не делай финал каждого тома одинаковым: у тома свой тип развязки.
 
@@ -346,7 +370,7 @@ ${digest ? `\n[РАЗБОР ИСХОДНОГО ТЕКСТА]\n${digest}\n` : ''}
         "items": [{ "name": "предмет", "role": "зачем нужен" }]
       },
       "chapters": [
-        { "title": "название главы", "plan": "план главы" }
+        { "title": "название главы", "beat": "confrontation", "uniqueAction": "что герой делает впервые", "powerShift": "power", "plan": "план главы" }
       ]
     }
   ],
@@ -580,7 +604,7 @@ export function buildSeriesVolumes(
       continuedFrom: { bookId: previous.id, title: previous.title },
       generationConfig: {
         ...(source.generationConfig ?? {}),
-        steps: ['plan', 'text', 'world'],
+        steps: SERIES_STEPS,
         targetChapterCount: chapters.length,
         pauseBetweenChapters: false,
         channel: 'pipeline',
@@ -608,9 +632,10 @@ export function parseSeriesPeriod(period?: string): { from: number; to: number }
 /**
  * Предупреждения плана серии: не блокируют создание, но автор видит их до него.
  * Даты — главная беда режима: вторая книга легко «сжимается» в тот же год.
+ * Разнообразие битов проверяет отдельный слой `storyVariety`.
  */
 export function seriesPlanWarnings(plan: SeriesPlan): string[] {
-  const warnings: string[] = [];
+  const warnings: string[] = [...seriesPlanVarietyWarnings(plan).map(w => w.message)];
   let previous: { from: number; to: number } | null = null;
   plan.volumes.forEach((volume, index) => {
     const period = parseSeriesPeriod(volume.period);

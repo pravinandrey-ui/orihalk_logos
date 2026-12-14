@@ -79,6 +79,11 @@ describe('checkCanon', () => {
     expect(issues.some(issue => issue.code === 'latex-math')).toBe(true);
   });
 
+  it('ловит учреждение с номером, которого нет в каноне', () => {
+    const issues = checkCanon('Он приложил служебную карточку школы № 147.', book());
+    expect(issues.some(issue => issue.code === 'institution-number')).toBe(true);
+  });
+
   it('ловит «Эвклид»', () => {
     const issues = checkCanon('В теории Эвклида прямые не пересекаются.', book());
     expect(issues.some(issue => issue.code === 'spelling')).toBe(true);

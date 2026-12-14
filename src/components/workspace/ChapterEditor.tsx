@@ -140,6 +140,14 @@ export const ChapterEditor: React.FC<ChapterEditorProps> = ({ chapter }) => {
     useEditorStatusStore.getState().reset(chapter.id);
   }, [chapter.id, bookId]);
 
+  // Новая глава открывается с начала, а не на позиции предыдущей: узел прокрутки
+  // один на все главы, поэтому его позицию сбрасываем явно при смене `chapter.id`.
+  useEffect(() => {
+    if (!scrollHost) return;
+    scrollHost.scrollTop = 0;
+    scrollHost.scrollLeft = 0;
+  }, [chapter.id, scrollHost]);
+
   /** Начинает новую сессию правки: первый срез будет снят со следующей записи. */
   const startEditSession = (baseline: string) => {
     sessionBaselineRef.current = baseline;
