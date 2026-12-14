@@ -38,6 +38,7 @@ import { countDiffItems } from '../types/revision';
 import type { ExtractedEntityDiff } from '../types/agent';
 import { filterPrematureResolutions } from '../utils/chapterContract';
 import { checkCanon } from '../utils/canonGate';
+import { evaluatePlanGate } from '../utils/planGate';
 import { scoreChapter } from '../utils/storyRubric';
 import { seriesContextFromMeta } from '../types/series';
 import { buildProseQualityReport } from '../utils/proseQuality';
@@ -1314,6 +1315,20 @@ export function useContinuousGeneration(
 
         case 'prose': {
           if (chapter.content?.trim()) break;
+          // План-гейт: плохой план нельзя исправить прозой. P0 (учреждение вне
+          // канона) останавливает главу до записи текста; P1 — предупреждение.
+          const planGateBook = readBook();
+          if (planGateBook) {
+            const planIssues = evaluatePlanGate(planGateBook, chapterNumber);
+            for (const issue of planIssues) {
+              pushRunEvent({ kind: issue.severity === 'P0' ? 'error' : 'warning', text: issue.message, chapterNumber });
+            }
+            const blockers = planIssues.filter(issue => issue.severity === 'P0');
+            if (blockers.length > 0) {
+              publishInsights(analysisResults);
+              throw new Error(`Глава ${chapterNumber}: план не проходит проверку канона. ${blockers[0].message}`);
+            }
+          }
           // Пауза «план главы» стоит перед прозой: правка плана меняет весь текст.
           if (!(await runPlanPause())) return { stopped: true, carry };
           setStep(stage);
