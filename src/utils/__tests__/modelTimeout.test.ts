@@ -18,6 +18,8 @@ describe('resolveProviderTimeoutMs', () => {
     expect(resolveProviderTimeoutMs('openai', {})).toBe(CLOUD_DEFAULT_TIMEOUT_MS);
     expect(resolveProviderTimeoutMs('local', {})).toBe(LOCAL_DEFAULT_TIMEOUT_MS);
     expect(defaultTimeoutMs('local')).toBe(15 * 60_000);
+    expect(defaultTimeoutMs('opencodeGo')).toBe(10 * 60_000);
+    expect(defaultTimeoutMs('openrouter')).toBe(CLOUD_DEFAULT_TIMEOUT_MS);
   });
 
   it('явное значение важнее дефолта', () => {

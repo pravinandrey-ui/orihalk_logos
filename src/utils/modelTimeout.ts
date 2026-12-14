@@ -15,6 +15,13 @@ export const CLOUD_DEFAULT_TIMEOUT_MS = 5 * 60_000;
 /** Локальный дефолт: 15 минут — модель считается на своей машине. */
 export const LOCAL_DEFAULT_TIMEOUT_MS = 15 * 60_000;
 
+/**
+ * OpenCode Go — облако, но с длинными главами (до 2,4 тыс. слов) и
+ * размышляющей моделью: пяти минут не хватает, живой прогон обрывался на
+ * первой же главе. Десять минут — компромисс между ожиданием и зависанием.
+ */
+export const GO_DEFAULT_TIMEOUT_MS = 10 * 60_000;
+
 /** Ручная правка ограничена: 60 секунд … 30 минут. */
 export const MIN_TIMEOUT_MS = 60_000;
 export const MAX_TIMEOUT_MS = 30 * 60_000;
@@ -36,7 +43,9 @@ export function clampTimeoutMs(value: number): number {
 
 /** Дефолт провайдера: локальному серверу нужен более щедрый лимит. */
 export function defaultTimeoutMs(provider: LLMProvider): number {
-  return provider === 'local' ? LOCAL_DEFAULT_TIMEOUT_MS : CLOUD_DEFAULT_TIMEOUT_MS;
+  if (provider === 'local') return LOCAL_DEFAULT_TIMEOUT_MS;
+  if (provider === 'opencodeGo') return GO_DEFAULT_TIMEOUT_MS;
+  return CLOUD_DEFAULT_TIMEOUT_MS;
 }
 
 /**
