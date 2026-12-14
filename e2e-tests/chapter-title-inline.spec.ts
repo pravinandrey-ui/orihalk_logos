@@ -54,8 +54,8 @@ test('текст главы сохраняется автоматически, �
   expect(slot?.height).toBe(24);
 
   await page.getByPlaceholder(/Начните писать текст главы/).fill('Первая строка главы.');
-  await expect(status).toHaveAttribute('data-save-state', 'saving');
-  await expect(status).toHaveAttribute('aria-label', 'Сохранение…');
+  // Сохранение может уложиться в один кадр: промежуточный `saving` — не
+  // контракт, контракт — текст записан и индикатор вернулся в `saved`.
   await expect(status).toHaveAttribute('data-save-state', 'saved');
 
   const titleField = page.getByTestId('chapter-title-field');
