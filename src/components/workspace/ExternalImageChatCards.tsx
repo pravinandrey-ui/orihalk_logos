@@ -37,8 +37,25 @@ export const ExternalImageChatCards: React.FC<ExternalImageChatCardsProps> = ({
   onOpen,
 }) => {
   const [customUrl, setCustomUrl] = useState(() => getString(STORAGE_KEYS.externalImageCustomUrl) || '');
+  const [showAll, setShowAll] = useState(false);
+  const [filter, setFilter] = useState('');
   const selected = getExternalImageChat(selectedId) ?? getExternalImageChat(DEFAULT_EXTERNAL_IMAGE_CHAT_ID);
   const chats = useMemo(() => EXTERNAL_IMAGE_CHATS, []);
+  const visibleChats = useMemo(() => {
+    if (showAll) {
+      const query = filter.trim().toLowerCase();
+      return query
+        ? chats.filter(chat => `${chat.name} ${chat.note}`.toLowerCase().includes(query))
+        : chats;
+    }
+    const picked = new Set<string>();
+    if (selected) picked.add(selected.id);
+    for (const chat of chats) {
+      if (picked.size >= 2) break;
+      picked.add(chat.id);
+    }
+    return chats.filter(chat => picked.has(chat.id));
+  }, [chats, filter, selected, showAll]);
 
   const saveCustom = () => {
     const value = customUrl.trim();
@@ -73,8 +90,18 @@ export const ExternalImageChatCards: React.FC<ExternalImageChatCardsProps> = ({
         </Button>
       </div>
 
+      {showAll ? (
+        <Input
+          value={filter}
+          onChange={event => setFilter(event.target.value)}
+          placeholder="Найти чат…"
+          className="h-8 rounded-lg text-2xs"
+          data-testid="image-chat-search"
+        />
+      ) : null}
+
       <div className="grid gap-1.5 sm:grid-cols-2">
-        {chats.map(chat => {
+        {visibleChats.map(chat => {
           const active = chat.id === selectedId;
           return (
             <button
@@ -107,6 +134,19 @@ export const ExternalImageChatCards: React.FC<ExternalImageChatCardsProps> = ({
           );
         })}
       </div>
+
+      <Button
+        size="sm"
+        variant="ghost"
+        className="h-7 rounded-lg text-2xs"
+        onClick={() => {
+          setShowAll(value => !value);
+          setFilter('');
+        }}
+        data-testid="image-chat-toggle"
+      >
+        {showAll ? 'Свернуть' : `Показать все (${chats.length})`}
+      </Button>
 
       <div className="flex flex-wrap items-end gap-1.5">
         <label className="min-w-[200px] flex-1 space-y-1">

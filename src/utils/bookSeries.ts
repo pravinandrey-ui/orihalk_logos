@@ -658,3 +658,96 @@ export function seriesPlanStats(plan: SeriesPlan): SeriesPlanStats {
     authorSheets: Math.round((estimatedChars / AUTHOR_SHEET_CHARS) * 10) / 10,
   };
 }
+
+export interface SeriesCanonSuggestionItem {
+  name: string;
+  description: string;
+  voice?: string;
+  facts?: string[];
+}
+
+export interface SeriesCanonSuggestion {
+  characters: SeriesCanonSuggestionItem[];
+  locations: SeriesCanonSuggestionItem[];
+  items: SeriesCanonSuggestionItem[];
+}
+
+/** Единый канон серии для модели: имена, описания и голоса без глав. */
+export function buildSeriesCanonPrompt(books: Book[]): string {
+  const volumeLines = books.map((book, index) => {
+    const period = book.seriesPeriod ? ` (${book.seriesPeriod})` : '';
+    return `${index + 1}. «${book.title}»${period}: ${book.synopsis || 'без синопсиса'}`;
+  });
+  const canonLines: string[] = [];
+  for (const book of books) {
+    for (const character of book.entities.characters) {
+      const voice = character.voice?.trim() ? ` — голос: ${character.voice.trim()}` : '';
+      canonLines.push(
+        `- Персонаж: ${character.fullName || character.name} — ${character.description || 'без описания'}${voice}`
+      );
+    }
+    for (const location of book.entities.locations) {
+      canonLines.push(`- Локация: ${location.name} — ${location.description || 'без описания'}`);
+    }
+    for (const item of book.entities.items) {
+      canonLines.push(`- Предмет: ${item.name} — ${item.description || 'без описания'}`);
+    }
+  }
+  return `[КАНОН СЕРИИ]
+${volumeLines.join('\n')}
+
+[УЖЕ ИЗВЕСТНО]
+${canonLines.length > 0 ? canonLines.join('\n') : 'Канон пока пуст.'}
+
+[ЗАДАЧА]
+Собери единый канон серии: персонажи, локации и предметы, которые важны для всех томов. Не выдумывай новых героев без опоры на синопсисы; не переименовывай известных. Для каждого персонажа дай короткое описание (1–2 предложения) и голос: ритм, лексикон, обращения. locations и items — с коротким назначением.
+
+Верни строго один JSON-объект без markdown:
+{
+  "characters": [{ "name": "…", "description": "…", "voice": "…", "facts": ["…"] }],
+  "locations": [{ "name": "…", "description": "…" }],
+  "items": [{ "name": "…", "description": "…" }]
+}`;
+}
+
+function parseSuggestionItem(value: unknown): SeriesCanonSuggestionItem | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  const name = asString(record.name);
+  if (!name) return null;
+  const description =
+    asString(record.description) || asString(record.role) || asString(record.note);
+  const voice = asString(record.voice);
+  const rawFacts = Array.isArray(record.facts) ? record.facts : [];
+  const facts = rawFacts.map(asString).filter(Boolean).slice(0, 12);
+  return {
+    name,
+    description,
+    ...(voice ? { voice } : {}),
+    ...(facts.length > 0 ? { facts } : {}),
+  };
+}
+
+/** Разбор ответа «канон серии» из API или внешнего чата. */
+export function parseSeriesCanonSuggestion(text: string): SeriesCanonSuggestion | null {
+  if (!(text || '').trim()) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(extractJsonObject(text));
+  } catch {
+    return null;
+  }
+  const record = asRecord(parsed);
+  const source = asRecord(record?.canonEntities) ?? record;
+  if (!source) return null;
+  const read = (key: string) =>
+    (Array.isArray(source[key]) ? source[key] : [])
+      .map(parseSuggestionItem)
+      .filter((item): item is SeriesCanonSuggestionItem => item !== null)
+      .slice(0, 120);
+  const characters = read('characters');
+  const locations = read('locations');
+  const items = read('items');
+  if (characters.length + locations.length + items.length === 0) return null;
+  return { characters, locations, items };
+}

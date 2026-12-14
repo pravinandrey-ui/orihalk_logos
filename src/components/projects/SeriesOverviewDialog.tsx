@@ -28,6 +28,9 @@ import { normalizeKey } from '../../utils/strings';
 import { countLabel } from '../../utils/pluralize';
 import { askConfirm } from '../../utils/confirmAction';
 import { showSuccess } from '../../utils/toast';
+import { ChatPromptBlock } from '../external/ChatPromptBlock';
+import { buildSeriesCanonExternalPrompt, runSeriesCanon } from '../../agents/runner';
+import { parseSeriesCanonSuggestion, type SeriesCanonSuggestion } from '../../utils/bookSeries';
 import { LIBRARY } from '../icons/semantics';
 import { BUSY, WARNING } from '../icons/uiGlyphs';
 
@@ -93,6 +96,13 @@ export const SeriesOverviewDialog: React.FC<SeriesOverviewDialogProps> = ({
   const [selected, setSelected] = useState<string[]>([]);
   const [creatingKind, setCreatingKind] = useState<EditableKind | null>(null);
   const [createDraft, setCreateDraft] = useState<EntityDraft | null>(null);
+  const [canonPanel, setCanonPanel] = useState(false);
+  const [canonChannel, setCanonChannel] = useState<'api' | 'chat'>('api');
+  const [canonAnswer, setCanonAnswer] = useState('');
+  const [canonSuggestion, setCanonSuggestion] = useState<SeriesCanonSuggestion | null>(null);
+  const [canonSelected, setCanonSelected] = useState<string[]>([]);
+  const [canonBusy, setCanonBusy] = useState(false);
+  const [canonError, setCanonError] = useState<string | null>(null);
 
   const updateCharacterFor = useBookStore(state => state.updateCharacterFor);
   const updateLocationFor = useBookStore(state => state.updateLocationFor);
@@ -127,6 +137,9 @@ export const SeriesOverviewDialog: React.FC<SeriesOverviewDialogProps> = ({
     setTab('volumes');
     setEditing(null);
     setCreatingKind(null);
+    setCanonPanel(false);
+    setCanonSuggestion(null);
+    setCanonError(null);
     setError(null);
     void load();
   }, [open, seriesId, load]);
@@ -259,6 +272,125 @@ export const SeriesOverviewDialog: React.FC<SeriesOverviewDialogProps> = ({
     }
   };
 
+  const openCanonPanel = () => {
+    setCanonPanel(true);
+    setCanonChannel('api');
+    setCanonAnswer('');
+    setCanonSuggestion(null);
+    setCanonError(null);
+    setCanonSelected(books.map(item => item.id));
+    setEditing(null);
+    setCreatingKind(null);
+  };
+
+  const suggestCanon = async () => {
+    setCanonBusy(true);
+    setCanonError(null);
+    try {
+      const suggestion = await runSeriesCanon(books);
+      if (!suggestion) {
+        setCanonError('Модель не вернула канон. Попробуйте ещё раз или вставьте JSON из чата.');
+        return;
+      }
+      setCanonSuggestion(suggestion);
+    } catch (e: unknown) {
+      setCanonError(e instanceof Error ? e.message : 'Не удалось собрать канон.');
+    } finally {
+      setCanonBusy(false);
+    }
+  };
+
+  const parseCanonAnswer = () => {
+    const parsed = parseSeriesCanonSuggestion(canonAnswer);
+    if (!parsed) {
+      setCanonError('Ответ не разобрался: нужен JSON с characters/locations/items.');
+      return;
+    }
+    setCanonError(null);
+    setCanonSuggestion(parsed);
+  };
+
+  const toggleCanonBook = (id: string) => {
+    setCanonSelected(current =>
+      current.includes(id) ? current.filter(item => item !== id) : [...current, id]
+    );
+  };
+
+  const applyCanon = async () => {
+    if (!canonSuggestion || canonSelected.length === 0) return;
+    setCanonBusy(true);
+    setCanonError(null);
+    try {
+      const groups: Array<[EditableKind, SeriesCanonSuggestion['characters']]> = [
+        ['characters', canonSuggestion.characters],
+        ['locations', canonSuggestion.locations],
+        ['items', canonSuggestion.items],
+      ];
+      for (const [kind, items] of groups) {
+        for (const item of items) {
+          const key = normalizeKey(item.name);
+          for (const bookId of canonSelected) {
+            const sourceBook = books.find(book => book.id === bookId);
+            if (!sourceBook) continue;
+            const list = sourceBook.entities[kind] as Array<Character | Location | Item>;
+            const current = list.find(
+              entity =>
+                normalizeKey(entity.name) === key ||
+                (kind === 'characters' &&
+                  normalizeKey((entity as Character).fullName || '') === key)
+            );
+            if (current) {
+              const next = { ...current } as Character | Location | Item;
+              if (!next.description.trim()) next.description = item.description;
+              if (kind === 'characters' && !(next as Character).voice?.trim() && item.voice) {
+                (next as Character).voice = item.voice;
+              }
+              if (item.facts?.length) {
+                next.canonFacts = Array.from(
+                  new Set([...(next.canonFacts ?? []), ...item.facts])
+                ).slice(0, 12);
+              }
+              if (kind === 'characters') updateCharacterFor(bookId, next as Character);
+              else if (kind === 'locations') updateLocationFor(bookId, next as Location);
+              else updateItemFor(bookId, next as Item);
+              continue;
+            }
+            const base = {
+              id: generateId(),
+              name: item.name,
+              description: item.description || 'Новый элемент серии.',
+              status: 'active',
+            };
+            if (kind === 'characters') {
+              addEntityFor(bookId, 'characters', {
+                ...base,
+                voice: item.voice || '',
+                ...(item.facts?.length ? { canonFacts: item.facts } : {}),
+              } as Character);
+            } else if (kind === 'locations') {
+              addEntityFor(bookId, 'locations', base as Location);
+            } else {
+              addEntityFor(bookId, 'items', base as Item);
+            }
+          }
+        }
+      }
+      await load();
+      setCanonPanel(false);
+      setCanonSuggestion(null);
+      showSuccess('Канон серии обновлён');
+    } catch (e: unknown) {
+      setCanonError(e instanceof Error ? e.message : 'Не удалось применить канон.');
+    } finally {
+      setCanonBusy(false);
+    }
+  };
+
+  const canonPrompt = useMemo(
+    () => (books.length > 0 ? buildSeriesCanonExternalPrompt(books).prompt : ''),
+    [books]
+  );
+
   const openBook = async (id: string) => {
     await selectBook(id);
     onOpenChange(false);
@@ -366,6 +498,20 @@ export const SeriesOverviewDialog: React.FC<SeriesOverviewDialogProps> = ({
 
           {!loading && tab === 'canon' ? (
             <div className="space-y-3" data-testid="series-canon">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-2xs text-muted-foreground">
+                  Единый канон: имена, описания и голоса для всех томов.
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 rounded-lg text-2xs"
+                  data-testid="series-canon-suggest"
+                  onClick={openCanonPanel}
+                >
+                  Предложить канон
+                </Button>
+              </div>
               {(['characters', 'locations', 'items'] as EditableKind[]).map(kind => (
                 <section key={kind} className="space-y-1.5">
                   <div className="flex items-center justify-between">
@@ -405,6 +551,148 @@ export const SeriesOverviewDialog: React.FC<SeriesOverviewDialogProps> = ({
                   )}
                 </section>
               ))}
+
+              {canonPanel ? (
+                <div
+                  className="space-y-3 rounded-2xl border border-primary/25 bg-primary/5 p-3"
+                  data-testid="series-canon-suggest-panel"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-foreground">Предложить канон</p>
+                    <SegmentedControl
+                      value={canonChannel}
+                      onChange={setCanonChannel}
+                      ariaLabel="Канал канона серии"
+                      size="sm"
+                      options={[
+                        { id: 'api', label: 'API', testId: 'series-canon-channel-api' },
+                        { id: 'chat', label: 'Чат', testId: 'series-canon-channel-chat' },
+                      ]}
+                    />
+                  </div>
+
+                  {canonChannel === 'api' ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        size="sm"
+                        className="h-7 rounded-lg text-2xs"
+                        disabled={canonBusy}
+                        onClick={() => void suggestCanon()}
+                        data-testid="series-canon-run-api"
+                      >
+                        {canonBusy ? <BUSY className="h-3 w-3 animate-spin" /> : null}
+                        Собрать с ИИ
+                      </Button>
+                      <span className="text-2xs text-muted-foreground">
+                        Модель предложит новые сущности и заполнит пустые поля.
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <ChatPromptBlock
+                        prompt={canonPrompt}
+                        label="Промпт для чата"
+                        testId="series-canon-prompt"
+                        promptTestId="series-canon-prompt-text"
+                        copyTestId="series-canon-prompt-copy"
+                      />
+                      <Textarea
+                        value={canonAnswer}
+                        onChange={event => setCanonAnswer(event.target.value)}
+                        placeholder='{ "characters": [...], "locations": [...], "items": [...] }'
+                        className="min-h-[90px] rounded-lg font-mono text-2xs"
+                        data-testid="series-canon-answer"
+                      />
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 rounded-lg text-2xs"
+                        onClick={parseCanonAnswer}
+                        data-testid="series-canon-parse"
+                      >
+                        Разобрать ответ
+                      </Button>
+                    </div>
+                  )}
+
+                  {canonError ? (
+                    <p className="rounded-xl border border-warning/40 bg-warning/10 p-2.5 text-2xs text-warning">
+                      {canonError}
+                    </p>
+                  ) : null}
+
+                  {canonSuggestion ? (
+                    <div className="space-y-2" data-testid="series-canon-preview">
+                      <p className="text-2xs font-semibold text-muted-foreground">
+                        Что изменится
+                      </p>
+                      {(['characters', 'locations', 'items'] as EditableKind[]).map(kind => {
+                        const items = canonSuggestion[kind];
+                        if (!items || items.length === 0) return null;
+                        return (
+                          <div key={kind} className="space-y-1">
+                            <p className="text-2xs font-semibold text-foreground">{KIND_LABELS[kind]}</p>
+                            {items.map(item => {
+                              const key = normalizeKey(item.name);
+                              const existing = books.some(book =>
+                                (book.entities[kind] as Array<Character | Location | Item>).some(
+                                  entity =>
+                                    normalizeKey(entity.name) === key ||
+                                    (kind === 'characters' &&
+                                      normalizeKey((entity as Character).fullName || '') === key)
+                                )
+                              );
+                              return (
+                                <p key={`${kind}:${item.name}`} className="text-2xs text-muted-foreground">
+                                  · {item.name} — {existing ? 'дополнит пустые поля' : 'новый'}
+                                </p>
+                              );
+                            })}
+                          </div>
+                        );
+                      })}
+                      <div className="flex flex-wrap gap-1.5">
+                        {books.map(item => (
+                          <label
+                            key={item.id}
+                            className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 text-2xs"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={canonSelected.includes(item.id)}
+                              onChange={() => toggleCanonBook(item.id)}
+                            />
+                            <span className="max-w-[180px] truncate">{item.title}</span>
+                          </label>
+                        ))}
+                      </div>
+                      <div className="flex gap-1.5">
+                        <Button
+                          size="sm"
+                          className="h-7 rounded-lg text-2xs"
+                          disabled={canonBusy || canonSelected.length === 0}
+                          onClick={() => void applyCanon()}
+                          data-testid="series-canon-apply"
+                        >
+                          Применить
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 rounded-lg text-2xs"
+                          onClick={() => {
+                            setCanonPanel(false);
+                            setCanonSuggestion(null);
+                            setCanonError(null);
+                          }}
+                        >
+                          Отмена
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           ) : null}
 

@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { makeBook, makeChapter, TEST_NOW } from '../../test/factories';
 import {
   buildSeriesCanonDigest,
+  buildSeriesCanonPrompt,
   buildSeriesPlanPrompt,
+  parseSeriesCanonSuggestion,
   buildSeriesSourceDigest,
   buildSeriesVolumes,
   parseSeriesPlan,
@@ -108,6 +110,31 @@ describe('buildSeriesPlanPrompt', () => {
     expect(prompt).toContain('voice');
     expect(prompt).toContain('Не переименовывай');
     expect(buildSeriesCanonDigest(sourceBook())).toContain('Виктор Громов');
+  });
+});
+
+describe('канон серии', () => {
+  it('просит имена, описания и голоса, не выдумывая героев', () => {
+    const prompt = buildSeriesCanonPrompt([sourceBook()]);
+    expect(prompt).toContain('Виктор Громов');
+    expect(prompt).toContain('голос');
+    expect(prompt).toContain('characters');
+  });
+
+  it('разбирает ответ API и чата', () => {
+    const parsed = parseSeriesCanonSuggestion(
+      JSON.stringify({
+        characters: [{ name: 'Лена', description: 'Дочь.', voice: 'вопросы' }],
+        locations: [{ name: 'Бункер', description: 'Штаб.' }],
+        items: [],
+      })
+    );
+    expect(parsed?.characters[0]).toEqual({
+      name: 'Лена',
+      description: 'Дочь.',
+      voice: 'вопросы',
+    });
+    expect(parseSeriesCanonSuggestion('не json')).toBeNull();
   });
 });
 

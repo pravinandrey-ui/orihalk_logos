@@ -68,6 +68,7 @@ export {
   runBriefGriller,
   runBriefSeeder,
   runIdeaDeveloper,
+  runSeriesCanon,
   runSeriesPlan,
   runWorkSummarizer,
 } from './metaAgents';
@@ -80,6 +81,7 @@ export {
   buildBookArchitectExternalPrompt,
   buildBriefGrillExternalPrompt,
   buildIllustrationExternalPrompt,
+  buildSeriesCanonExternalPrompt,
   buildSeriesPlanExternalPrompt,
   buildBriefSeederExternalPrompt,
   buildCollectionArchitectExternalPrompt,

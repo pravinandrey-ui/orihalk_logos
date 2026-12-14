@@ -67,8 +67,8 @@ export const ImageStudioDialog: React.FC<ImageStudioDialogProps> = ({ open, onOp
   const [prompt, setPrompt] = useState('');
   const [negativePrompt, setNegativePrompt] = useState('');
   const [provider, setProvider] = useState<ImageProvider>('local');
-  const [endpoint, setEndpoint] = useState('http://127.0.0.1:19002');
-  const [imageModel, setImageModel] = useState('FLUX.2-klein-4B');
+  const [endpoint, setEndpoint] = useState('');
+  const [imageModel, setImageModel] = useState('');
   const [imageChatId, setImageChatId] = useState(DEFAULT_EXTERNAL_IMAGE_CHAT_ID);
   const [image, setImage] = useState<GeneratedImage | null>(null);
   const [busy, setBusy] = useState(false);
@@ -402,9 +402,9 @@ export const ImageStudioDialog: React.FC<ImageStudioDialogProps> = ({ open, onOp
         />
 
         <p className="text-2xs leading-snug text-muted-foreground">
-          Генерация идёт через провайдера из «Настройки → Изображения». Локальный
-          FLUX работает без ключа; для OpenAI Images нужен ключ. Если сервер
-          недоступен, остаётся загрузка файла.
+          Генерация идёт через провайдера из «Настройки → Изображения». Адрес и
+          модель задаёт автор: приложение не предполагает конкретный локальный
+          сервер. Если генератор недоступен, остаётся загрузка файла.
         </p>
 
         {notice ? (

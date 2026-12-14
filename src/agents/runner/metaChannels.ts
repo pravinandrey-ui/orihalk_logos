@@ -27,7 +27,11 @@ import { BriefSeedResultSchema, PromptAdapterResultSchema } from '../schemas';
 import { parseCollectionOutline, type CollectionStoryOutline } from '../collectionOutlineSchema';
 import { normalizeChaptersPerStory, normalizeStoryCount } from '../../utils/collectionDefaults';
 import { cleanGeneratedProse } from '../../utils/proseCleaner';
-import { buildSeriesPlanPrompt, buildSeriesSourceDigest } from '../../utils/bookSeries';
+import {
+  buildSeriesCanonPrompt,
+  buildSeriesPlanPrompt,
+  buildSeriesSourceDigest,
+} from '../../utils/bookSeries';
 import { buildIllustrationArtistUserPrompt } from './illustrationAgent';
 import type { ImageSubject } from '../../utils/imageStudio';
 import { parseJsonAnswer } from '../jsonStage';
@@ -177,6 +181,22 @@ export function buildCollectionArchitectExternalPrompt(
       normalizeStoryCount(storyCount),
       normalizeChaptersPerStory(chaptersPerStory)
     ),
+    chatId
+  );
+}
+
+/** Промпт «канон серии» для внешнего чата: тот же JSON и тот же парсер. */
+export function buildSeriesCanonExternalPrompt(
+  books: Book[],
+  chatId: string = DEFAULT_EXTERNAL_CHAT_ID
+): MetaExternalPrompt {
+  const source = books[0];
+  const agent = getEffectiveAgentConfig('bookArchitect', source);
+  return wrapExternalPrompt(
+    'bookArchitect',
+    agent.name,
+    resolveAgentSystemPrompt(agent, source),
+    buildSeriesCanonPrompt(books),
     chatId
   );
 }

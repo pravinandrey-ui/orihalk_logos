@@ -25,7 +25,7 @@ describe('handleImages', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
     const response = await handleImages(
-      post({ provider: 'local', model: 'FLUX.2-klein-4B', prompt: 'a room' })
+      post({ provider: 'local', baseUrl: 'http://127.0.0.1:19002', model: 'FLUX.2-klein-4B', prompt: 'a room' })
     );
     expect(response.status).toBe(200);
     const data = (await response.json()) as { data: Array<{ b64_json: string }> };
@@ -55,7 +55,7 @@ describe('handleImages', () => {
       return new Response(new Uint8Array([104, 105]), { status: 200 });
     });
     vi.stubGlobal('fetch', fetchMock);
-    const response = await handleImages(post({ provider: 'local', prompt: 'a room' }));
+    const response = await handleImages(post({ provider: 'local', baseUrl: 'http://127.0.0.1:19002', model: 'FLUX.2-klein-4B', prompt: 'a room' }));
     expect(response.status).toBe(200);
     const data = (await response.json()) as { data: Array<{ b64_json: string }> };
     expect(data.data[0].b64_json).toBe(btoa('hi'));
@@ -72,7 +72,7 @@ describe('handleImages', () => {
       return new Response('secret', { status: 200 });
     });
     vi.stubGlobal('fetch', fetchMock);
-    const response = await handleImages(post({ provider: 'local', prompt: 'a room' }));
+    const response = await handleImages(post({ provider: 'local', baseUrl: 'http://127.0.0.1:19002', model: 'FLUX.2-klein-4B', prompt: 'a room' }));
     expect(response.status).toBe(502);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -91,7 +91,7 @@ describe('handleImages', () => {
         throw new Error('ECONNREFUSED');
       })
     );
-    const response = await handleImages(post({ provider: 'local', prompt: 'a room' }));
+    const response = await handleImages(post({ provider: 'local', baseUrl: 'http://127.0.0.1:19002', model: 'FLUX.2-klein-4B', prompt: 'a room' }));
     expect(response.status).toBe(502);
     const data = (await response.json()) as { code?: string };
     expect(data.code).toBe('image-provider-unavailable');
@@ -107,7 +107,7 @@ describe('handleImageModels', () => {
       )
     );
     const response = await handleImageModels(
-      new Request('http://127.0.0.1:32103/api/images/models?provider=local')
+      new Request('http://127.0.0.1:32103/api/images/models?provider=local&baseUrl=http://127.0.0.1:19002')
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ data: [{ id: 'FLUX.2-klein-4B' }] });

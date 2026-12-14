@@ -100,8 +100,8 @@ export const ImageSettingsCard: React.FC = () => {
     <div className="rounded-2xl border border-border bg-card p-5 shadow-sm" data-testid="image-settings-card">
       <h3 className="text-sm font-bold text-foreground">Изображения</h3>
       <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-        Генератор для глав и карточек Библии. Локальный FLUX работает без ключа;
-        облачные провайдеры — по ключу.
+        Генератор для глав и карточек Библии. Адрес и модель задаёт автор;
+        приложение не предполагает конкретную локальную модель.
       </p>
 
       <div className="mt-3 grid gap-2 sm:grid-cols-2">
@@ -137,13 +137,13 @@ export const ImageSettingsCard: React.FC = () => {
         </label>
         <label className="block space-y-1 sm:col-span-2">
           <Label className="text-2xs">
-            Ключ {info.requiresKey ? '— обязателен' : '— не нужен для локального'}
+            Ключ {info.requiresKey ? '— обязателен' : '— если требует ваш сервер'}
           </Label>
           <Input
             type="password"
             value={config.apiKey}
             onChange={event => patch({ apiKey: event.target.value })}
-            placeholder={info.requiresKey ? 'sk-…' : 'оставьте пустым'}
+            placeholder={info.requiresKey ? 'sk-…' : 'если не нужен — оставьте пустым'}
             data-testid="image-settings-key"
             className="h-9 rounded-xl text-xs"
           />

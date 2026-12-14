@@ -16,9 +16,12 @@ import { BriefIdeaPromptContext, buildBriefIdeaPrompt } from '../../utils/extern
 import { BriefSeed, buildBriefSeed, mergeBriefSeedPlotLines } from '../../utils/briefSeed';
 import { BriefSeedResultSchema, BriefGrillResultSchema, WorkSummaryResultSchema } from '../schemas';
 import {
+  buildSeriesCanonPrompt,
   buildSeriesPlanPrompt,
   buildSeriesSourceDigest,
+  parseSeriesCanonSuggestion,
   parseSeriesPlan,
+  type SeriesCanonSuggestion,
   type SeriesPlan,
 } from '../../utils/bookSeries';
 import type { BriefDoctorGap } from '../../utils/briefDoctor';
@@ -148,6 +151,31 @@ export async function runSeriesPlan(
     book.id
   );
   return parseSeriesPlan(raw, `${book.title}: серия`);
+}
+
+/**
+ * API-канал «канон серии»: предлагает единый набор сущностей для всех томов.
+ * Применение — только после предпросмотра в модалке серии.
+ */
+export async function runSeriesCanon(
+  books: Book[],
+  onToken?: TokenHandler
+): Promise<SeriesCanonSuggestion | null> {
+  const source = books[0];
+  if (!source) return null;
+  const agent = getEffectiveAgentConfig('bookArchitect', source);
+  const raw = await callWithFallback(
+    resolveAgentSystemPrompt(agent, source),
+    buildSeriesCanonPrompt(books),
+    agent.temperature,
+    true,
+    agent.name,
+    onToken,
+    agent.maxTokens,
+    agentCallRoute(agent.id, source),
+    source.id
+  );
+  return parseSeriesCanonSuggestion(raw);
 }
 
 /**

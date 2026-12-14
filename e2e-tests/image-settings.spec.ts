@@ -29,7 +29,7 @@ test('настройки изображений проверяют провай�
   await page.getByRole('button', { name: 'Подключение' }).click();
   const card = page.getByTestId('image-settings-card');
   await expect(card).toBeVisible();
-  await expect(card).toContainText('Локальный FLUX');
+  await expect(card).toContainText('Локальный OpenAI-совместимый');
 
   await card.getByTestId('image-settings-check').click();
   await expect(card.getByTestId('image-settings-models')).toContainText('flux-test');
