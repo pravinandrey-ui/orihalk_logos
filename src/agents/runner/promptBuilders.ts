@@ -28,6 +28,8 @@ import {
 } from '../../utils/proseQuality';
 import { buildGenreCraftBlock } from '../../data/genreCraft';
 import { buildChapterContractBlock } from '../../utils/chapterContract';
+import { seriesContextFromMeta } from '../../types/series';
+import { getBookList } from '../../utils/storage';
 import { buildCanonBlock } from '../../utils/canonGate';
 import {
   buildQualityProfileBlock,
@@ -424,10 +426,11 @@ ${lines.join('\n')}`;
  * завершения обязателен, контракт лишь уточняет, что нельзя закрывать.
  */
 export function buildFinaleClusterBlock(book: Book, chapterNumber: number): string {
+  const series = book.seriesId ? seriesContextFromMeta(getBookList(), book.seriesId, book.id) : null;
   const parts = [
     buildFinaleRoadBlock(book, chapterNumber),
     buildFinalePlanBlock(book, chapterNumber),
-    buildChapterContractBlock(book, chapterNumber),
+    buildChapterContractBlock(book, chapterNumber, series?.isFinalVolume === false),
   ].filter(Boolean);
   if (parts.length === 0) return '';
   return `[ФИНАЛ И КОНТРАКТ ГЛАВЫ ${chapterNumber}]\n${parts.join(
@@ -610,6 +613,7 @@ export function buildOutlinerUserPrompt(
     buildCharacterVoicesBlock(book),
     buildDialogueBlock(),
     buildSceneBlock(),
+    'Сверь хронологию сцены: путь между точками должен укладываться в отведённое время. Если герой опаздывает, это меняет ход событий.',
     buildRunDirectiveBlock(runDirective),
     finaleBlock,
     ideasBlock,
@@ -741,6 +745,7 @@ export function buildWriterUserPrompt(
     buildCharacterVoicesBlock(book),
     buildDialogueBlock(),
     buildSceneBlock(),
+    'Проверь сцену по действиям: кто где стоит, у кого предмет, сколько времени займёт путь, что персонаж мог увидеть и узнать. Если результат действия тут же отрицается, покажи обман ожидания или исправь глагол. Проверку в текст не включай.',
     qualityProfileBlock,
     finaleBlock,
     povBlock,
@@ -956,6 +961,7 @@ export function buildCriticUserPrompt(
     planBlock,
     genreCraftBlock,
     qualityBlock,
+    'Проверь причинность внутри сцены, даже если план соблюдён. Сопоставь время пути туда и обратно со сроком, положение людей и вещей до и после действия, источник знания рассказчика. Проверь, не отменяет ли соседняя фраза уже совершённое действие. Для доказанного противоречия приведи в weaknesses две короткие цитаты и минимальную правку. Отличай намеренную ложь героя и смену точки зрения от ошибки факта.',
     `---\nПроанализируй данный текст главы и выдай оценку и рекомендации в формате JSON:${strictBlock}${proseHint}${genreHint}`,
     `[ТЕКСТ ГЛАВЫ]\n${chapterContent}`,
   ]);

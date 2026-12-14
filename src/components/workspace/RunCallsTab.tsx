@@ -74,7 +74,7 @@ export const RunCallsTab: React.FC = () => {
         </div>
       ) : (
         <p className="text-2xs text-muted-foreground">
-          Активного запроса нет — прогон ждёт решения, а не модель.
+          Активного запроса нет.
         </p>
       )}
 

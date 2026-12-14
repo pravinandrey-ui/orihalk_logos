@@ -744,6 +744,11 @@ export function findShortReplyRuns(text: string, thresholdWords = 5): ShortReply
   let offset = 0;
   for (const line of lines) {
     const trimmed = line.trim();
+    // В рукописи абзацы часто разделены пустой строкой: это не перебивка сцены.
+    if (!trimmed) {
+      offset += line.length + 1;
+      continue;
+    }
     // Реплика начинается с тире (—, – или -): подсветка по смещению, а не по
     // номеру строки, и ведущее тире не считается словом.
     if (!/^[—–-]\s*/.test(trimmed)) {

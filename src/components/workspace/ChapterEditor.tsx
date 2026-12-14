@@ -423,7 +423,7 @@ export const ChapterEditor: React.FC<ChapterEditorProps> = ({ chapter }) => {
           скрыт — колонка занимает всю ширину, рейл остаётся слева. */}
       <div
         data-testid="chapter-editor-row"
-        className="flex min-h-0 flex-1 justify-center overflow-hidden"
+        className="flex min-h-0 flex-1 justify-center overflow-clip"
       >
         <EditorFormatLayer
           wide={wideEditor}

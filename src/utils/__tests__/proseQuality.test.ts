@@ -312,4 +312,11 @@ describe('buildProseQualityReport: канцелярщина и рубленый 
     expect(report.issues.some(issue => issue.kind === 'short-reply-run')).toBe(true);
     expect(report.metrics.shortReplyRuns).toBeGreaterThan(0);
   });
+
+  it('отличает пустую строку между репликами от перебивки действием', () => {
+    const dialogue = '— Куда?\n\n— Домой.\n\n— Когда?';
+    expect(buildProseQualityReport(dialogue).metrics.shortReplyRuns).toBe(1);
+    const scene = dialogue.replace('— Когда?', 'Она застегнула пальто.\n\n— Когда?');
+    expect(buildProseQualityReport(scene).metrics.shortReplyRuns).toBe(0);
+  });
 });
