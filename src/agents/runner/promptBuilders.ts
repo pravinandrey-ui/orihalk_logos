@@ -359,11 +359,20 @@ export function buildCharacterVoicesBlock(book: Book): string {
   const characters = (book.entities?.characters || []).filter(character =>
     (character.voice || '').trim()
   );
-  if (characters.length === 0) return '';
+  const unvoiced = (book.entities?.characters || [])
+    .filter(character => !(character.voice || '').trim())
+    .slice(0, 20);
+  if (characters.length === 0 && unvoiced.length === 0) return '';
   const lines = characters.slice(0, 16).map(character => {
     const facts = (character.canonFacts || []).slice(0, 2).join('; ');
     return `- ${character.name}: ${character.voice!.trim()}${facts ? ` (${facts})` : ''}`;
   });
+  if (unvoiced.length > 0) {
+    lines.push(
+      `- Без готового голоса: ${unvoiced.map(character => character.name).join(', ')}. ` +
+        'Для каждого придумай 2–3 черты речи по описанию и роли и держи их до конца сцены; не делай его реплики безликими.'
+    );
+  }
   return `[ГОЛОСА ПЕРСОНАЖЕЙ]
 У каждого героя свой ритм, словарь и способ уходить от ответа. Не делай все реплики одинаково короткими: разрешай длинные, сбивчивые, с паузами и оговорками. Герой может перебивать, не договаривать, повторяться — как в жизни. Временный персонаж получает свой голос с первой реплики.
 ${lines.join('\n')}`;

@@ -46,6 +46,22 @@ describe('voice and dialogue prompts', () => {
     expect(buildDialogueBlock()).toContain('длинные');
   });
 
+  it('для персонажа без voice требует придумать голос', () => {
+    const bookWithoutVoice = makeBook({
+      entities: {
+        characters: [
+          { id: 'c1', name: 'Временный', description: 'Курьер.', status: 'active' },
+        ],
+        locations: [],
+        items: [],
+        plotLines: [],
+      },
+    });
+    const block = buildCharacterVoicesBlock(bookWithoutVoice);
+    expect(block).toContain('Без готового голоса');
+    expect(block).toContain('Временный');
+  });
+
   it('дозапрос несёт хвост текста и требование продолжения', () => {
     const prompt = buildWriterContinuationPrompt(book, 2, 'План', 'Уже написанный хвост.');
     expect(prompt).toContain('Уже написанный хвост.');
