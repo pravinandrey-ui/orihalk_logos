@@ -160,13 +160,21 @@ function checkContent(path) {
   // Бинарные файлы (иконки, шрифты) не разбираем: у них свой путь проверки.
   if (buffer.includes(0) || buffer.length > 2_000_000) return;
   const source = buffer.toString('utf8');
+  // Учебные фикстуры (например, тест редакции секретов) могут содержать
+  // заведомо вымышленные образцы. Исключение — только явной пометкой в шапке
+  // файла или на конкретной строке, а не правилом по имени каталога.
+  const header = source.split('\n', 5).join('\n');
+  if (header.includes('secret-allow-file:')) return;
 
   for (const rule of CONTENT_RULES) {
     rule.pattern.lastIndex = 0;
     let match;
     while ((match = rule.pattern.exec(source)) !== null) {
       const found = match[0];
-      if (!PLACEHOLDER.test(found.toLowerCase())) {
+      const lineStart = source.lastIndexOf('\n', match.index - 1) + 1;
+      const lineEnd = source.indexOf('\n', match.index);
+      const lineText = source.slice(lineStart, lineEnd === -1 ? source.length : lineEnd);
+      if (!PLACEHOLDER.test(found.toLowerCase()) && !lineText.includes('secret-allow:')) {
         const line = source.slice(0, match.index).split('\n').length;
         // Никакого `found` в выводе: даже подозрение не должно стать публикацией ключа.
         problems.push(`${path}:${line} — ${rule.id}: ${rule.hint}`);

@@ -1,3 +1,4 @@
+// secret-allow-file: учебные вымышленные образцы ключа, PEM, JWT и логин:пароль проверяют редакцию
 import { describe, it, expect } from 'vitest';
 import { redactSecrets, redactText, REDACTED } from '../redact';
 
