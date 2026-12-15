@@ -95,6 +95,7 @@
     "desktop:start": "pnpm run desktop:build && electron .",
     "dev": "vite",
     "icons:migrate": "node scripts/migrate-icons.mjs",
+    "install:app": "node scripts/install.mjs",
     "launcher:check": "node launcher/orichalc.mjs --check",
     "lint": "eslint . --max-warnings 0",
     "lint:chrome": "node scripts/check-chrome-tokens.mjs",

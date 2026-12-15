@@ -21,6 +21,31 @@ dev, `vite preview`, лаунчер и нативную оболочку — в�
 (`scripts/build-desktop.mjs` → `dist-desktop/main.cjs`, `preload.cjs`) и
 запускает `electron-builder` с `electron-builder.yml`.
 
+### Общий интерактивный установщик
+
+`node scripts/install.mjs` (или `pnpm run install:app`) смотрит ОС, версию
+системы, архитектуру, графический сеанс, пакетный менеджер и менеджер
+пользовательской службы. Затем он рекомендует:
+
+- **Electron** — если есть графический стол и найден собранный установщик
+  (или его можно собрать командой `desktop:dist:*`);
+- **локальный веб как служба с автозапуском** — если графики нет или автор
+  выбрал веб; для локального веба служба рекомендуется всегда, чтобы сервер
+  сам поднимался после входа и не требовал открытой консоли;
+- **локальный веб вручную** — только для разовой проверки, без автозапуска.
+
+Полезные флаги: `--option electron|web-service|web-foreground`, `--yes`
+(согласиться с рекомендацией), `--user` (Linux: поставить `.deb` для
+пользователя без root), `--build` (собрать установщик текущей ОС, если его
+ещё нет), `--dry-run` (только показать план).
+
+На Linux без root `.deb` распаковывается в `~/.local/opt/orichalc-logos`,
+иконки кладутся в `~/.local/share/icons/hicolor`, ярлык — в
+`~/.local/share/applications/orichalc-logos.desktop`, команда — в
+`~/.local/bin/orichalc-logos`. После этого приложение видно в меню «Показать
+приложения». На Windows установщик `.exe` запускается через NSIS, на macOS
+открывается `.dmg`.
+
 Иконки установки нативные, а не один общий `icon-512.png`:
 
 | Платформа | Ресурс в `public/` | Что кладёт electron-builder |
@@ -229,7 +254,7 @@ view, поэтому меню профиля и селект чата видны
 |---|---|
 | `pnpm run lint:icons` — форматы и наборы размеров `favicon.ico`, `icon.ico`, `icon.icns`, `icons/*`, ссылки конфига и `desktop/main.ts` | Проверено локально, зелёное |
 | Linux: `.deb` и AppImage содержат 8 размеров hicolor, `.desktop` с `Icon=orichalc-logos` и `StartupWMClass=orichalc-logos`; AppImage `.DirIcon` ведёт на 512×512 | Проверено распаковкой артефактов, собранных 15.12.2026 |
-| Linux: визуальное отображение в меню приложений, доке и переключателе окон на реальном рабочем столе | **НЕ ПРОВЕРЕНО** (нужен графический сеанс) |
+| Linux: живая пользовательская установка `.deb` через `node scripts/install.mjs --option electron --user` | Проверено 15.12.2026 на Ubuntu 26.04 x64: 8 иконок hicolor, `desktop-file-validate` без ошибок, `gtk-launch orichalc-logos` запускает приложение, `/api/health` отвечает, книги прежнего профиля видны; окно и док глазами не оценивались |
 | Windows: `electron-builder --win --dir` собирает `win-unpacked`; в ресурсах `.exe` один icon group с 16/24/32/48/64/128/256 | Проверено на Linux через `resedit` |
 | Windows: NSIS-установщик, чистая установка, ярлыки, панель задач, «Пуск», обновление поверх | **НЕ ПРОВЕРЕНО**; на Linux NSIS упирается в отсутствие `wine` — собирать на Windows (или в Windows CI) и проверять глазами |
 | macOS: `--mac --dir` собирает `.app`, `--mac zip` — `orichalc-logos-0.6.22-mac-x64.zip`; `Contents/Resources/icon.icns` совпадает с `public/icon.icns`, `Info.plist` содержит `CFBundleIconFile=icon.icns` и `CFBundleIdentifier=dev.pravinandrey.orichalclogos` | Проверено на Linux (включая содержимое zip) |

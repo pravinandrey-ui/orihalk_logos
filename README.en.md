@@ -59,19 +59,35 @@ review").
 
 ## How to run
 
-There is no hosted demo. Three honest ways:
+There is no hosted demo: the app lives on your machine. An interactive installer
+looks at your OS, desktop session and service manager, and recommends the best
+route:
+
+```bash
+node scripts/install.mjs
+```
+
+If you choose the local web route, it recommends installing it as a per-user
+service with autostart (`systemd --user` on Linux, `launchd` on macOS, Task
+Scheduler on Windows), so the server comes back after login without an open
+console.
 
 | Way | How |
 |---|---|
-| **Native shell** | `pnpm run desktop:start` — Electron window over the local server; installers `.exe`/`.dmg`/`AppImage`/`.deb` via `pnpm run desktop:dist` (see [`docs/DESKTOP.md`](docs/DESKTOP.md)) |
-| **Your own web build** | `orichalc-logos-<version>-web.zip` from Releases → unpack onto any static host. No `/api` proxy is needed: provider calls go from the browser on your own key. A PWA can be installed from the same build ("Settings → About → Install app") |
-| **From source** | `pnpm install` → `pnpm run dev` (port 32103) → `pnpm run build`; run the built copy with `launcher/orichalc.cmd` (Windows) or `launcher/orichalc.sh`; background service via `launcher/install.cmd` / `.sh` |
+| **Native Electron app** | `pnpm run desktop:dist:linux` / `:win` / `:mac` builds `.deb`+AppImage, NSIS `.exe`, or `.dmg`+`.zip` (see [`docs/DESKTOP.md`](docs/DESKTOP.md)). On Linux without root: `node scripts/install.mjs --option electron --user` puts the app in `~/.local/opt/orichalc-logos` with a menu entry and icon. |
+| **Local web + autostart service** | `node scripts/install.mjs --option web-service` (or `launcher/install.sh` / `install.cmd`). Serves `http://localhost:32103`; a PWA can be installed from the browser. |
+| **Your own web build** | `orichalc-logos-<version>-web.zip` from Releases → unpack onto any static host. No `/api` proxy is needed: provider calls go from the browser on your own key. |
+| **From source** | `pnpm install --frozen-lockfile` → `pnpm run dev` (port 32103) → `pnpm run build`; run the built copy with `launcher/orichalc.cmd` or `launcher/orichalc.sh`. |
 
-Node 22.12+ (LTS 22/24/26) and pnpm 10 are required; the version is pinned in
-`package.json → packageManager`, and `pnpm-lock.yaml` makes installs reproducible
-(`pnpm install --frozen-lockfile`). An installed PWA is tied to its origin;
-desktop uses `http://127.0.0.1:32103`, so transfer books between browser and
-desktop with a backup file.
+Node 22.12+ (LTS 22/24/26) and pnpm 10 are needed to build or run the local web
+launcher; packaged Electron installers include their own runtime. An installed
+PWA is tied to its origin; desktop uses `http://127.0.0.1:32103`, so transfer
+books between browser and desktop with a backup file.
+
+The in-app update check asks only the official repository
+`pravinandrey-ui/orihalk_logos` on GitHub (`api.github.com/repos/pravinandrey-ui/orihalk_logos/releases/latest`).
+It does not upload the manuscript, its title or any device identifier, and can be
+switched off.
 
 ## Privacy in one paragraph
 
@@ -99,8 +115,9 @@ is the production build. `pnpm run lint:docs` checks documentation invariants,
 `pnpm run lint:repo-links` checks the repository URL, `pnpm run lint:icons`
 checks native installer icons. Tests — [`docs/TESTING.md`](docs/TESTING.md).
 
-Commands: `pnpm install --frozen-lockfile` (install), `pnpm run dev` (dev server,
-port 32103), `pnpm run build`, `pnpm run verify`, `pnpm run test:e2e` (Playwright),
+Commands: `pnpm install --frozen-lockfile` (install), `node scripts/install.mjs`
+(interactive installer), `pnpm run dev` (dev server, port 32103),
+`pnpm run build`, `pnpm run verify`, `pnpm run test:e2e` (Playwright),
 `pnpm run serve` (run the built copy), `pnpm run launcher:check` (launcher
 environment), `pnpm run report:health` (repository diagnostics),
 `pnpm run desktop:dist:linux` / `:win` / `:mac` (installers).

@@ -64,7 +64,8 @@ Chromium их не заменяет) и перенос проекта Web → El
 
 ### Electron
 
-- **Linux**: AppImage или `.deb` (`pnpm run desktop:dist:linux`);
+- **Общий установщик**: `node scripts/install.mjs` — посмотрит окружение и предложит Electron или локальный веб (для веба — службу с автозапуском).
+- **Linux**: AppImage или `.deb` (`pnpm run desktop:dist:linux`; без root — `node scripts/install.mjs --option electron --user`);
 - **Windows**: NSIS-установщик `.exe` (`pnpm run desktop:dist:win`);
 - **macOS**: `.dmg` и `.zip` (`pnpm run desktop:dist:mac`).
 

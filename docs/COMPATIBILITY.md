@@ -6,9 +6,9 @@
 
 | Платформа | Что предоставляется | Подпись / установка |
 |---|---|---|
-| **Linux** | AppImage, `.deb` (`pnpm run desktop:dist:linux`); локальный запуск/лаунчер | установщики не подписаны |
-| **Windows** | NSIS-установщик `.exe` (`pnpm run desktop:dist:win`) | не подписан, возможен SmartScreen |
-| **macOS** | `.dmg`, `.zip` (`pnpm run desktop:dist:mac`) | не подписан, возможен Gatekeeper («Открыть» через контекстное меню) |
+| **Linux** | AppImage, `.deb` (`pnpm run desktop:dist:linux`); локальный запуск/лаунчер; `.deb` для Ubuntu/Debian/Mint/Pop!_OS, AppImage для Fedora/Arch/openSUSE и других; без root — установка для пользователя через `scripts/install.mjs` | установщики не подписаны |
+| **Windows 10/11 x64** | NSIS-установщик `.exe` (`pnpm run desktop:dist:win`); локальный веб-служба через планировщик заданий | не подписан, возможен SmartScreen |
+| **macOS x64** | `.dmg`, `.zip` (`pnpm run desktop:dist:mac`); на Apple Silicon — Rosetta или сборка из исходников на arm64; локальный веб-служба через launchd | не подписан, возможен Gatekeeper («Открыть» через контекстное меню) |
 | **Веб / PWA** | статическая сборка `dist`; PWA через service worker | зависит от вашего хостинга и браузера |
 | **Мобильные** | веб-версия/PWA в браузере; нативного приложения нет | — |
 
@@ -17,13 +17,29 @@
 требует macOS (`hdiutil`/`iconutil`), под Windows — Windows/NSIS, под Linux —
 Ubuntu. Кросс-сборка `--dir` на Linux годится для проверки содержимого пакета,
 но не заменяет установку на целевой ОС. По содержимому проверены Linux `.deb`/
-AppImage, Windows `win-unpacked` и macOS `.app`; живая установка на Windows и
-macOS, а также реальный Linux-док **НЕ ПРОВЕРЕНЫ**. Честный статус — в
-[DESKTOP.md](DESKTOP.md) и [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
+AppImage, Windows `win-unpacked` и macOS `.app`; на Ubuntu 26.04 x64 проверена
+живая пользовательская установка `.deb` через `scripts/install.mjs` (меню,
+запуск, `/api/health`), живая установка на Windows и macOS и визуальная оценка
+Linux-дока **НЕ ПРОВЕРЕНЫ**. Честный статус — в [DESKTOP.md](DESKTOP.md) и
+[RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 
 Общий React UI, данные и логика одинаковы в вебе и Electron: различаются только
 оболочка, системная интеграция и канал внешнего чата. Матрица возможностей — в
 [WEB_DESKTOP.md](WEB_DESKTOP.md); мобильная раскладка — в [MOBILE.md](MOBILE.md).
+
+## Установка по системам и версиям
+
+| Система | Команда установки | Примечание |
+|---|---|---|
+| Ubuntu 22.04+/26.04, Debian 12+, Mint, Pop!_OS | `node scripts/install.mjs --option electron` или `sudo apt install ./release-desktop/orichalc-logos-<версия>-linux-amd64.deb` | Без root: `node scripts/install.mjs --option electron --user` — приложение появится в меню «Показать приложения» |
+| Fedora, RHEL, Arch, openSUSE | AppImage из `release-desktop/` (`chmod +x`) или `node scripts/install.mjs --option web-service` | Локальный веб с автозапуском работает через systemd --user (или ярлык автозапуска) |
+| Windows 10/11 x64 | NSIS `.exe` из `pnpm run desktop:dist:win`; `node scripts/install.mjs --option electron` | Установка для пользователя, ярлыки в «Пуск» и на рабочем столе |
+| macOS (Intel; Apple Silicon через Rosetta) | `.dmg` из `pnpm run desktop:dist:mac`; `node scripts/install.mjs --option electron` | Перетащить приложение в «Программы»; отдельный arm64 собирается из исходников на Mac |
+| Любая ОС, локальный веб | `node scripts/install.mjs --option web-service` | Рекомендуется для локального веба: пользовательская служба с автозапуском |
+
+Общий интерактивный установщик сам определяет систему, пакетный менеджер и
+графический сеанс. Подробности — [DESKTOP.md](DESKTOP.md) и
+[LAUNCHER.md](LAUNCHER.md).
 
 ## Браузеры
 
