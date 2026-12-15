@@ -1,7 +1,7 @@
 # Орихалк Логос
 
 ![Лицензия](https://img.shields.io/badge/license-Apache--2.0-7147D1)
-![Версия](https://img.shields.io/badge/version-0.6.23-7147D1)
+![Версия](https://img.shields.io/badge/version-0.6.24-7147D1)
 ![Платформы](https://img.shields.io/badge/web%20%C2%B7%20PWA%20%C2%B7%20desktop-7147D1)
 ![Без телеметрии](https://img.shields.io/badge/telemetry-none-2E7D5B)
 [![verify](https://github.com/pravinandrey-ui/orihalk_logos/actions/workflows/verify.yml/badge.svg)](https://github.com/pravinandrey-ui/orihalk_logos/actions/workflows/verify.yml)
@@ -29,9 +29,13 @@
 
 ## Как это выглядит
 
-![Карточка проекта](public/og-image.png)
+![Рабочая зона: дерево глав, редактор и статус главы](docs/screenshots/workspace.png)
 
-![Иконка «Орихалк Логос» в трёх темах приложения](docs/brand/icon-themes.png)
+![Библия мира: персонажи, голоса и канон](docs/screenshots/bible.png)
+
+| Книги и локальное хранение | Аналитика и редакторский пульт |
+|---|---|
+| ![Книги и локальное хранение](docs/screenshots/library.png) | ![Аналитика и редакторский пульт](docs/screenshots/analytics.png) |
 
 Основных экранов три: **рабочая зона** (дерево глав, редактор и контекст),
 **пайплайн этапов** с каналами и доком прогона, **Библия мира** с персонажами,

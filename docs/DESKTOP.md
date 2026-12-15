@@ -1,6 +1,6 @@
 # Нативная оболочка и служба
 
-Актуально на: версия 0.6.23 (Electron 45, лаунчер-служба, Linux/Windows/macOS).
+Актуально на: версия 0.6.24 (Electron 45, лаунчер-служба, Linux/Windows/macOS).
 
 Приложение остаётся веб-сборкой: Electron-оболочка не переписывает интерфейс,
 а поднимает тот же локальный сервер (`dist` + `/api/*` из
@@ -256,7 +256,7 @@ view, поэтому меню профиля и селект чата видны
 
 ## Проверка иконок и установки
 
-Состояние на 15.12.2026 (версия 0.6.23):
+Состояние на 15.12.2026 (версия 0.6.24):
 
 | Проверка | Статус |
 |---|---|
@@ -265,7 +265,7 @@ view, поэтому меню профиля и селект чата видны
 | Linux: живая пользовательская установка `.deb` через `node scripts/install.mjs --option electron --user` | Проверено 15.12.2026 на Ubuntu 26.04 x64: 8 иконок hicolor, `desktop-file-validate` без ошибок, `gtk-launch orichalc-logos` запускает приложение, `/api/health` отвечает, книги прежнего профиля видны; окно и док глазами не оценивались |
 | Windows: `electron-builder --win --dir` собирает `win-unpacked`; в ресурсах `.exe` один icon group с 16/24/32/48/64/128/256 | Проверено на Linux через `resedit` |
 | Windows: NSIS-установщик, чистая установка, ярлыки, панель задач, «Пуск», обновление поверх | **НЕ ПРОВЕРЕНО**; на Linux NSIS упирается в отсутствие `wine` — собирать на Windows (или в Windows CI) и проверять глазами |
-| macOS: `--mac --dir` собирает `.app`, `--mac zip` — `orichalc-logos-0.6.23-mac-x64.zip`; `Contents/Resources/icon.icns` совпадает с `public/icon.icns`, `Info.plist` содержит `CFBundleIconFile=icon.icns` и `CFBundleIdentifier=dev.pravinandrey.orichalclogos` | Проверено на Linux (включая содержимое zip) |
+| macOS: `--mac --dir` собирает `.app`, `--mac zip` — `orichalc-logos-0.6.24-mac-x64.zip`; `Contents/Resources/icon.icns` совпадает с `public/icon.icns`, `Info.plist` содержит `CFBundleIconFile=icon.icns` и `CFBundleIdentifier=dev.pravinandrey.orichalclogos` | Проверено на Linux (включая содержимое zip) |
 | macOS: DMG, установка в Applications, Dock/Finder/переключатель приложений, обновление | **НЕ ПРОВЕРЕНО**; DMG требует macOS (`hdiutil`), запуск и Dock — только в реальной macOS |
 
 Как проверить на реальной Windows:

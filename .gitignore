@@ -91,3 +91,6 @@ dist-ssr
 *.dump
 *.sqlite
 *.db
+
+# Исходный растровый логотип не входит в релиз и проверки.
+/docs/brand/logo-source.jpeg

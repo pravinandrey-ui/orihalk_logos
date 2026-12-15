@@ -128,5 +128,5 @@
     "verify": "pnpm run typecheck && pnpm run lint && pnpm run lint:design && pnpm run lint:chrome && pnpm run lint:docs && pnpm run lint:prompts && pnpm run lint:tests && pnpm run lint:secrets && pnpm run lint:license && pnpm run lint:icons && pnpm run lint:repo-links && pnpm run lint:lock && pnpm test"
   },
   "type": "module",
-  "version": "0.6.23"
+  "version": "0.6.24"
 }
