@@ -62,7 +62,7 @@ export const BrandMark: React.FC<{
         spec={CHOSEN_MARK}
         motion={motion}
         turns={CHOSEN_MARK_TURNS}
-        className="h-full w-full"
+        className="h-[76%] w-[76%]"
       />
     </span>
   );
