@@ -43,20 +43,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
 const PUBLIC = resolve(ROOT, 'public');
 
-/** Светлая подложка иконок: прозрачный фон iOS/Android не любят. */
+/** Светлая подложка og-превью; сами иконки — готовые плитки `app-icon.png`. */
 const ICON_BACKGROUND = '#FAFAF8';
-
-/**
- * Доля площади под знак.
- *
- * `ANY_RATIO` — запись `any`: её видит человек в заголовке окна и на панели
- * задач. 0.66 (маскейбл-безопасная зона) оставляла знак мелким, и системная
- * иконка читалась как светлый квадрат: знака почти не видно.
- * `MASKABLE_RATIO` — запись `maskable`: система вправе обрезать полотно по
- * своей маске (круг, скруглённый квадрат), поэтому поле обязательно.
- */
-const ANY_RATIO = 0.88;
-const MASKABLE_RATIO = 0.66;
 
 /**
  * Тексты витрины берём из `brand.ts` разбором источника: файл — TypeScript, а
@@ -96,9 +84,13 @@ async function launchBrowser() {
 }
 
 /** SVG в data-URI: браузер рендерит файл как изображение, без похода в сеть. */
-async function svgDataUri(relativePath) {
+async function fileDataUri(relativePath, mime) {
   const source = await readFile(resolve(ROOT, relativePath));
-  return `data:image/svg+xml;base64,${source.toString('base64')}`;
+  return `data:${mime};base64,${source.toString('base64')}`;
+}
+
+async function svgDataUri(relativePath) {
+  return fileDataUri(relativePath, 'image/svg+xml');
 }
 
 /** Снимок страницы ровно `size`×`size` (прозрачность — по флагу). */
@@ -118,12 +110,19 @@ async function shootSquare(browser, html, size, opaque) {
   }
 }
 
-/** Разметка иконки: знак по центру подложки, `ratio` — доля площади под него. */
+/** Разметка favicon: знак по центру светлой подложки. */
 function iconHtml(uri, size, ratio) {
   const inner = Math.round(size * ratio);
   return `<!doctype html><html><body style="margin:0;width:${size}px;height:${size}px;
     background:${ICON_BACKGROUND};display:flex;align-items:center;justify-content:center">
     <img src="${uri}" width="${inner}" height="${inner}" alt="" />
+  </body></html>`;
+}
+
+/** Готовая плитка приложения: не подкладываем белый квадрат и не сжимаем знак. */
+function appIconHtml(uri, size) {
+  return `<!doctype html><html><body style="margin:0;width:${size}px;height:${size}px;background:transparent">
+    <img src="${uri}" width="${size}" height="${size}" style="display:block" alt="" />
   </body></html>`;
 }
 
@@ -177,6 +176,8 @@ export async function generateBrandAssets({ log = console.log } = {}) {
   const brand = await readBrandStrings();
   const faviconUri = await svgDataUri('public/favicon.svg');
   const logoUri = await svgDataUri('src/assets/logo.svg');
+  const appIconUri = await fileDataUri('public/app-icon.png', 'image/png');
+  const appIconSquareUri = await fileDataUri('public/app-icon-square.png', 'image/png');
 
   await mkdir(PUBLIC, { recursive: true });
   const browser = await launchBrowser();
@@ -198,18 +199,16 @@ export async function generateBrandAssets({ log = console.log } = {}) {
       { name: 'icon-256.png', size: 256 },
       { name: 'icon-384.png', size: 384 },
       { name: 'icon-512.png', size: 512 },
-      { name: 'apple-touch-icon.png', size: 180 },
     ];
     for (const icon of anyIcons) {
-      const data = await shootSquare(
-        browser,
-        iconHtml(logoUri, icon.size, ANY_RATIO),
-        icon.size,
-        true
-      );
+      const data = await shootSquare(browser, appIconHtml(appIconUri, icon.size), icon.size, false);
       await writeFile(resolve(PUBLIC, icon.name), data);
       log(`brand: ${icon.name} (${icon.size}×${icon.size})`);
     }
+    // iOS сам скругляет плитку: отдаём непрозрачный квадрат, без альфа-углов.
+    const appleTouch = await shootSquare(browser, appIconHtml(appIconSquareUri, 180), 180, true);
+    await writeFile(resolve(PUBLIC, 'apple-touch-icon.png'), appleTouch);
+    log('brand: apple-touch-icon.png (180×180)');
 
     // 3. Записи `maskable`: то же полотно, но поле — безопасная зона 66%,
     //    иначе система срежет кольцо своей маской.
@@ -220,7 +219,7 @@ export async function generateBrandAssets({ log = console.log } = {}) {
     for (const icon of maskableIcons) {
       const data = await shootSquare(
         browser,
-        iconHtml(logoUri, icon.size, MASKABLE_RATIO),
+        appIconHtml(appIconSquareUri, icon.size),
         icon.size,
         true
       );

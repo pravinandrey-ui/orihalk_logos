@@ -56,13 +56,14 @@ dev, `vite preview`, лаунчер и нативную оболочку — в�
 
 Веб-иконки и `favicon.ico` остаются отдельным набором (`public/favicon.svg`,
 `favicon.ico`, `icon-*.png`, `icon-maskable-*.png`, `apple-touch-icon.png`).
-Нативные файлы собраны из того же знака (`src/assets/logo.svg` /
-`public/favicon.svg`, исходник — `docs/brand/logo-source.jpeg`). Полноту
-размеров, сигнатуры ICO/ICNS/PNG и ссылки `electron-builder.yml` проверяет
-`pnpm run lint:icons` (`scripts/check-icons.mjs`). `pnpm run brand:assets`
-пересобирает только веб-набор и `favicon.ico`; при замене знака
-`icon.ico`, `icon.icns` и `icons/` нужно пересобрать тем же способом и прогнать
-страж.
+Нативные файлы собираются из `public/app-icon.png` (тёмная скруглённая плитка
+с фирменной лентой) через `pnpm run icons:app`: PNG-набор hicolor, PNG-in-ICO
+и ICNS. `public/app-icon-square.png` — непрозрачный вариант для maskable и
+apple-touch. Полноту размеров, сигнатуры ICO/ICNS/PNG и ссылки
+`electron-builder.yml` проверяет `pnpm run lint:icons`
+(`scripts/check-icons.mjs`). `pnpm run brand:assets` пересобирает веб-набор и
+`favicon.ico`; при замене знака обновите `app-icon*.png`, выполните
+`pnpm run icons:app` и прогоните страж.
 
 Установщики складываются в `release-desktop/` (в `.gitignore`). В
 `extraResources` electron-builder копирует `public/icon.ico`,

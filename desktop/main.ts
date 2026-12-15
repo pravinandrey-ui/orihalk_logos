@@ -181,7 +181,10 @@ async function createWindow(): Promise<void> {
     },
   });
 
-  mainWindow.once('ready-to-show', () => mainWindow?.show());
+  mainWindow.once('ready-to-show', () => {
+    mainWindow?.show();
+    mainWindow?.focus();
+  });
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
@@ -270,15 +273,28 @@ if (!gotLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (!mainWindow) return;
+    // Повторный клик по иконке должен показать окно, даже если оно было
+    // свёрнуто или закрыто, а процесс остался жив.
+    if (!mainWindow) {
+      void createWindow();
+      return;
+    }
     if (mainWindow.isMinimized()) mainWindow.restore();
+    if (!mainWindow.isVisible()) mainWindow.show();
     mainWindow.focus();
+    mainWindow.moveTop();
   });
 
   app.whenReady().then(() => {
     void boot();
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) void createWindow();
+      if (!mainWindow) {
+        void createWindow();
+        return;
+      }
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
     });
   });
 

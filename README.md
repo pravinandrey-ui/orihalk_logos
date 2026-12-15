@@ -310,6 +310,7 @@ lint:secrets` не пускает ключи и бэкапы в git. Прави�
 | Установщики | `pnpm run desktop:dist:linux` / `:win` / `:mac` |
 | Проверка окружения лаунчера | `pnpm run launcher:check` |
 | Стражи документации, ссылок, иконок | `pnpm run lint:docs`, `lint:repo-links`, `lint:icons` |
+| Пересобрать нативные иконки приложения | `pnpm run icons:app` |
 | Граф контекста / срез по задаче | `pnpm run ctx:graph`, `pnpm run ctx:slice <файл> --hops=1` |
 | Отпечаток дефолтных промптов | `pnpm run prompts:hash` |
 | Диагностика здоровья репозитория | `pnpm run report:health` |

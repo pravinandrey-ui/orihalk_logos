@@ -94,6 +94,7 @@
     "desktop:dist:win": "pnpm run build && pnpm run desktop:build && electron-builder --win",
     "desktop:start": "pnpm run desktop:build && electron .",
     "dev": "vite",
+    "icons:app": "node scripts/gen-app-icons.mjs",
     "icons:migrate": "node scripts/migrate-icons.mjs",
     "install:app": "node scripts/install.mjs",
     "launcher:check": "node launcher/orichalc.mjs --check",
