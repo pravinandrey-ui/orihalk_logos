@@ -1,7 +1,7 @@
 # Орихалк Логос
 
 ![Лицензия](https://img.shields.io/badge/license-Apache--2.0-7147D1)
-![Версия](https://img.shields.io/badge/version-0.6.22-7147D1)
+![Версия](https://img.shields.io/badge/version-0.6.23-7147D1)
 ![Платформы](https://img.shields.io/badge/web%20%C2%B7%20PWA%20%C2%B7%20desktop-7147D1)
 ![Без телеметрии](https://img.shields.io/badge/telemetry-none-2E7D5B)
 [![verify](https://github.com/pravinandrey-ui/orihalk_logos/actions/workflows/verify.yml/badge.svg)](https://github.com/pravinandrey-ui/orihalk_logos/actions/workflows/verify.yml)

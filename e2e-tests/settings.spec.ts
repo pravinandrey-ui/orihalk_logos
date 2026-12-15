@@ -97,7 +97,7 @@ test('«Что нового»: текущий релиз и сводка пре�
 
   const summary = page.getByTestId('app-release-history-summary');
   await expect(summary).toBeVisible();
-  await expect(summary).toContainText('0.6.0–0.6.21');
+  await expect(summary).toContainText('0.6.0–0.6.22');
   await expect(summary).toContainText('Конвейер и агенты');
   await expect(summary).toContainText('CHANGELOG');
 });
