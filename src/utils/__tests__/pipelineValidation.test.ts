@@ -101,7 +101,7 @@ describe('validatePipeline', () => {
     const issue = validatePipeline([text, world], configs).issues.find(
       item => item.code === 'no-plan-stage'
     );
-    expect(issue?.severity).toBe('error');
+    expect(issue?.severity).toBe('warning');
     // «Я пишу сам» без прозы остаётся легальным контуром помощников.
     const analysis = healthy.find(stage => stage.kind === 'analysis');
     expect(codes(analysis ? [analysis] : [])).not.toContain('no-plan-stage');
