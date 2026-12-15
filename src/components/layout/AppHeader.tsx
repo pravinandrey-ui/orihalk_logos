@@ -129,9 +129,10 @@ const AppHeaderComponent: React.FC<AppHeaderProps> = ({
         {/* Левая часть: меню глав, логотип, книга. Кнопка «Главы» видна всегда,
             когда дерево глав не отрисовано колонкой (решает слот панели, а не
             ширина класса — иначе на 900px вход в главы пропадал). */}
-        {/* `overflow-hidden` не даёт левой группе вылезти в центр на 1024–1279px,
-            где боковая колонка сетки уже узкая, а вкладки ещё видны. */}
-        <div className="col-start-1 flex min-w-0 items-center gap-2 overflow-hidden">
+        {/* Левой группе не нужен `overflow-hidden`: при наведении знак
+            увеличивается, и обрезка шапки сверху и снизу срезала бы его.
+            Название книги и подпись бренда сами сжимаются через `min-w-0`. */}
+        <div className="col-start-1 flex min-w-0 items-center gap-2">
           {showChaptersButton && (
             <Button
               variant="ghost"
