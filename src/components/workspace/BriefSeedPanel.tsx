@@ -205,7 +205,7 @@ export const BriefSeedPanel: React.FC<BriefSeedPanelProps> = ({
           {showAiRefine && !applied && (
             <div className="space-y-2">
               <label
-                title="Служебный агент «Сеятель из брифа» разложит замысел на главы и линии точнее — через API или в бесплатном внешнем чате, на выбор."
+                title="Служебный агент «Сеятель из брифа» разложит замысел на главы и линии точнее — через API или во внешнем чате, на выбор."
                 className="flex cursor-pointer items-center gap-2 text-2xs leading-snug text-zinc-600 dark:text-zinc-300"
               >
                 <Checkbox

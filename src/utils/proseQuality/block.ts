@@ -24,6 +24,11 @@ const GROUPS: Array<{ label: string; kinds: ProseIssue['kind'][] }> = [
   { label: 'Сравнения в абзаце', kinds: ['paragraph-simile-overload'] },
   { label: 'Формулы в тексте', kinds: ['latex-math'] },
   { label: 'Время повествования', kinds: ['tense-shift'] },
+  { label: 'Канцелярщина', kinds: ['document-density'] },
+  { label: 'Диалог', kinds: ['short-reply-run'] },
+  { label: 'Синтаксис', kinds: ['monotone-syntax'] },
+  { label: 'Противопоставления', kinds: ['mechanical-contrast'] },
+  { label: 'Пересказ', kinds: ['retelling'] },
 ];
 
 function quoteFor(issue: ProseIssue): string {

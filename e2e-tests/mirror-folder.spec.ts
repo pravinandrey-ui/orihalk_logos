@@ -247,6 +247,76 @@ test('диалог вызывается с активным жестом, и в�
   expect(await errorLogScopes(page)).not.toContain('storage:mirror-pick');
 });
 
+const MIRROR_FILE = `Без папки (${BOOK.id}).json`;
+
+/** Перезаписать файл books «извне» — как правка на другой машине. */
+async function writeExternalNewerCopy(page: Page): Promise<string> {
+  return page.evaluate(
+    async ([name, bookId]) => {
+      const root = await navigator.storage.getDirectory();
+      const picked = await root.getDirectoryHandle('Тестовая папка');
+      const folder = await picked.getDirectoryHandle('Орихалк Логос', { create: true });
+      const handle = await folder.getFileHandle(name as string, { create: true });
+      const content = JSON.stringify({
+        format: 'orichalc-logos-book',
+        version: 1,
+        exportedAt: Date.now() + 1_000_000,
+        book: { id: bookId, title: 'Версия с другой машины', updatedAt: Date.now() + 1_000_000 },
+      });
+      const writable = await handle.createWritable();
+      await writable.write(content);
+      await writable.close();
+      return content;
+    },
+    [MIRROR_FILE, BOOK.id] as [string, string]
+  );
+}
+
+async function readFolderCopy(page: Page): Promise<string | null> {
+  return page.evaluate(async name => {
+    try {
+      const root = await navigator.storage.getDirectory();
+      const picked = await root.getDirectoryHandle('Тестовая папка', { create: false });
+      const folder = await picked.getDirectoryHandle('Орихалк Логос', { create: false });
+      const handle = await folder.getFileHandle(name as string, { create: false });
+      return (await (await handle.getFile()).text()) as string;
+    } catch {
+      // Файла ещё нет (первая запись зёркала могла не завершиться) — poll ждёт.
+      return null;
+    }
+  }, MIRROR_FILE);
+}
+
+test('более новая версия в папке не затирается, а названа конфликтом', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await gestureProbePicker(page);
+  await seedBook(page, BOOK);
+  await gotoApp(page);
+  await openBooks(page);
+
+  const choose = page.getByTestId('mirror-choose-folder');
+  await expect(choose).toBeVisible({ timeout: 30_000 });
+  await choose.click();
+  await expect(page.getByTestId('mirror-disk-status')).toContainText('папка «Тестовая папка');
+
+  // Дожидаемся первой записи: только после неё в папке есть файл, который можно
+  // «исправить вне приложения».
+  await expect.poll(() => readFolderCopy(page), { timeout: 20_000 }).not.toBeNull();
+  const external = await writeExternalNewerCopy(page);
+
+  // Повторный выбор — тот же жест, но теперь он вызывает немедленную запись
+  // зеркала. Более новая версия в папке обязана остановить перезапись.
+  await page.getByTestId('mirror-change-folder').click();
+  const status = page.getByTestId('mirror-disk-status');
+  await expect(status).toContainText('найдена более новая версия', { timeout: 20_000 });
+  await expect(status).toContainText('не перезаписан');
+  expect(await readFolderCopy(page)).toBe(external);
+
+  // Локальная рукопись при конфликте не исчезает: копия в браузере продолжает
+  // работать, а автор видит понятный следующий шаг.
+  await expect(status).toContainText('в браузере (OPFS)');
+});
+
 test('второй клик во время выбора не открывает второй диалог', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await deferredPicker(page);

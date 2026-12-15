@@ -13,7 +13,7 @@ import { isBeat } from '../types/story';
  */
 
 export interface ScenePlanIssue {
-  key: ScenePlanKey | 'scene';
+  key: ScenePlanKey | 'beat' | 'uniqueAction' | 'powerShift' | 'scene';
   severity: 'P0' | 'P1' | 'P2';
   message: string;
 }
@@ -40,8 +40,29 @@ export type RawScenePlan = Partial<Record<ScenePlanKey, string>> & {
   powerShift?: string;
 };
 
+/**
+ * Вход нормализатора из JSON/API: поля могут прийти строкой, массивом строк
+ * или null. Внутри карточки всё сводится к строкам — старые потребители не
+ * видят нового типа.
+ */
+export type ScenePlanInput = Partial<
+  Record<ScenePlanKey, string | string[] | null | undefined>
+> & {
+  beat?: string | null;
+  uniqueAction?: string | null;
+  powerShift?: string | null;
+};
+
 function normalizeText(value: unknown): string {
-  return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, MAX_FIELD) : '';
+  if (Array.isArray(value)) {
+    return value
+      .map(item => normalizeText(item))
+      .filter(Boolean)
+      .join(', ')
+      .slice(0, MAX_FIELD);
+  }
+  if (typeof value !== 'string') return '';
+  return value.replace(/\s+/g, ' ').trim().slice(0, MAX_FIELD);
 }
 
 /**
@@ -71,11 +92,17 @@ export function scenePlanExtraFilled(plan: ScenePlan | null | undefined): number
 }
 
 /** Пустые поля убираются: «карточка с пустыми ключами» — не карточка. */
-export function normalizeScenePlan(raw: RawScenePlan | null | undefined): ScenePlan | null {
+export function normalizeScenePlan(
+  raw: RawScenePlan | ScenePlanInput | null | undefined
+): ScenePlan | null {
   if (!raw) return null;
-  const result: ScenePlan = { ...normalizeSceneExtras(raw) };
+  const source = raw as Record<string, unknown>;
+  const result: ScenePlan = { ...normalizeSceneExtras(source) };
   for (const field of SCENE_PLAN_FIELDS) {
-    const value = normalizeText(raw[field.key]);
+    // JSON архитектора/плана серии может принести список строкой-массивом
+    // (`documents: ["пропуск", "справка"]`): нормализуем в одну строку, чтобы
+    // старые потребители карточки (UI и промпты) не видели новый тип поля.
+    const value = normalizeText(source[field.key]);
     if (value) result[field.key] = value;
   }
   return Object.keys(result).length > 0 ? result : null;
@@ -116,8 +143,28 @@ export function validateScenePlan(
   if (!(plan.pov || '').trim()) {
     issues.push({ key: 'pov', severity: 'P1', message: 'Не задан POV: непонятно, чьими глазами смотрим.' });
   }
-  if (!(plan.place || '').trim()) {
+  if (!(plan.place || '').trim() && !(plan.time || '').trim()) {
     issues.push({ key: 'place', severity: 'P1', message: 'Не задано место/время сцены.' });
+  } else if (!(plan.time || '').trim()) {
+    issues.push({
+      key: 'time',
+      severity: 'P2',
+      message: 'Не задано время сцены: хронологию между главами будет трудно проверить.',
+    });
+  }
+  if (!(plan.uniqueAction || '').trim()) {
+    issues.push({
+      key: 'uniqueAction',
+      severity: 'P1',
+      message: 'Не задано уникальное действие: сцену нечем отличить от похожей главы.',
+    });
+  }
+  if (!(plan.powerShift || '').trim()) {
+    issues.push({
+      key: 'powerShift',
+      severity: 'P2',
+      message: 'Не задано, что меняется к концу сцены: власть, доверие или знание.',
+    });
   }
   if (!(plan.exit || '').trim()) {
     issues.push({ key: 'exit', severity: 'P2', message: 'Не задан выход: чем сцена зацепит следующую.' });
@@ -125,23 +172,52 @@ export function validateScenePlan(
   return issues;
 }
 
+const LINES_PATTERNS: Array<{ key: ScenePlanKey; label: RegExp }> = [
+  { key: 'time', label: /^\s*(?:\d+[.)]\s*)?ВРЕМЯ\s*[:—-]\s*(.+)$/im },
+  { key: 'documents', label: /^\s*(?:\d+[.)]\s*)?ДОКУМЕНТЫ\s*[:—-]\s*(.+)$/im },
+  { key: 'introduces', label: /^\s*(?:\d+[.)]\s*)?(?:ВВОДИТ|ВВОДИТ\s+ВПЕРВЫЕ)\s*[:—-]\s*(.+)$/im },
+  {
+    key: 'advances',
+    label: /^\s*(?:\d+[.)]\s*)?(?:ДВИГАЕТ\s+ЛИНИИ|ПРОДВИГАЕТ\s+ЛИНИИ|ЛИНИИ)\s*[:—-]\s*(.+)$/im,
+  },
+  {
+    key: 'resolves',
+    label: /^\s*(?:\d+[.)]\s*)?(?:ЗАКРЫВАЕТ\s+ЛИНИИ|ЗАКРЫТИЕ\s+ЛИНИЙ)\s*[:—-]\s*(.+)$/im,
+  },
+  {
+    key: 'mustAdvance',
+    label: /^\s*(?:\d+[.)]\s*)?(?:ОБЯЗАТЕЛЬНО\s+ПРОДВИНУТЬ|MUST\s+ADVANCE)\s*[:—-]\s*(.+)$/im,
+  },
+  {
+    key: 'mustReveal',
+    label: /^\s*(?:\d+[.)]\s*)?(?:ОБЯЗАТЕЛЬНО\s+РАСКРЫТЬ|MUST\s+REVEAL)\s*[:—-]\s*(.+)$/im,
+  },
+  {
+    key: 'forbidden',
+    label: /^\s*(?:\d+[.)]\s*)?(?:ЗАПРЕЩЕНО|ЗАПРЕТЫ)\s*[:—-]\s*(.+)$/im,
+  },
+];
+
 /**
  * Контракт сцены из текстового плана: строки «ТИП СЦЕНЫ: …»,
- * «УНИКАЛЬНОЕ ДЕЙСТВИЕ: …», «СДВИГ: …». Неизвестный бит отбрасывается —
- * нормализатор тот же, что у карточки.
+ * «УНИКАЛЬНОЕ ДЕЙСТВИЕ: …», «СДВИГ: …» и новые строки контракта
+ * (время, документы, вводит, линии, обязательства, запреты). Неизвестный бит
+ * отбрасывается — нормализатор тот же, что у карточки.
  */
 export function parseScenePlanLines(text: string): ScenePlan | null {
   const pick = (label: RegExp): string => {
     const match = text.match(label);
     return match?.[1]?.trim() ?? '';
   };
-  const raw = {
+  const raw: Record<string, unknown> = {
     beat: pick(/^\s*(?:\d+[.)]\s*)?ТИП\s+СЦЕНЫ\s*[:—-]\s*(.+)$/im),
     uniqueAction: pick(/^\s*(?:\d+[.)]\s*)?УНИКАЛЬНОЕ\s+ДЕЙСТВИЕ\s*[:—-]\s*(.+)$/im),
     powerShift: pick(/^\s*(?:\d+[.)]\s*)?СДВИГ(?:\s+ВЛАСТИ)?\s*[:—-]\s*(.+)$/im),
   };
-  const extras = normalizeSceneExtras(raw);
-  return Object.keys(extras).length > 0 ? extras : null;
+  for (const { key, label } of LINES_PATTERNS) {
+    raw[key] = pick(label);
+  }
+  return normalizeScenePlan(raw as RawScenePlan);
 }
 
 /** `true`, если все P0-поля заполнены. */
@@ -159,5 +235,5 @@ export function buildScenePlanBlock(plan: ScenePlan | null | undefined): string 
   if (plan.uniqueAction?.trim()) lines.push(`- Уникальное действие: ${plan.uniqueAction.trim()}`);
   if (plan.powerShift) lines.push(`- Что меняется: ${plan.powerShift}`);
   if (lines.length === 0) return '';
-  return `[КАРТОЧКА СЦЕНЫ]\n${lines.join('\n')}\nДержи сцену на этих решениях: не пересказывай их, а показывай действием.`;
+  return `[КАРТОЧКА СЦЕНЫ]\n${lines.join('\n')}\nДержи сцену на этих решениях: не пересказывай их, а показывай действием. Соблюдай запреты сцены и причинно-следственную связь: поворот должен вытекать из препятствия, а решение — из поворота и иметь цену.`;
 }

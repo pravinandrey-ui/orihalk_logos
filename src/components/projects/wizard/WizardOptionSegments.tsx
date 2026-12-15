@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SEGMENT_ACTIVE_CLASS, selectableCardClass } from '../../ui/selection';
@@ -43,7 +44,7 @@ export function WizardOptionSegments<T extends string>({
   testIdPrefix?: string;
   testId?: string;
   /** Общая подсказка под рядом: одна строка, высота плиток строки совпадает. */
-  hint?: string;
+  hint?: ReactNode;
 }) {
   return (
     <div className="space-y-1.5" data-testid={testId}>

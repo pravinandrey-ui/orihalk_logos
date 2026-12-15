@@ -18,6 +18,7 @@ import { ErrorLogPanel } from '../system/ErrorLogPanel';
 import { ImageSettingsCard } from './ImageSettingsCard';
 import { settingsAnchor } from '../../data/settingsRegistry';
 import { emitAppCommand, type SettingsSection } from '../../utils/commandBus';
+import { confirmResetSettings } from './resetSettingsAction';
 
 export interface SettingsSectionsProps {
   section: SettingsSection;
@@ -97,7 +98,19 @@ export const SettingsSections: React.FC<SettingsSectionsProps> = ({
                   Статистика токенов…
                 </Button>
               )}
+              <Button
+                variant="outline"
+                onClick={() => void confirmResetSettings()}
+                data-testid="settings-reset"
+                className="justify-start gap-2 rounded-xl text-xs text-danger hover:text-danger"
+              >
+                Сбросить настройки…
+              </Button>
             </div>
+            <p className="mt-2 text-2xs leading-relaxed text-muted-foreground">
+              Сброс вернёт параметры и удалит ключи API. Книги, главы и Библия останутся на месте;
+              проекты удаляются отдельно, из Библиотеки.
+            </p>
           </div>
         )}
         {/* Локальные модели: нативная панель открывается командой, а не внешним

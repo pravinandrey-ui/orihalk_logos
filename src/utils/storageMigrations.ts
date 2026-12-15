@@ -7,6 +7,7 @@ import {
 import { DEFAULT_EXTERNAL_CHAT_ID } from '../data/externalChats';
 import { LEGACY_PIPELINES_V2 } from '../data/legacyPipelinesV2';
 import { LEGACY_DEEP_V7 } from '../data/legacyPipelinesV7';
+import { ARCHIVED_PIPELINE_IDS, PIPELINE_IDS } from '../data/pipelines';
 import { canonicalizeGenre } from '../data/genreAliases';
 
 /** Текущие версии схем по доменам. */
@@ -51,8 +52,17 @@ export const THEME_SCHEMA_VERSION = 1;
  *     («Глубокий», «Премиум»), без скобочных пояснений и цепочек этапов.
  *     Меняются только `name`/`description` встроенных id: этапы, `workTypes` и
  *     копии `<id>_copy` не трогаются — правки автора живут в копиях с v7.
+ * v11: в неизменённом базовом пресете снова включены критика и ревизия.
+ * v12: полная ревизия пресетов. Разделены режим работы, пайплайн и канал;
+ *     «Глубокий» → «Расширенный», «План, текст, …» → «Полный», «План и текст» →
+ *     «Черновик», «Я пишу сам» → «Авторский», «Экономный» → «Смешанный канал»,
+ *     «Бесплатный» → «Внешний чат». Добавлены «Проверка рукописи» и «Проверка
+ *     мира». Дубли «Лёгкий 20/80» и «Премиум» помечаются архивными (скрыты из
+ *     списка, но продолжают работать у старых книг), активный пресет с них
+ *     переводится на канон с тем же составом. Этапы и пользовательские копии
+ *     не трогаются.
  */
-export const PIPELINES_SCHEMA_VERSION = 11;
+export const PIPELINES_SCHEMA_VERSION = 12;
 /**
  * v4: расход считается по книге (`byBook`) и вызовы получают метку `bookId`.
  */
@@ -318,11 +328,77 @@ export function migratePipelines(
       })
     : withCanon;
 
-  return {
-    pipelines: withRenamed,
-    activePresetId:
-      typeof persisted.activePresetId === 'string' ? persisted.activePresetId : DEFAULT_PIPELINE_ID,
-  };
+  // v11 -> v12: имена и описания встроенных пресетов — из нового канона.
+  // Копии `<id>_copy`, свои пресеты и этапы не трогаются: authorship живёт в
+  // копиях с v7, а здесь меняется только подпись стандартного контура.
+  const archivedIds = new Set<string>(ARCHIVED_PIPELINE_IDS);
+  const renamedToTarget =
+    version < 12
+      ? withRenamed.map(pipeline => {
+          const canonical = canonicalById.get(pipeline.id);
+          if (!canonical || canonical.archived || archivedIds.has(pipeline.id)) return pipeline;
+          if (
+            pipeline.name === canonical.name &&
+            pipeline.description === canonical.description
+          ) {
+            return pipeline;
+          }
+          return { ...pipeline, name: canonical.name, description: canonical.description };
+        })
+      : withRenamed;
+
+  // Новые пресеты («Проверка рукописи», «Проверка мира») добавляются аддитивно:
+  // существующий пресет с тем же id не перезаписывается, повторный прогон
+  // ничего не добавляет.
+  const withTargetPresets =
+    version < 12
+      ? [
+          ...renamedToTarget,
+          ...currentPresets
+            .filter(preset => !preset.archived && !archivedIds.has(preset.id))
+            .filter(preset => !renamedToTarget.some(pipeline => pipeline.id === preset.id))
+            .map(preset => ({
+              ...preset,
+              stages: preset.stages.map(stage => ({
+                ...stage,
+                externalChatId: stage.externalChatId ?? DEFAULT_EXTERNAL_CHAT_ID,
+              })),
+            })),
+        ]
+      : renamedToTarget;
+
+  // Старые id остаются в хранилище: книги, которые на них ссылаются, должны
+  // находить свой пресет. Помечаем их архивными — список выбора их не показывает.
+  const withArchivedFlag =
+    version < 12
+      ? withTargetPresets.map(pipeline =>
+          archivedIds.has(pipeline.id) && !pipeline.archived
+            ? { ...pipeline, archived: true }
+            : pipeline
+        )
+      : withTargetPresets;
+
+  const persistedActive =
+    typeof persisted.activePresetId === 'string' ? persisted.activePresetId : DEFAULT_PIPELINE_ID;
+  const activePresetId =
+    version < 12 && persistedActive === 'lean'
+      ? PIPELINE_IDS.full
+      : version < 12 && persistedActive === 'premium'
+        ? PIPELINE_IDS.extended
+        : persistedActive;
+
+  // Восстановление канона подставляет этапы из `currentPresets`, где у части
+  // этапов нет `externalChatId`. Нормализуем на выходе: иначе второй прогон
+  // миграции добавил бы поле и «идемпотентность» оказалась бы ложью.
+  const normalizedPipelines = withArchivedFlag.map(pipeline => ({
+    ...pipeline,
+    stages: pipeline.stages.map(stage => ({
+      ...stage,
+      externalChatId: stage.externalChatId ?? DEFAULT_EXTERNAL_CHAT_ID,
+    })),
+  }));
+
+  return { pipelines: normalizedPipelines, activePresetId };
 }
 
 /**

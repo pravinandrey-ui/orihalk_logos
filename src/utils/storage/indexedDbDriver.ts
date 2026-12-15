@@ -151,6 +151,26 @@ function createRecordStores(): RecordStoreApi {
       }, store);
     },
 
+    async listScope(store, scopeKey) {
+      return withStore('readonly', async objectStore => {
+        const range = IDBKeyRange.bound([scopeKey], [scopeKey, RECORD_SCOPE_MAX]);
+        const keys = await requestToPromise<IDBValidKey[]>(
+          objectStore.getAllKeys(range) as IDBRequest<IDBValidKey[]>
+        );
+        const values = await requestToPromise<unknown[]>(
+          objectStore.getAll(range) as IDBRequest<unknown[]>
+        );
+        const entries: StorageEntry[] = [];
+        for (let index = 0; index < keys.length; index += 1) {
+          const value = values[index];
+          if (typeof value === 'string') {
+            entries.push({ key: fromIdbKey(keys[index]), value });
+          }
+        }
+        return entries;
+      }, store);
+    },
+
     async get(store, key) {
       return withStore('readonly', async objectStore => {
         const value = await requestToPromise<string | undefined>(

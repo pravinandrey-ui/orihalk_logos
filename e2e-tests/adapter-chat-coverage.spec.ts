@@ -43,6 +43,8 @@ async function openLaunchStep(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: /Шаг 1 из 4/ })).toBeVisible();
 
   await page.getByTestId('wizard-title-input').fill('Пепел и звёзды');
+  // Проверяем полный контур: по умолчанию мастер теперь в «Я пишу сам».
+  await page.getByTestId('wizard-mode-ai').click();
   for (let i = 0; i < 3; i += 1) {
     await page.getByRole('button', { name: 'Далее' }).click();
   }

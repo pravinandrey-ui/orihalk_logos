@@ -35,7 +35,8 @@ function fields(overrides: Partial<WizardDraftFields> = {}): WizardDraftFields {
     defaultProvider: 'deepseek',
     fallbackProvider: 'none',
     tempPreset: 'balanced',
-    steps: modeToSteps('ai'),
+    mode: 'self',
+    steps: modeToSteps('self'),
     pauseBetweenChapters: true,
     generateStructure: true,
     startNow: false,
@@ -79,17 +80,32 @@ describe('toWizardDraft / fromWizardDraft', () => {
   it('черновик читается тем же составом полей', () => {
     const restored = fromWizardDraft(toWizardDraft(fields({ title: 'Тихий город' }), 3, 42));
     expect(restored?.title).toBe('Тихий город');
-    expect(restored?.steps).toEqual(modeToSteps('ai'));
+    expect(restored?.mode).toBe('self');
+    expect(restored?.steps).toEqual(modeToSteps('self'));
   });
 
-  it('запись без поля steps получает текущий полный дефолт «ИИ пишет»', () => {
+  it('запись без поля steps получает авторский дефолт: «Я пишу сам» и только «Мир»', () => {
     const partial = {
       version: 3,
       step: 0,
       savedAt: 0,
-      fields: { ...fields(), steps: undefined },
+      fields: { ...fields(), mode: undefined, steps: undefined },
     } as unknown as WizardDraft;
-    expect(fromWizardDraft(partial)?.steps).toEqual(modeToSteps('ai'));
+    const restored = fromWizardDraft(partial);
+    expect(restored?.mode).toBe('self');
+    expect(restored?.steps).toEqual(['world']);
+  });
+
+  it('явно сохранённый режим черновика не переписывается молча', () => {
+    const old = {
+      version: 3,
+      step: 2,
+      savedAt: 0,
+      fields: fields({ mode: 'ai', steps: modeToSteps('ai') }),
+    } as WizardDraft;
+    const restored = fromWizardDraft(old);
+    expect(restored?.mode).toBe('ai');
+    expect(restored?.steps).toEqual(modeToSteps('ai'));
   });
 
   it('старый черновик с тремя этапами не переписывается новым дефолтом', () => {
@@ -97,9 +113,12 @@ describe('toWizardDraft / fromWizardDraft', () => {
       version: 3,
       step: 2,
       savedAt: 0,
-      fields: fields({ steps: ['plan', 'text', 'world'] }),
+      fields: fields({ mode: undefined, steps: ['plan', 'text', 'world'] }),
     } as WizardDraft;
-    expect(fromWizardDraft(old)?.steps).toEqual(['plan', 'text', 'world']);
+    const restored = fromWizardDraft(old);
+    expect(restored?.steps).toEqual(['plan', 'text', 'world']);
+    // Незнакомый состав без явного mode — авторский дефолт, а не «ИИ пишет».
+    expect(restored?.mode).toBe('self');
   });
 
   it('версия схемы — 3, и набор промптов со своими агентами переживает round-trip', () => {

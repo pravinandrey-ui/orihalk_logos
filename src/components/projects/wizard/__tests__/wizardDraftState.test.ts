@@ -108,7 +108,7 @@ const EMPTY: Applied = {
   defaultProvider: 'deepseek',
   fallbackProvider: 'none',
   tempPreset: 'genre',
-  mode: 'ai',
+  mode: 'self',
   steps: [],
   pauseBetweenChapters: true,
   startNow: false,
@@ -183,5 +183,45 @@ describe('toDraftFields / applyDraftFields', () => {
     expect(applied.startNow).toBe(true);
     expect(applied.adaptPrompts).toBe(true);
     expect(applied.refineSeedWithAi).toBe(false);
+  });
+
+  it('черновик без mode и с незнакомым составом получает «Я пишу сам»', () => {
+    const state = source({ steps: ['plan', 'text', 'world'] });
+    const draft = toDraftFields(state);
+    delete draft.mode;
+    const applied: Applied = { ...EMPTY, mode: 'ai', steps: [] };
+
+    applyDraftFields(draft, {
+      setTitle: setter(applied, 'title'),
+      setSynopsis: setter(applied, 'synopsis'),
+      setKind: setter(applied, 'kind'),
+      setAudience: setter(applied, 'audience'),
+      setStyle: value => {
+        applied.style = value;
+      },
+      setBriefRaw: setter(applied, 'briefRaw'),
+      setCreativeBrief: () => {},
+      setTargetChapterCount: setter(applied, 'targetChapterCount'),
+      setOutlineMode: setter(applied, 'outlineMode'),
+      setStoryCount: setter(applied, 'storyCount'),
+      setChaptersPerStory: setter(applied, 'chaptersPerStory'),
+      setChapterWordRange: setter(applied, 'chapterWordRange'),
+      setDefaultProvider: setter(applied, 'defaultProvider'),
+      setFallbackProvider: setter(applied, 'fallbackProvider'),
+      setTempPreset: setter(applied, 'tempPreset'),
+      setMode: setter(applied, 'mode'),
+      setSteps: setter(applied, 'steps'),
+      setPauseBetweenChapters: setter(applied, 'pauseBetweenChapters'),
+      setStartNow: setter(applied, 'startNow'),
+      setAdaptPrompts: setter(applied, 'adaptPrompts'),
+      setRefineSeedWithAi: setter(applied, 'refineSeedWithAi'),
+      setPromptSetOverride: setter(applied, 'promptSetOverride'),
+      setCustomStages: setter(applied, 'customStages'),
+      setStageModes: setter(applied, 'stageModes'),
+      setStageModePreset: setter(applied, 'stageModePreset'),
+    });
+
+    expect(applied.mode).toBe('self');
+    expect(applied.steps).toEqual(['plan', 'text', 'world']);
   });
 });

@@ -105,8 +105,10 @@
     "lint:lock": "node scripts/check-lockfile.mjs",
     "lint:prompts": "node scripts/check-prompt-literals.mjs",
     "lint:repo-links": "node scripts/check-repo-links.mjs",
+    "lint:secrets": "node scripts/check-secrets.mjs",
     "lint:tests": "node scripts/check-tests.mjs",
     "notices:collect": "node scripts/collect-third-party-notices.mjs",
+    "perf:check": "node scripts/perf-check.mjs",
     "preview": "vite preview",
     "prompts:hash": "node scripts/prompt-hash.mjs",
     "release:notes": "node scripts/release-notes.mjs",
@@ -121,7 +123,7 @@
     "test:e2e:heavy": "node scripts/run-e2e.mjs --heavy",
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit",
-    "verify": "pnpm run typecheck && pnpm run lint && pnpm run lint:design && pnpm run lint:chrome && pnpm run lint:docs && pnpm run lint:prompts && pnpm run lint:tests && pnpm run lint:license && pnpm run lint:icons && pnpm run lint:repo-links && pnpm run lint:lock && pnpm test"
+    "verify": "pnpm run typecheck && pnpm run lint && pnpm run lint:design && pnpm run lint:chrome && pnpm run lint:docs && pnpm run lint:prompts && pnpm run lint:tests && pnpm run lint:secrets && pnpm run lint:license && pnpm run lint:icons && pnpm run lint:repo-links && pnpm run lint:lock && pnpm test"
   },
   "type": "module",
   "version": "0.6.22"

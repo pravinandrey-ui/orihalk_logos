@@ -167,7 +167,7 @@ export function useAgentRuns(args: {
         : activeChapter;
       return openStageInChat(
         'reviser',
-        'Ревизия выполняется бесплатно во внешнем чате — ответ вставите обратно.',
+        'Ревизия выполняется во внешнем чате — ответ вставите обратно.',
         { chapterNumber: chapter?.number, critiqueSummary: summary }
       );
     },

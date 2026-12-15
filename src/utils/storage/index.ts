@@ -14,7 +14,7 @@ import { createIndexedDbDriver, isIndexedDbAvailable } from './indexedDbDriver';
 import { createLocalStorageDriver, isLocalStorageAvailable } from './localStorageDriver';
 import { importLocalStorage } from './localStorageImport';
 import { reportError } from '../errorReporter';
-import { flushPendingContent } from '../pendingEdits';
+import { flushEmergencyDraft, flushPendingContent } from '../pendingEdits';
 import type { DriverId, StorageDriver, StorageEntry, StorageEstimate } from './types';
 
 export * from './types';
@@ -35,6 +35,7 @@ export {
   getLastFlushAt,
   getPersistError,
   isCacheActive,
+  reportCacheWriteError,
   subscribeMemoryCache,
 } from './memoryCache';
 export { importLocalStorage } from './localStorageImport';
@@ -137,6 +138,9 @@ function installLifecycleHooks(): void {
     // Сначала — отложенный ввод редактора в стор (debounce 600 мс), потом очередь
     // хранилища: иначе последние набранные символы не доходят до записи.
     flushPendingContent();
+    // Строго после основного флашера: черновик фиксирует уже актуальный текст
+    // синхронно, а отложенная запись в драйвер может не успеть до выгрузки.
+    flushEmergencyDraft();
     void flushStorage();
   };
   // `pagehide` ловит закрытие вкладки/навигацию, `visibilitychange` — уход в фон

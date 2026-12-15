@@ -9,7 +9,7 @@ import { DEFAULT_GENERATION_CONFIG } from './generationDefaults';
 import type { GenerationMode } from '../../hooks/continuousRunMode';
 import { useAgentConfigs } from '../../stores/useAgentConfigs';
 import { resolveRunStages } from '../../utils/pipelineResolve';
-import { validatePipeline } from '../../utils/pipelineValidation';
+import { validateContinuousPipeline } from '../../utils/pipelineValidation';
 import { getSessionChannel } from '../../utils/launchChannel';
 import { resolveChapterWordRange } from '../../utils/chapterVolume';
 import { Button } from '../ui/button';
@@ -112,8 +112,10 @@ export const ContinuousGenerationDialog: React.FC<DialogProps> = ({
   // Ошибки конфигурации (несовместимый kind/формат, агент без текста) раньше
   // были только подсказкой в «Пайплайнах», а прогон стартовал и терял результат.
   // Теперь это гейт: запуск возможен после исправления, а не «на авось».
+  // Непрерывный прогон дополнительно требует полноценного контура с текстом —
+  // проверка «Плана» остаётся предупреждением для авторских и своих контуров.
   const validation = useMemo(
-    () => validatePipeline(runStages, agentConfigs, book),
+    () => validateContinuousPipeline(runStages, agentConfigs, book),
     [runStages, agentConfigs, book]
   );
   const blockingValidation = validation.errors > 0;

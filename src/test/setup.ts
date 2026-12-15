@@ -10,6 +10,10 @@ import { afterEach, vi } from 'vitest';
  * Состояние сторов и слоя хранения сбрасывает **не** этот файл, а
  * `src/test/setupStateful.ts` (проект `unit-stateful`): импорт сторов тянет
  * граф всего приложения, и чистым парсерам он не нужен. Не ищите сброс здесь.
+ *
+ * Проверки доступности не требуют отдельного jsdom/axe-окружения: математика
+ * контраста лежит в `src/utils/a11yContrast.ts` (юнит-тесты токенов — рядом),
+ * а живой DOM, фокус и Escape проверяет `e2e-tests/accessibility.spec.ts`.
  */
 afterEach(() => {
   vi.unstubAllGlobals();

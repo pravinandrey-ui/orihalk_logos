@@ -25,7 +25,7 @@ describe('шаги мастера', () => {
     expect(WIZARD_STEP_ORDER[WIZARD_STEP_ORDER.length - 1]).toBe('world');
   });
 
-  it('полный дефолт «ИИ пишет» уже упорядочен и заканчивается «Миром»', () => {
+  it('полный контур «ИИ пишет» уже упорядочен и заканчивается «Миром»', () => {
     const full = modeToSteps('ai');
     expect(full).toEqual(['plan', 'text', 'critique', 'revision', 'world']);
     expect(orderWizardSteps([...full].reverse())).toEqual(full);
@@ -155,7 +155,7 @@ describe('mergeGenreStageHint', () => {
 describe('matchStageModePreset', () => {
   const steps: GenerationStepId[] = ['plan', 'text', 'world'];
 
-  it('все этапы в чате — «Бесплатный»', () => {
+  it('все этапы в чате — «Внешний чат»', () => {
     const modes = applyStageModePreset('free', steps);
     expect(matchStageModePreset(modes, steps)).toBe('free');
   });
@@ -182,8 +182,8 @@ describe('matchStageModePreset', () => {
     expect(matchStageModePreset({ ...modes, text: 'auto' }, steps)).toBe('custom');
   });
 
-  it('подпись бесплатного пресета — «Бесплатный»', () => {
-    expect(STAGE_MODE_PRESETS.find(preset => preset.id === 'free')?.label).toBe('Бесплатный');
+  it('подпись пресета free — «Внешний чат»', () => {
+    expect(STAGE_MODE_PRESETS.find(preset => preset.id === 'free')?.label).toBe('Внешний чат');
   });
 
   it('подсказка «Экономного» совпадает с режимами шагов, а не спорит с ними', () => {
@@ -203,7 +203,7 @@ describe('matchStageModePreset', () => {
 
   it('подписи пресетов приходят из реестра, а подсказки говорят про контур мастера', () => {
     // Один пресет — одно имя: мастер книги и список «Пайплайнов» не могут
-    // назвать «Бесплатный» по-разному.
+    // назвать один пресет по-разному.
     for (const id of ['economy', 'free', 'premium'] as const) {
       const preset = STAGE_MODE_PRESETS.find(item => item.id === id)!;
       const builtin = BUILTIN_PIPELINES.find(item => item.id === id)!;

@@ -27,6 +27,11 @@ import { logLine } from './log';
 import { abortAllQwenRuns, registerQwenIpc } from './qwenIpc';
 import { externalHttpUrl, isAllowedNavigation } from './navigationGuard';
 import {
+  APP_ID,
+  resolveWindowIconPath,
+  WINDOW_TITLE,
+} from './appIdentity';
+import {
   isNewer,
   isOfficialReleasePage,
   isOfficialReleaseUrl,
@@ -149,12 +154,19 @@ function buildMenu(): void {
 }
 
 async function createWindow(): Promise<void> {
+  const icon = resolveWindowIconPath({
+    isPackaged: app.isPackaged,
+    platform: process.platform,
+    resourcesPath: process.resourcesPath,
+    appPath: app.getAppPath(),
+  });
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 860,
     minWidth: 900,
     minHeight: 620,
-    title: 'Орихалк Логос',
+    title: WINDOW_TITLE,
+    ...(icon ? { icon } : {}),
     backgroundColor: '#faf9f7',
     show: false,
     webPreferences: {
@@ -248,6 +260,10 @@ async function boot(): Promise<void> {
   // и не создаёт второй запрос к GitHub. Main оставляет ручную проверку из меню.
 
 }
+
+// Windows связывает окно и ярлык по AppUserModelId; значение то же, что
+// `appId` в electron-builder.yml (иначе на панели задач появляется второй значок).
+if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {

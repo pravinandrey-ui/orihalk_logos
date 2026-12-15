@@ -14,7 +14,10 @@ import {
   findFirstSmellTemplate,
   findShortReplyRuns,
   findLatexMath,
+  findMechanicalContrasts,
+  findMonotoneSyntax,
   findRepeatedNgrams,
+  findRetelling,
   findSimileOverloadedParagraphs,
   findUnexplainedTerms,
   splitSentences,
@@ -300,6 +303,46 @@ export function buildProseQualityReport(
       quote: tenseShift.quote,
       start: tenseShift.start,
       end: tenseShift.end,
+    });
+  }
+
+  const monotone = findMonotoneSyntax(text);
+  if (monotone) {
+    issues.push({
+      kind: 'monotone-syntax',
+      severity: 'P2',
+      message:
+        'Однообразный синтаксис: предложения почти одной длины. Разбейте ритм — длинная фраза, короткая, пауза.',
+      quote: monotone.quote,
+      start: monotone.start,
+      end: monotone.end,
+    });
+  }
+
+  const contrasts = findMechanicalContrasts(text);
+  if (contrasts.length > 0) {
+    issues.push({
+      kind: 'mechanical-contrast',
+      severity: 'P2',
+      message:
+        'Механическое противопоставление «не X, а Y» звучит как шаблон. Покажите разницу действием или деталью.',
+      quote: contrasts[0].quote,
+      start: contrasts[0].start,
+      end: contrasts[0].end,
+      count: contrasts.length,
+    });
+  }
+
+  const retelling = findRetelling(text);
+  if (retelling) {
+    issues.push({
+      kind: 'retelling',
+      severity: 'P1',
+      message:
+        'Пересказ вместо сцены: глава сообщает итоги и выводы, но не показывает действие и речь. Разверните ключевой момент в сцену.',
+      quote: retelling.quote,
+      start: retelling.start,
+      end: retelling.end,
     });
   }
 

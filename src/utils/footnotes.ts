@@ -112,12 +112,19 @@ export function renumberFootnotes(text: string | null | undefined): string {
   const parsed = parseFootnotes(text);
   if (parsed.footnotes.length === 0) return text;
 
+  // Множество вместо `order.includes`: на главе с сотнями сносок линейный
+  // поиск в каждом шаге давал квадратичный проход.
   const order: number[] = [];
+  const seen = new Set<number>();
   for (const number of parsed.references) {
-    if (!order.includes(number)) order.push(number);
+    if (seen.has(number)) continue;
+    seen.add(number);
+    order.push(number);
   }
   for (const footnote of parsed.footnotes) {
-    if (!order.includes(footnote.number)) order.push(footnote.number);
+    if (seen.has(footnote.number)) continue;
+    seen.add(footnote.number);
+    order.push(footnote.number);
   }
 
   const mapping = new Map<number, number>();

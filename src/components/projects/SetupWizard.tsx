@@ -56,7 +56,12 @@ import {
   StageModePresetId,
 } from './setupWizardConfig';
 import { STEP_LABELS } from '../../data/generationSteps';
-import { modeToSteps, stepsForKind, type WizardMode } from './wizard/wizardMode';
+import {
+  DEFAULT_WIZARD_MODE,
+  modeToSteps,
+  stepsForKind,
+  type WizardMode,
+} from './wizard/wizardMode';
 import { ModalShell } from '../ui/modal-shell';
 import { TEMP_PRESETS, WIZARD_STEPS, WIZARD_STEP_DESCRIPTIONS, type TempPreset } from './setupWizardConfig';
 import { WizardFooter } from './wizard/WizardFooter';
@@ -81,8 +86,8 @@ import { CustomStyleWizard } from '../style/CustomStyleWizard';
 import { useMannerSelection, type MannerValue } from '../style/useMannerSelection';
 import { askConfirm } from '../../utils/confirmAction';
 
-/** Стартовый состав этапов: полный контур «ИИ пишет» задаётся в одном месте. */
-const WIZARD_INITIAL_STEPS = modeToSteps('ai');
+/** Стартовый состав этапов авторского режима задаётся в одном месте. */
+const WIZARD_INITIAL_STEPS = modeToSteps(DEFAULT_WIZARD_MODE);
 
 interface SetupWizardProps {
   open: boolean;
@@ -169,7 +174,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
 
   // Шаг 2 — Объём и план
   const [targetChapterCount, setTargetChapterCount] = useState(5);
-  const [outlineMode, setOutlineMode] = useState<'agent' | 'manual'>('agent');
+  const [outlineMode, setOutlineMode] = useState<'agent' | 'manual'>('manual');
   /**
    * Структура книги — **производное** от «Способа плана»: структуру собирает
    * «Архитектор», когда способ плана — «Структура». Отдельного переключателя на
@@ -193,8 +198,9 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
   // означает «ничего не пишем в этапы»: правка под книгу живёт в её маршруте.
   const [defaultProvider, setDefault] = useState<LLMProvider>(settingsProvider);
   const [fallbackProvider, setFallback] = useState<LLMProvider | 'none'>(settingsFallback);
-  // Режим работы: задаёт стартовый состав этапов (дальше он редактируется).
-  const [mode, setMode] = useState<WizardMode>('ai');
+  // Режим работы: по умолчанию авторский «Я пишу сам». Задаёт стартовый
+  // состав этапов (дальше он редактируется).
+  const [mode, setMode] = useState<WizardMode>(DEFAULT_WIZARD_MODE);
   // «По жанру» — умолчание мастера: температуры жанрового набора уже действуют,
   // поэтому в конфиг при создании ничего не пишется.
   const [tempPreset, setTempPreset] = useState<TempPreset>('genre');
@@ -203,7 +209,9 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
   const [promptSetOverride, setPromptSetOverride] = useState<PromptSetId | null>(null);
 
   // Шаг 4 — состав пайплайна главы (порядок нормализует «Мир» последним)
-  const [steps, setSteps] = useState<GenerationStepId[]>(() => stepsForKind(bookKind, 'ai'));
+  const [steps, setSteps] = useState<GenerationStepId[]>(() =>
+    stepsForKind(bookKind, DEFAULT_WIZARD_MODE)
+  );
   const [pauseBetweenChapters, setPauseBetweenChapters] = useState(true);
 
   // Шаг 6 — Пайплайн и агенты: режим каждого шага (api / external / auto) + пресет.
@@ -358,8 +366,6 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
   useEffect(() => {
     if (kind !== 'collection') return;
     setChapterWordRange({ ...DEFAULT_COLLECTION_CHAPTER_WORD_RANGE });
-    // Структура рассказов создаётся сразу — «строить по ходу» не предлагаем.
-    setOutlineMode('agent');
   }, [kind]);
 
   useEffect(() => {
@@ -438,22 +444,22 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     setStructureChannel(sessionOrDefaultChannel());
     setStructureChat(null);
     setTargetChapterCount(5);
-    setOutlineMode('agent');
+    setOutlineMode('manual');
     setStoryCount(DEFAULT_COLLECTION_STORY_COUNT);
     setChaptersPerStory(DEFAULT_CHAPTERS_PER_STORY);
     setChapterWordRange(DEFAULT_CHAPTER_WORD_RANGE);
     setDefault(settingsProvider);
     setFallback(settingsFallback);
     setTempPreset('genre');
-    setMode('ai');
+    setMode(DEFAULT_WIZARD_MODE);
     setPromptSetOverride(null);
-    setSteps(stepsForKind(bookKind, 'ai'));
+    setSteps(stepsForKind(bookKind, DEFAULT_WIZARD_MODE));
     setPauseBetweenChapters(true);
     setStageModes(defaultDraftStageModes());
     setStageChats({});
     setStageModePreset(matchStageModePreset(defaultDraftStageModes(), WIZARD_INITIAL_STEPS));
     setCustomStages([]);
-    setOutlineMode('agent');
+    setOutlineMode('manual');
     setStartNow(false);
     setAdaptPrompts(false);
     setRefineSeedWithAi(false);
@@ -502,10 +508,10 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     setSteps(stepsForKind(kind, next));
   };
 
-  // Смена типа больше не меняет состав этапов: полный контур «ИИ пишет»
-  // одинаков для книги, рассказа и сборника, а помощники и «Я пишу сам»
-  // задаются режимом. Ручной выбор этапов и каналов не перезаписываем — в том
-  // числе при восстановлении черновика с другим типом.
+  // Смена типа больше не меняет состав этапов: режимы «Я пишу сам», «Мне
+  // помогают» и «ИИ пишет» одинаковы для книги, рассказа и сборника. Ручной
+  // выбор этапов и каналов не перезаписываем — в том числе при восстановлении
+  // черновика с другим типом.
 
   // Любое изменение состава нормализует порядок: «Мир» остаётся последним.
   const toggleStep = (s: GenerationStepId) =>

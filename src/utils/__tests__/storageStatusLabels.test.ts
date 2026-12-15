@@ -69,6 +69,21 @@ describe('mirrorDiskLabel', () => {
     expect(label.tone).toBe('error');
   });
 
+  it('более новая версия в папке названа конфликтом, а не успешной записью', () => {
+    const label = mirrorDiskLabel({
+      ...base,
+      support: BROWSER,
+      hasFolder: true,
+      folderLabel: 'Рукописи/Орихалк Логос',
+      folderWritten: false,
+      folderConflict: true,
+    });
+    expect(label.text).toContain('найдена более новая версия');
+    expect(label.text).toContain('не перезаписан');
+    expect(label.text).toContain('восстановите его вручную');
+    expect(label.tone).toBe('error');
+  });
+
   it('пока папка не получила разрешение, это сказано словами', () => {
     const label = mirrorDiskLabel({
       ...base,

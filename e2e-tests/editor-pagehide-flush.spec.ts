@@ -1,7 +1,9 @@
 import { expect, test } from './fixtures/app';
 import { chapterRecordKey } from '../src/utils/storage/recordKeys';
+import { STORAGE_KEYS } from '../src/utils/storageKeys';
 import { gotoApp, readRecordValue, seedBook, type BookFixture } from './fixtures/book';
 import { seedEditorPrefs } from './fixtures/editor';
+import { readIndexedDbValue } from './fixtures/storage';
 
 /**
  * Закрытие вкладки не теряет последний ввод.
@@ -39,6 +41,13 @@ test('pagehide сбрасывает отложенный ввод редакто
   // Набираем и сразу «закрываем вкладку» — до срабатывания debounce 600 мс.
   await page.keyboard.type(' ДОПИСАНО');
   await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+
+  // Синхронный черновик-щит обязан появиться в тот же миг: дебаунс 500 мс ещё
+  // не истёк, а асинхронная запись в IndexedDB может не успеть до выгрузки.
+  const draftKey = `${STORAGE_KEYS.editorDraftPrefix}${BOOK.id}:pagehide-ch-1`;
+  await expect
+    .poll(() => readIndexedDbValue(page, draftKey), { timeout: 300, intervals: [20] })
+    .toContain('ДОПИСАНО');
 
   await expect
     .poll(

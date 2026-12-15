@@ -13,6 +13,7 @@
 import type { BookKind } from '../types/book';
 import {
   DEFAULT_PIPELINE,
+  DEFAULT_PIPELINE_ID,
   type Pipeline,
   type PipelineStage,
   type PipelineStageIcon,
@@ -107,8 +108,8 @@ export const COLLECTION_PIPELINES: Pipeline[] = [
   },
   {
     id: COLLECTION_PIPELINE_FAST,
-    name: 'Быстрый рассказ',
-    description: 'План рассказа, текст и мир — короткий контур рассказа',
+    name: 'Черновик рассказа',
+    description: 'План рассказа, текст и мир — без проверки и правки',
     workTypes: ['collection'],
     stages: [
       stage('plan', 'outliner', 'plan', 'План рассказа', 'plan'),
@@ -118,28 +119,133 @@ export const COLLECTION_PIPELINES: Pipeline[] = [
   },
 ];
 
-/** id «Лёгкого 20/80»: режим, где в ревизию идут только P0/P1. */
+/**
+ * Канонические id целевой структуры. id не переименовываются: старые книги
+ * ссылаются на них из `generationConfig.pipelineId`, а миграция меняет только
+ * имя/описание и добавляет недостающие пресеты.
+ */
+export const PIPELINE_IDS = {
+  /** «Полный»: план → текст → критика → ревизия → мир. */
+  full: DEFAULT_PIPELINE_ID,
+  /** «Черновик»: план → текст. */
+  draft: 'fast',
+  /** «Расширенный»: все восемь этапов. */
+  extended: 'deep',
+  /** «Авторский»: текст главы пишет человек. */
+  authoring: 'assist',
+  /** «Проверка рукописи»: три читателя, без перезаписи текста. */
+  review: 'review',
+  /** «Проверка мира»: только Хранитель мира. */
+  worldCheck: 'world-check',
+  /** Канал: тексты в чате, проверки и Библия через API. */
+  mixedChannel: 'economy',
+  /** Канал: все этапы вручную во внешнем чате, ключ API не нужен. */
+  manualChannel: 'free',
+} as const;
+
+/**
+ * Старый экспорт id: непрерывная ревизия сверяет «лёгкий» режим по нему.
+ * id остаётся тем же, но пресет больше не показывается в списке: «Лёгкий 20/80»
+ * совпадал с «Полным», «Премиум» — с «Расширенным». Оба синонима сохраняются в
+ * хранилище ради книг, которые на них ссылаются.
+ */
 export const LEAN_PIPELINE_ID = 'lean';
 
-/** Универсальные встроенные пресеты (доступны любому типу произведения). */
+export const ARCHIVED_PIPELINE_IDS = ['lean', 'premium'] as const;
+
+export function isArchivedPipelineId(id: string | null | undefined): boolean {
+  return !!id && (ARCHIVED_PIPELINE_IDS as readonly string[]).includes(id);
+}
+
+/**
+ * Универсальные встроенные пресеты (доступны любому типу произведения).
+ *
+ * Три независимых понятия больше не смешиваются в одном списке:
+ *  - **режим работы** («Я пишу сам» и т. п.) живёт в мастере, а не в пресете;
+ *  - **пайплайн** здесь — состав и порядок этапов;
+ *  - **канал** — свойство этапа (`api`/`external`/`auto`). Пресеты `economy` и
+ *    `free` задают готовую раскладку каналов, но остаются пайплайнами, а не
+ *    «бесплатным/премиальным качеством».
+ */
 export const BUILTIN_PIPELINES: Pipeline[] = [
   DEFAULT_PIPELINE,
   {
-    id: 'fast',
-    name: 'План и текст',
-    description: 'Только основа главы: без проверок, правок и обновления Библии',
+    // «Черновик»: план и текст. Проверки, правки и «Мир» выключены — Библия не
+    // обновляется, это честно сказано в описании.
+    id: PIPELINE_IDS.draft,
+    name: 'Черновик',
+    description: 'План и текст: без проверок, правок и обновления Библии',
     stages: DEFAULT_PIPELINE.stages.map(pipelineStage => ({
       ...pipelineStage,
       enabled: pipelineStage.id === 'plan' || pipelineStage.id === 'text',
     })),
   },
   {
-    // Режим 20/80: одна критика и точечные правки по P0/P1. Без «Непрерывности»,
-    // «Беты», «Редактуры» и полной перегенерации — 20 % проверок, которые дают
-    // 80 % результата. «Мир» остаётся последним: Библия обновляется по тексту.
-    id: LEAN_PIPELINE_ID,
+    // «Расширенный» — действительно все восемь этапов. Раньше этот же состав
+    // продавался дважды: «Глубокий» и «Премиум» (последний — архивный синоним).
+    id: PIPELINE_IDS.extended,
+    name: 'Расширенный',
+    description: 'Все восемь этапов: проверки, правки и обновление Библии',
+    stages: fullStages(),
+  },
+  {
+    id: PIPELINE_IDS.mixedChannel,
+    name: 'Смешанный канал',
+    description: 'Текст — во внешнем чате, проверки и Библия — через API',
+    stages: withMode(fullStages(), TEXT_AGENT_IDS, 'external'),
+  },
+  {
+    // Все восемь этапов — во внешнем чате и включены: ключ API не нужен ни на
+    // одном шаге, включая «Мир». JSON-ответы Хранителя мира вставляются
+    // вручную, как и текстовые — скрытых вызовов API в пресете нет.
+    id: PIPELINE_IDS.manualChannel,
+    name: 'Внешний чат',
+    description: 'Все этапы вручную в чате, ключ API не нужен',
+    stages: fullStages().map(s => ({ ...s, mode: 'external' as StageMode, enabled: true })),
+  },
+  {
+    // «Авторский»: текст главы пишет человек, агенты только советуют. Поэтому
+    // здесь **нет** ни «Текста», ни «Ревизии», ни «Редактуры» — все три
+    // переписывают главу, а переписывать нечего. «Мир» последним: Библия
+    // обновляется по авторскому тексту.
+    id: PIPELINE_IDS.authoring,
+    name: 'Авторский',
+    description: 'План, проверки и Библия: текст пишет автор',
+    stages: [
+      stage('plan', 'outliner', 'plan', 'План', 'plan'),
+      stage('continuity', 'continuityChecker', 'analysis', 'Непрерывность', 'shield'),
+      stage('beta', 'betaReader', 'analysis', 'Бета-отзыв', 'message'),
+      stage('critique', 'critic', 'analysis', 'Критика', 'star'),
+      stage('world', 'entityExtractor', 'world', 'Мир', 'globe'),
+    ],
+  },
+  {
+    // «Проверка рукописи»: три независимых читателя уже написанного текста.
+    // Нет этапа прозы и правки — агент не перезаписывает авторский текст.
+    id: PIPELINE_IDS.review,
+    name: 'Проверка рукописи',
+    description: 'Непрерывность, бета-отзыв и критика — без перезаписи текста',
+    stages: [
+      stage('continuity', 'continuityChecker', 'analysis', 'Непрерывность', 'shield'),
+      stage('beta', 'betaReader', 'analysis', 'Бета-отзыв', 'message'),
+      stage('critique', 'critic', 'analysis', 'Критика', 'star'),
+    ],
+  },
+  {
+    // «Проверка мира»: только сверка канона; предложенный дифф автор
+    // подтверждает сам, этап не правит текст и не пишет главу.
+    id: PIPELINE_IDS.worldCheck,
+    name: 'Проверка мира',
+    description: 'Сверка канона и предложения изменений Библии по главе',
+    stages: [stage('world', 'entityExtractor', 'world', 'Мир', 'globe')],
+  },
+  // Архивные синонимы: не показываются в списке, но продолжают работать у
+  // книг, сохранённых со старым `pipelineId`.
+  {
+    id: 'lean',
     name: 'Лёгкий 20/80',
     description: 'План, текст, одна критика и точечные правки — без редактуры',
+    archived: true,
     stages: [
       stage('plan', 'outliner', 'plan', 'План', 'plan'),
       stage('text', 'writer', 'prose', 'Текст', 'pen'),
@@ -149,51 +255,11 @@ export const BUILTIN_PIPELINES: Pipeline[] = [
     ],
   },
   {
-    // «Полный» — это действительно все восемь этапов, а не пятишаговый
-    // `DEFAULT_PIPELINE` со включёнными шагами: иначе «Экономный» был полнее
-    // «полного». Существующие установки догоняет миграция v8
-    // (`legacyPipelinesV7.ts` + `storageMigrations.migratePipelines`).
-    id: 'deep',
-    name: 'Глубокий',
-    description: 'Все восемь этапов: три проверки, две правки и обновление Библии',
-    stages: fullStages(),
-  },
-  {
-    id: 'economy',
-    name: 'Экономный',
-    description: 'Тексты — в бесплатном чате, проверки и обновление Библии через API',
-    stages: withMode(fullStages(), TEXT_AGENT_IDS, 'external'),
-  },
-  {
-    // Все восемь этапов — во внешнем чате и включены: ключ API не нужен ни на
-    // одном шаге, включая «Мир». JSON-ответы Хранителя мира вставляются
-    // вручную, как и текстовые — скрытых вызовов API в пресете нет.
-    id: 'free',
-    name: 'Бесплатный',
-    description: 'Все восемь этапов вручную в бесплатном чате, ключ API не нужен',
-    stages: fullStages().map(s => ({ ...s, mode: 'external' as StageMode, enabled: true })),
-  },
-  {
     id: 'premium',
     name: 'Премиум',
     description: 'Все восемь этапов через API-провайдера, без ручных вставок',
+    archived: true,
     stages: fullStages(),
-  },
-  {
-    // Контур «Я пишу сам»: текст главы пишет автор, а агенты только советуют.
-    // Поэтому здесь **нет** ни «Текста», ни «Ревизии», ни «Редактуры»: все три
-    // переписывают главу, а переписывать нечего — её написал человек.
-    // «Мир» остаётся последним: Библия обновляется по авторскому тексту.
-    id: 'assist',
-    name: 'Я пишу сам',
-    description: 'Текст пишет автор, агенты советуют и обновляют Библию',
-    stages: [
-      stage('plan', 'outliner', 'plan', 'План', 'plan'),
-      stage('continuity', 'continuityChecker', 'analysis', 'Непрерывность', 'shield'),
-      stage('beta', 'betaReader', 'analysis', 'Бета-отзыв', 'message'),
-      stage('critique', 'critic', 'analysis', 'Критика', 'star'),
-      stage('world', 'entityExtractor', 'world', 'Мир', 'globe'),
-    ],
   },
   ...COLLECTION_PIPELINES,
 ];
@@ -217,6 +283,11 @@ const BUILTIN_PIPELINE_ID_SET = new Set(BUILTIN_PIPELINE_IDS);
 /** Стандартный (встроенный) пайплайн править нельзя — только копировать. */
 export function isBuiltInPipeline(id: string | null | undefined): boolean {
   return !!id && BUILTIN_PIPELINE_ID_SET.has(id);
+}
+
+/** Архивный синоним: встроенный, но в списке пресетов не показывается. */
+export function isArchivedPipeline(pipeline: Pipeline): boolean {
+  return pipeline.archived === true || isArchivedPipelineId(pipeline.id);
 }
 
 /** Пресет подходит типу произведения: `undefined` — универсальный. */
@@ -266,6 +337,7 @@ export function presetsForKind(pipelines: Pipeline[], kind: BookKind): PresetGro
   const universal: Pipeline[] = [];
   for (const pipeline of pipelines) {
     if (!pipelineFitsKind(pipeline, kind)) continue;
+    if (isArchivedPipeline(pipeline)) continue;
     if (pipeline.workTypes?.length) own.push(pipeline);
     else universal.push(pipeline);
   }

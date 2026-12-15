@@ -12,7 +12,11 @@ import { Pipeline, PipelineStage } from '../../types/pipeline';
 import { DEFAULT_EXTERNAL_CHAT_ID } from '../../data/externalChats';
 import { bookKind, workTypeProfile } from '../../data/workTypes';
 import { resolveBookPipeline, resolveWorldChannel } from '../../utils/pipelineResolve';
-import { isBuiltInPipeline, presetsForKind as splitPresetsByKind } from '../../data/pipelines';
+import {
+  isArchivedPipeline,
+  isBuiltInPipeline,
+  presetsForKind as splitPresetsByKind,
+} from '../../data/pipelines';
 import { insertBeforeWorld } from '../projects/setupWizardConfig';
 import { Button } from '../ui/button';
 import { EmptyBlock } from '../ui/empty-row';
@@ -60,12 +64,15 @@ export const PipelinesPanel: React.FC = () => {
   // Сборник не предлагает книжный контур, а книга и рассказ — контур сборника:
   // свои пресеты типа идут первыми, универсальные остаются доступны.
   const kind = currentBook ? bookKind(currentBook) : undefined;
-  const pipelines = currentBook ? presetsForKind(bookKind(currentBook)) : allPipelines;
+  // Архивные синонимы («Лёгкий 20/80», «Премиум») остаются в хранилище только
+  // для старых книг, но в список выбора не попадают: у двух имён был один состав.
+  const visiblePipelines = allPipelines.filter(pipeline => !isArchivedPipeline(pipeline));
+  const pipelines = currentBook ? presetsForKind(bookKind(currentBook)) : visiblePipelines;
   // Группы списка: «свои» пресеты типа и универсальные. Без книги группа одна —
   // делить нечего.
   const groups = kind
     ? splitPresetsByKind(allPipelines, kind)
-    : { own: [] as Pipeline[], universal: allPipelines };
+    : { own: [] as Pipeline[], universal: visiblePipelines };
   const ownLabel = kind
     ? kind === 'collection'
       ? 'Пресеты сборника'

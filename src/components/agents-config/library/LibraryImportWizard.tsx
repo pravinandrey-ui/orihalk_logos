@@ -716,7 +716,7 @@ export const LibraryImportWizard: React.FC<LibraryImportWizardProps> = ({
                   {
                     id: 'external' as const,
                     label: 'Через внешний чат',
-                    hint: 'Бесплатно: скопировать промпт и вставить ответ',
+                    hint: 'Без ключа API: скопировать промпт и вставить ответ',
                     Icon: MessageSquare,
                   },
                 ] as const

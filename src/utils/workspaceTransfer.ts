@@ -8,7 +8,14 @@ import { canonicalBookTitle } from './booksImportCollisions';
 import { stampBookSchema } from '../data/bookSchema';
 import { countLabel } from './pluralize';
 import { parseImageMarker } from './editorMarkup';
-import { getBookById, getBookList, saveBookToStorage, withBookHistories } from './storage';
+import {
+  deleteBookFromStorage,
+  getBookById,
+  getBookList,
+  saveBookToStorage,
+  withBookHistories,
+} from './storage';
+import { hasValidChapters } from './bookJsonTransfer';
 import {
   AGENTS_BACKUP_FORMAT,
   AGENTS_BACKUP_VERSION,
@@ -646,19 +653,45 @@ export function importWorkspaceJson(jsonStr: string): TransferResult {
   const backup = parsed;
 
   // Книги: конфликт по id разрешаем копией, как и в одиночном импорте книги.
+  // Записываем их ДО остальных данных: если хоть одна книга не легла, бэкап не
+  // считается применённым, а уже записанные копии убираем — настройки, агенты
+  // и Библиотека в этом случае не трогаются вовсе.
   let importedBooks = 0;
   const idMap = new Map<string, string>();
+  const createdIds: string[] = [];
+  const failures: string[] = [];
   for (const source of backup.books) {
-    if (!source || typeof source.id !== 'string' || typeof source.title !== 'string') continue;
-    if (!Array.isArray(source.chapters)) continue;
+    if (!source || typeof source.id !== 'string' || typeof source.title !== 'string') {
+      failures.push('в файле есть книга без id или названия');
+      continue;
+    }
+    if (!hasValidChapters(source.chapters)) {
+      failures.push(`«${source.title}»: глав нет или они повреждены`);
+      continue;
+    }
     const book = cloneBookAsCopy(source);
-    if (!saveBookToStorage(book).success) continue;
+    const saved = saveBookToStorage(book);
+    if (!saved.success) {
+      failures.push(`«${book.title}»: ${saved.error ?? 'не удалось записать'}`);
+      continue;
+    }
+    createdIds.push(book.id);
     idMap.set(source.id, book.id);
     importedBooks += 1;
   }
+  if (failures.length > 0) {
+    for (const id of createdIds) deleteBookFromStorage(id);
+    useBookStore.getState().refreshBookList();
+    return {
+      success: false,
+      error: `Полный бэкап не применён: ${failures.join('; ')}. Остальные данные не изменены.`,
+    };
+  }
   applyBackupAssets(backup.assets, idMap);
 
-  // Файл агентов может быть битым — импорт не должен ломать остальное.
+  // Файл агентов может быть битым — сообщаем об этом в сводке, а не
+  // притворяемся, что все промпты переехали. Книги уже записаны, откатывать
+  // их из-за битого блока агентов было бы хуже.
   const agentsResult = importAgentsPayload(backup.agents);
 
   // Пайплайны: берём только валидные пресеты, активный приводим к существующему.
@@ -691,7 +724,13 @@ export function importWorkspaceJson(jsonStr: string): TransferResult {
 
   const parts: string[] = [];
   if (importedBooks > 0) parts.push(countLabel(importedBooks, ['книга', 'книги', 'книг']));
-  if (agentsResult.success) parts.push('агенты');
+  if (agentsResult.success) {
+    parts.push('агенты');
+  } else {
+    parts.push(
+      `агенты не импортированы${agentsResult.error ? `: ${agentsResult.error}` : ''}`
+    );
+  }
   if (pipelines.length > 0)
     parts.push(countLabel(pipelines.length, ['пайплайн', 'пайплайна', 'пайплайнов']));
   parts.push('библиотека и статистика');

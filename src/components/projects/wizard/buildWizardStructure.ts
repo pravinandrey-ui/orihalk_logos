@@ -36,6 +36,7 @@ import {
   runCollectionArchitect,
 } from '../../../agents/runner';
 import type { CollectionStoryOutline } from '../../../agents/collectionOutlineSchema';
+import type { BookAct } from '../../../types/plotLine';
 
 interface BuildWizardStructureArgs {
   kind: BookKind;
@@ -80,6 +81,8 @@ interface WizardStructure {
   briefSeed: BriefSeed | null;
   briefSeedRefined: boolean;
   collectionOutline: CollectionStoryOutline[] | null;
+  /** Карта актов от архитектора книги (или null — тогда пульт строит проекцию). */
+  acts: BookAct[] | null;
   /** «Названий от модели: 8 из 12 — остальные пронумерованы». */
   titleNote: string | null;
   /** Создание прервано автором между подшагами. */
@@ -91,6 +94,7 @@ const EMPTY: WizardStructure = {
   briefSeed: null,
   briefSeedRefined: false,
   collectionOutline: null,
+  acts: null,
   titleNote: null,
   cancelled: false,
 };
@@ -242,6 +246,7 @@ export async function buildWizardStructure(
 
   let outline: OutlineChapterTitle[] | null = null;
   let titleNote: string | null = null;
+  let architectActs: BookAct[] | null = null;
 
   // Структура из чата важнее API-вызова: автор уже получил её от модели и
   // разобрал тем же парсером, второй раз спрашивать нечего (и ключ не тратится).
@@ -270,6 +275,10 @@ export async function buildWizardStructure(
     let generated: OutlineChapterTitle[];
     try {
       generated = await runBookArchitect(makeBook('setup-wizard-temp'), target);
+      // Архитектор возвращает карту актов необъявленным свойством массива глав:
+      // сохраняем её в книгу вместе со структурой.
+      const rawActs = (generated as unknown as { acts?: BookAct[] }).acts;
+      architectActs = Array.isArray(rawActs) && rawActs.length > 0 ? rawActs : null;
     } catch (error: unknown) {
       throw new Error(
         `Не удалось собрать структуру книги: ${errorMessage(error, 'ошибка')}. Можно создать книгу без структуры — планы построятся по ходу генерации.`,
@@ -315,6 +324,7 @@ export async function buildWizardStructure(
     briefSeed,
     briefSeedRefined,
     collectionOutline,
+    acts: architectActs,
     titleNote,
     cancelled: false,
   };

@@ -98,7 +98,7 @@ export function usePipelineRun(args: {
     // «Умный» fallback: этап `auto` упал из-за лимита API — предлагаем бесплатный чат.
     if (stageMode(stage) === 'auto' && consumeQuotaFallback(stage.agentId)) {
       external.openExternalStage(stage, index);
-      showActionToast('API вернул ошибку лимита. Можно выполнить бесплатно во внешнем чате.', {
+      showActionToast('API вернул ошибку лимита. Можно выполнить во внешнем чате.', {
         actionLabel: 'Открыть',
         onAction: () => external.openExternalStage(stage, index),
       });

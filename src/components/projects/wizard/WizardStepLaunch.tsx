@@ -543,7 +543,7 @@ export const WizardStepLaunch: FC<WizardStepLaunchProps> = ({
           >
             ≈ {Math.round(tokenEstimate.total).toLocaleString('ru-RU')} токенов на главу ·{' '}
             {countLabel(targetChapterCount, ['глава', 'главы', 'глав'])} · канал:{' '}
-            {generationChannel === 'external' ? 'внешний чат (бесплатно)' : 'API'}
+            {generationChannel === 'external' ? 'внешний чат' : 'API'}
           </div>
 
           <div className="space-y-1 text-2xs text-muted-foreground">
@@ -579,7 +579,7 @@ export const WizardStepLaunch: FC<WizardStepLaunchProps> = ({
         {generationChannel === 'api' && !hasKeyForProvider(defaultProvider) && (
           <Note tone="attention" testId="wizard-launch-key-warning" className="mt-2">
             Ключа для {PROVIDER_LABELS[defaultProvider]} нет — этапы API не выполнятся. Выберите
-            бесплатный внешний чат на шаге «Как работают агенты».
+            внешний чат на шаге «Как работают агенты».
           </Note>
         )}
         </div>

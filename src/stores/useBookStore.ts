@@ -21,6 +21,7 @@ import { FinaleConfig, FinalePlanResult } from '../types/finale';
 import type { BookCover } from '../types/cover';
 import { CreativeBrief } from '../types/creativeBrief';
 import type { ScenePlan } from '../types/scenePlan';
+import type { BookAct } from '../types/plotLine';
 import { rebaseReviewComments } from '../utils/reviewComments';
 import { commentsFromCritique } from '../utils/reviewCommentsFromCritique';
 import { tryParseCritique } from '../utils/revisionBrief';
@@ -47,7 +48,10 @@ import {
   subscribeStorageStatus,
   StorageStatus,
 } from '../utils/storage';
-import { flushStorage as flushPersistence } from '../utils/storage/index';
+import {
+  clearPersistError,
+  flushStorage as flushPersistence,
+} from '../utils/storage/index';
 import { invalidateContextCache } from '../utils/contextBuilder';
 import { normalizeBookTitle } from '../utils/bookTitle';
 import {
@@ -271,7 +275,8 @@ export interface BookState
   markBibleCompacted: (chapterNumber: number) => void;
   /** Заменяет главы книги готовой структурой (из «Архитектора книги»). */
   applyBookOutline: (
-    outline: Array<{ title: string; plan: string; scenePlan?: ScenePlan }>
+    outline: Array<{ title: string; plan: string; scenePlan?: ScenePlan }>,
+    acts?: BookAct[]
   ) => void;
 
   // Actions: Структура сборника (рассказы как группы глав)
@@ -631,7 +636,12 @@ export const useBookStore = create<BookState>((set, get) => ({
   lastStorageError: null,
   lastEntityApply: null,
 
-  clearQuotaError: () => set({ lastQuotaError: null }),
+  clearQuotaError: () => {
+    // Баннер и индикатор главы читают один и тот же факт: снятие ошибки только
+    // в сторе оставляло бы «Не сохранено» после того, как автор её закрыл.
+    clearPersistError();
+    set({ lastQuotaError: null });
+  },
   clearStorageError: () => set({ lastStorageError: null }),
 
   // Игнор причин: множество ключей в книге. Пустые срабатывания не пишут книгу —
@@ -1616,7 +1626,7 @@ export const useBookStore = create<BookState>((set, get) => ({
     set({ currentBook: updated });
   },
 
-  applyBookOutline: outline => {
+  applyBookOutline: (outline, acts) => {
     const current = get().currentBook;
     if (!current || outline.length === 0) return;
 
@@ -1635,6 +1645,7 @@ export const useBookStore = create<BookState>((set, get) => ({
     const updated: Book = {
       ...current,
       chapters,
+      ...(acts && acts.length > 0 ? { acts } : {}),
       updatedAt: Date.now(),
     };
 

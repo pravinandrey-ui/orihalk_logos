@@ -19,6 +19,7 @@ import { reportError } from './errorReporter';
 import {
   getStorageBackend,
   getPersistError,
+  reportCacheWriteError,
   storageEstimate,
   subscribeMemoryCache,
   type DriverId,
@@ -379,6 +380,9 @@ export function saveBookToStorage(book: Book): SaveResult {
     try {
       writeBookRecords(book);
     } catch (error: unknown) {
+      // Запись не попала даже в отложенную очередь: без явного сигнала
+      // индикатор главы назвал бы её «Сохранено».
+      reportCacheWriteError(error);
       const info = describeStorageError(error);
       return { success: false, isQuotaExceeded: info.isQuotaExceeded, error: info.message };
     }
@@ -404,6 +408,7 @@ export function saveBookToStorage(book: Book): SaveResult {
   // набора текста главы в хранилище уходит только последнее состояние.
   const written = trySetString(bookKey(book.id), serialized, 'local', DOCUMENT_WRITE_DEBOUNCE_MS);
   if (!written.ok) {
+    reportCacheWriteError(written.error);
     const info = describeStorageError(written.error);
     return { success: false, isQuotaExceeded: info.isQuotaExceeded, error: info.message };
   }

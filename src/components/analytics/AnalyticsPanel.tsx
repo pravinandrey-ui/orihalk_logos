@@ -7,6 +7,7 @@ import { AnalyticsHeader } from './AnalyticsHeader';
 import { VerdictCard } from './VerdictCard';
 import { NextStepCard } from './NextStepCard';
 import { DiagnosticsList } from './DiagnosticsList';
+import { EditorialCockpitCard } from './EditorialCockpitCard';
 import { SuccessCard } from './SuccessCard';
 import { StylePassportCard } from './StylePassportCard';
 import { PaceCard } from './PaceCard';
@@ -94,35 +95,39 @@ export const AnalyticsPanel: React.FC<{ focus?: 'diagnostics' | null }> = ({ foc
         <DiagnosticsList groups={data.groups} written={data.written} />
       </Section>
 
-      <Section scope="analytics.success" index={4}>
+      <Section scope="analytics.editorial" index={4}>
+        <EditorialCockpitCard book={currentBook} />
+      </Section>
+
+      <Section scope="analytics.success" index={5}>
         <SuccessCard book={currentBook} top={data.topChapters} />
       </Section>
 
-      <Section scope="analytics.style" index={5}>
+      <Section scope="analytics.style" index={6}>
         <StylePassportCard book={currentBook} />
       </Section>
 
-      <Section scope="analytics.pace" index={6}>
+      <Section scope="analytics.pace" index={7}>
         <PaceCard rows={data.tempoRows} metrics={data.metrics} heat={data.heat} />
       </Section>
 
-      <Section scope="analytics.quality" index={7}>
+      <Section scope="analytics.quality" index={8}>
         <QualityCard quality={data.quality} />
       </Section>
 
-      <Section scope="analytics.prose-quality" index={8}>
+      <Section scope="analytics.prose-quality" index={9}>
         <ProseQualityCard report={data.proseQuality} />
       </Section>
 
-      <Section scope="analytics.arc" index={9}>
+      <Section scope="analytics.arc" index={10}>
         <EmotionalArcChart points={data.arcPoints} plateau={data.arcPlateau} />
       </Section>
 
-      <Section scope="analytics.volume" index={10}>
+      <Section scope="analytics.volume" index={11}>
         <VolumeBalanceCard book={currentBook} medianWords={data.medianWords} range={data.range} />
       </Section>
 
-      <Section scope="analytics.spend" index={11}>
+      <Section scope="analytics.spend" index={12}>
         <div className="space-y-4">
           <BookSpendCard book={currentBook} />
           <NextChapterEstimateCard book={currentBook} />
@@ -130,7 +135,7 @@ export const AnalyticsPanel: React.FC<{ focus?: 'diagnostics' | null }> = ({ foc
         </div>
       </Section>
 
-      <Section scope="analytics.limitations" index={12}>
+      <Section scope="analytics.limitations" index={13}>
         <LimitationsNote lines={data.limitations} />
       </Section>
     </div>

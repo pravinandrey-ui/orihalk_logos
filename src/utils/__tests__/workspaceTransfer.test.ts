@@ -45,6 +45,7 @@ import { AGENTS, BOOK, agentsEnvelope } from '../../test/factories/backup';
 import { importLibraryOverlayJson } from '../libraryOverlayTransfer';
 import { LIBRARY_OVERLAY_FORMAT } from '../backupFormats';
 import { useLibraryStore } from '../../stores/useLibraryStore';
+import { useBookStore } from '../../stores/useBookStore';
 
 beforeEach(() => {
   stubWebStorage();
@@ -444,6 +445,38 @@ describe('исторические конверты (ai-author-*) продолж
     const result = importBookJson(legacy(LEGACY_BOOK_BACKUP_FORMAT, { book: BOOK }));
     expect(result.success).toBe(true);
     expect(getBookList()).toHaveLength(1);
+  });
+
+  it('полный цикл экспорт → импорт в чистый профиль сохраняет кириллицу, ё и разметку', async () => {
+    const content =
+      '«Ёж вышел — посмотреть, где тут пробелы.\u00a0И всё пошло не так.»\n\n***\n\n**Вывод:** тире — вот.';
+    const source = makeBook({
+      ...BOOK,
+      id: 'roundtrip-book',
+      title: 'Ёлочка и пробелы',
+      chapters: [
+        makeChapter({ id: 'roundtrip-ch', number: 1, title: 'Глава ё', plan: '', content }),
+      ],
+    });
+    saveBookToStorage(source);
+    const json = await exportWorkspaceJson();
+
+    // Чистый профиль: storage пуст, открытой книги нет.
+    stubWebStorage();
+    useBookStore.setState({ currentBook: null, bookList: [] });
+    const result = importWorkspaceJson(json);
+
+    expect(result.success).toBe(true);
+    const restored = getBookById(source.id);
+    expect(restored?.title).toBe(source.title);
+    expect(restored?.chapters).toHaveLength(1);
+    expect(restored?.chapters[0].content).toBe(content);
+
+    // Повторная выгрузка восстановленного проекта даёт тот же текст.
+    const reexported = JSON.parse(await exportWorkspaceJson()) as {
+      books: Array<{ chapters: Array<{ content: string }> }>;
+    };
+    expect(reexported.books[0].chapters[0].content).toBe(content);
   });
 
   it('старый полный бэкап применяется целиком', () => {

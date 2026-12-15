@@ -415,6 +415,15 @@ interface SettingsState {
   forgetAgentModel: (agentId: string) => void;
   /** Удалить сохранённые на устройстве ключи и очистить их из памяти. */
   forgetKeys: () => void;
+  /**
+   * Сброс настроек приложения к чисто установке, включая забытые ключи.
+   *
+   * Граница ответственности принципиальна: метод трогает только ключи
+   * настроек. Книги, главы, Библия и история версий живут в других ключах
+   * хранилища и здесь даже не перечисляются — удаление проектов остаётся
+   * отдельным явным действием.
+   */
+  resetSettings: () => void;
   updateProviderConfig: (provider: LLMProvider, config: Partial<ProviderConfig>) => void;
   updateImageSettings: (config: Partial<ImageSettings>) => void;
   setDefaultProvider: (provider: LLMProvider) => void;
@@ -534,7 +543,16 @@ function normalizeTokenSavingByProvider(
   return result;
 }
 
-function loadInitialSettings(): {
+/**
+ * `source` — явно пустые данные для дефолтов. Обычный старт читает хранилище;
+ * сброс настроек вызывает ту же нормализацию с пустыми картами и потому не
+ * держит вторую копию дефолтов, которая неизбежно разошлась бы.
+ */
+function loadInitialSettings(source?: {
+  base?: unknown;
+  keys?: KeysMap;
+  imageKeys?: Record<string, string>;
+}): {
   settings: ApiSettings;
   rememberKeys: boolean;
   connectionMode: ConnectionMode;
@@ -564,10 +582,12 @@ function loadInitialSettings(): {
 } {
   // Единственный источник истины — ключ настроек v2: секреты живут отдельно
   // (`apiKeys`), архивный формат v1 больше не читается.
-  const versioned = readVersioned<unknown>({
-    key: STORAGE_KEYS.settings,
-    currentVersion: SETTINGS_SCHEMA_VERSION,
-  });
+  const versioned = source
+    ? { data: source.base }
+    : readVersioned<unknown>({
+        key: STORAGE_KEYS.settings,
+        currentVersion: SETTINGS_SCHEMA_VERSION,
+      });
   const base = asRecord(versioned.data) ?? {};
 
   const settings: ApiSettings = { ...DEFAULT_SETTINGS };
@@ -588,12 +608,14 @@ function loadInitialSettings(): {
       : DEFAULT_SETTINGS.fallbackProvider;
 
   // Ключи: только ключ `apiKeys` на устройстве — при «Запомнить ключ».
-  const storedKeys = readKeys(STORAGE_KEYS.apiKeys);
+  const storedKeys: KeysMap = source ? (source.keys ?? {}) : readKeys(STORAGE_KEYS.apiKeys);
   for (const p of PROVIDERS) {
     const key = storedKeys[p];
     if (key) settings[p].apiKey = key;
   }
-  const storedImageKeys = readKeys(STORAGE_KEYS.imageApiKeys) as Record<string, string>;
+  const storedImageKeys: Record<string, string> = source
+    ? (source.imageKeys ?? {})
+    : ((readKeys(STORAGE_KEYS.imageApiKeys) as Record<string, string>) ?? {});
   for (const p of ['local', 'openai', 'custom'] as const) {
     const key = storedImageKeys[p];
     if (key) settings.images[p].apiKey = key;
@@ -857,6 +879,16 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       remove(STORAGE_KEYS.imageApiKeys);
       return { settings: cleared, rememberKeys: false };
     });
+  },
+
+  resetSettings: () => {
+    // Та же нормализация, что и при первом запуске, но с пустыми данными:
+    // дефолты не дублируются и сброс не читает пользовательские настройки.
+    const defaults = loadInitialSettings({ base: {}, keys: {}, imageKeys: {} });
+    const next: SettingsState = { ...get(), ...defaults };
+    // `persist` с `rememberKeys: false` снимает оба ключа с ключами API.
+    persist(next);
+    set(defaults);
   },
 
   updateProviderConfig: (provider, config) => {

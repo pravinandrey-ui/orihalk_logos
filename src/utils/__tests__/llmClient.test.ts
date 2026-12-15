@@ -272,6 +272,95 @@ describe('executeProviderCall streaming', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('оборванный поток повторяется ограниченно и возвращает следующий ответ', async () => {
+    vi.useFakeTimers();
+    try {
+      let calls = 0;
+      const fetchMock = vi.fn(async () => {
+        calls += 1;
+        if (calls === 1) {
+          const body = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(
+                encoder.encode('data: {"choices":[{"delta":{"content":"Нача"}}]}\n\n')
+              );
+              controller.error(new Error('connection reset'));
+            },
+          });
+          return new Response(body, {
+            status: 200,
+            headers: { 'Content-Type': 'text/event-stream' },
+          });
+        }
+        return sseResponse([
+          'data: {"choices":[{"delta":{"content":"Готово"}}]}\n\n',
+        ]);
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const call = executeProviderCall(
+        'deepseek',
+        { apiKey: 'K', model: 'deepseek-chat' },
+        { systemPrompt: 's', userPrompt: 'u' },
+        { stream: true }
+      );
+      const assertion = expect(call).resolves.toBe('Готово');
+      await vi.advanceTimersByTimeAsync(700);
+      await assertion;
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('обычный (не потоковый) пустой ответ тоже повторяется и не считается успехом', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchMock = vi.fn(async () =>
+        jsonResponse({ choices: [{ message: { content: '   ' } }] })
+      );
+      vi.stubGlobal('fetch', fetchMock);
+
+      const call = executeProviderCall(
+        'deepseek',
+        { apiKey: 'K', model: 'deepseek-chat' },
+        { systemPrompt: 's', userPrompt: 'u' }
+      );
+      const assertion = expect(call).rejects.toThrow(/пустой ответ/);
+      await vi.advanceTimersByTimeAsync(700);
+      await assertion;
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('HTTP 429 ограничен двумя попытками и не уходит в бесконечный повтор', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchMock = vi.fn(
+        async () =>
+          new Response('{"error":"rate limit"}', {
+            status: 429,
+            headers: { 'Content-Type': 'application/json' },
+          })
+      );
+      vi.stubGlobal('fetch', fetchMock);
+
+      const call = executeProviderCall(
+        'deepseek',
+        { apiKey: 'K', model: 'deepseek-chat' },
+        { systemPrompt: 's', userPrompt: 'u' }
+      );
+      const assertion = expect(call).rejects.toThrow(/HTTP 429/);
+      await vi.advanceTimersByTimeAsync(700);
+      await assertion;
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('отмена между попытками не запускает повтор', async () => {
     // Автор прервал прогон, пока транспорт собирался спросить провайдера снова:
     // второй запрос не уходит, а токены не тратятся.
@@ -345,6 +434,34 @@ describe('executeProviderCall: idle-таймаут потока', () => {
 
     await vi.advanceTimersByTimeAsync(150_000);
     await assertion;
+  });
+
+  it('общий таймаут не повторяет запрос и сообщает о времени ожидания', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchMock = vi.fn(
+        (_url: unknown, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () =>
+              reject(new DOMException('aborted', 'AbortError'))
+            );
+          })
+      );
+      vi.stubGlobal('fetch', fetchMock);
+
+      const call = executeProviderCall(
+        'deepseek',
+        { apiKey: 'K', model: 'deepseek-chat', timeoutMs: 60_000 },
+        { systemPrompt: 's', userPrompt: 'u' }
+      );
+      const assertion = expect(call).rejects.toThrow(/таймаут 1 мин/);
+      await vi.advanceTimersByTimeAsync(60_000);
+      await assertion;
+      // Таймаут — не повод платить вторым запросом.
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('кадр продлевает тишину: суммарно поток живёт дольше idle-лимита', async () => {

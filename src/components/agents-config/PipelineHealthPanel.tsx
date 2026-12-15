@@ -114,8 +114,11 @@ export function PipelineHealthPanel({
   const quality = useMemo(() => auditPromptQuality(configs, book), [configs, book]);
   const failedQuality = useMemo(() => quality.filter(issue => !issue.ok), [quality]);
 
-  // Здоровый пайплайн и полное качество — молчим.
-  if (health.ok && failedQuality.length === 0) return null;
+  // Здоровый пайплайн и полное качество — молчим. Подсказки (info) сами по
+  // себе поводом занимать панель не являются: они видны, когда панель уже
+  // раскрыта из-за настоящего замечания или провала качества промптов.
+  const healthy = health.errors === 0 && health.warnings === 0;
+  if (healthy && failedQuality.length === 0) return null;
 
   const grouped = SEVERITY_ORDER.map(severity => ({
     severity,
@@ -131,7 +134,7 @@ export function PipelineHealthPanel({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-2xs">
-          {health.ok ? (
+          {healthy ? (
             <span className="flex min-w-0 items-center gap-1.5 text-zinc-700 dark:text-zinc-200">
               <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-success" />
               <span className="min-w-0">
@@ -202,7 +205,7 @@ export function PipelineHealthPanel({
               пункты: «всё в порядке» повторов не заслуживает. */}
           {failedQuality.length > 0 && (
             <div className="space-y-1.5">
-              {!health.ok && (
+              {!healthy && (
                 <div className="flex items-center gap-1.5 text-2xs font-semibold text-warning">
                   <AlertTriangle className="h-3.5 w-3.5" />
                   <span>

@@ -69,7 +69,7 @@ export const WizardBookPreview: FC<WizardBookPreviewProps> = ({
         <li className="flex items-start gap-1.5">
           <Radio className="mt-px h-3 w-3 shrink-0" />
           <span className="min-w-0 break-words">
-            {channel === 'external' ? 'Внешний чат · бесплатно' : 'API'}
+            {channel === 'external' ? 'Внешний чат' : 'API'}
           </span>
         </li>
       </ul>

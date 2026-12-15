@@ -101,17 +101,38 @@ export function matchLabel(current: number, total: number): string {
  */
 const STRUCTURAL_TOKEN_RE = /!\[\[[^\]]*\]\]|\[\[[^\]]*\]\]|\[\^\d+\]/g;
 
-/** Убрать совпадения, пересекающиеся со структурными маркерами. */
+/**
+ * Убрать совпадения, пересекающиеся со структурными маркерами.
+ *
+ * Маркеры регуляркой идут слева направо и не перекрываются, поэтому для
+ * каждого совпадения достаточно двоичного поиска первого маркера, у которого
+ * `end > match.start`. Раньше был вложенный `some` по всем маркерам: на главе с
+ * сотнями сносок/иллюстраций и тысячью совпадений это давало квадратичный
+ * проход (`O(matches × markers)`).
+ */
 export function excludeStructuralMatches(text: string, matches: TextMatch[]): TextMatch[] {
   if (matches.length === 0) return matches;
   const ranges: TextMatch[] = [];
   for (const token of text.matchAll(STRUCTURAL_TOKEN_RE)) {
-    ranges.push({ start: token.index ?? 0, end: (token.index ?? 0) + token[0].length });
+    const start = token.index ?? 0;
+    ranges.push({ start, end: start + token[0].length });
   }
   if (ranges.length === 0) return matches;
-  return matches.filter(
-    match => !ranges.some(range => match.start < range.end && match.end > range.start)
-  );
+  return matches.filter(match => {
+    let low = 0;
+    let high = ranges.length - 1;
+    let candidate = -1;
+    while (low <= high) {
+      const middle = (low + high) >> 1;
+      if (ranges[middle].end > match.start) {
+        candidate = middle;
+        high = middle - 1;
+      } else {
+        low = middle + 1;
+      }
+    }
+    return candidate < 0 || match.end <= ranges[candidate].start;
+  });
 }
 
 /** Замена набора уже найденных (и отфильтрованных) совпадений. */

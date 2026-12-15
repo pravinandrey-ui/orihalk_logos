@@ -93,6 +93,53 @@ describe('карточка сцены', () => {
     expect(block).toContain('Уникальное действие: вызвал на суд');
     expect(block).toContain('Что меняется: trust');
   });
+
+  it('поддерживает поля контракта: время, документы, сущности, линии, обязательства, запреты', () => {
+    const plan = normalizeScenePlan({
+      ...FULL,
+      time: 'ночь после закрытия',
+      documents: ['пропуск в архив', 'письмо'],
+      introduces: 'переплётчик Дорн',
+      advances: 'тайна письма',
+      resolves: '',
+      mustAdvance: 'герой узнаёт о подделке',
+      mustReveal: 'подпись принадлежит наставнику',
+      forbidden: 'не называть заказчика',
+    });
+    expect(plan).toMatchObject({
+      time: 'ночь после закрытия',
+      documents: 'пропуск в архив, письмо',
+      introduces: 'переплётчик Дорн',
+      advances: 'тайна письма',
+      mustAdvance: 'герой узнаёт о подделке',
+      mustReveal: 'подпись принадлежит наставнику',
+      forbidden: 'не называть заказчика',
+    });
+    expect(plan?.resolves).toBeUndefined();
+    expect(isScenePlanReady(plan)).toBe(true);
+    const block = buildScenePlanBlock(plan);
+    expect(block).toContain('Время: ночь после закрытия');
+    expect(block).toContain('Документы: пропуск в архив, письмо');
+    expect(block).toContain('Запрещено: не называть заказчика');
+  });
+
+  it('обратная совместимость: старый план без новых полей валиден, JSON-сериализация сохраняет поля', () => {
+    const oldPlan = normalizeScenePlan(FULL)!;
+    expect(isScenePlanReady(oldPlan)).toBe(true);
+    expect(validateScenePlan(oldPlan).every(issue => issue.severity !== 'P0')).toBe(true);
+    const restored = normalizeScenePlan(
+      JSON.parse(JSON.stringify({ ...oldPlan, time: 'утро', forbidden: 'без бумаг' }))
+    );
+    expect(restored).toEqual({ ...oldPlan, time: 'утро', forbidden: 'без бумаг' });
+  });
+
+  it('валидация предупреждает о времени, уникальном действии и сдвиге, не делая их P0', () => {
+    const issues = validateScenePlan(FULL);
+    expect(issues.find(issue => issue.key === 'time')?.severity).toBe('P2');
+    expect(issues.find(issue => issue.key === 'uniqueAction')?.severity).toBe('P1');
+    expect(issues.find(issue => issue.key === 'powerShift')?.severity).toBe('P2');
+    expect(issues.filter(issue => issue.severity === 'P0')).toEqual([]);
+  });
 });
 
 describe('parseScenePlanLines', () => {
@@ -102,5 +149,36 @@ describe('parseScenePlanLines', () => {
       beat: 'discovery', uniqueAction: 'прячет ключ', powerShift: 'knowledge',
     });
     expect(parseScenePlanLines('ТИП СЦЕНЫ: магия\nСДВИГ: власть')).toBeNull();
+  });
+
+  it('разбирает новые строки контракта сцены', () => {
+    const plan = parseScenePlanLines(
+      [
+        'ТИП СЦЕНЫ: confrontation',
+        'УНИКАЛЬНОЕ ДЕЙСТВИЕ: приносит обломок печати',
+        'СДВИГ: trust',
+        'ВРЕМЯ: утро следующего дня',
+        'ДОКУМЕНТЫ: письмо без адреса',
+        'ВВОДИТ: переплётчик Дорн',
+        'ДВИГАЕТ ЛИНИИ: тайна письма',
+        'ЗАКРЫВАЕТ ЛИНИИ: печать 2112',
+        'ОБЯЗАТЕЛЬНО ПРОДВИНУТЬ: герой получает отказ',
+        'ОБЯЗАТЕЛЬНО РАСКРЫТЬ: инструмент принадлежит наставнику',
+        'ЗАПРЕЩЕНО: не называть заказчика',
+      ].join('\n')
+    );
+    expect(plan).toMatchObject({
+      beat: 'confrontation',
+      uniqueAction: 'приносит обломок печати',
+      powerShift: 'trust',
+      time: 'утро следующего дня',
+      documents: 'письмо без адреса',
+      introduces: 'переплётчик Дорн',
+      advances: 'тайна письма',
+      resolves: 'печать 2112',
+      mustAdvance: 'герой получает отказ',
+      mustReveal: 'инструмент принадлежит наставнику',
+      forbidden: 'не называть заказчика',
+    });
   });
 });

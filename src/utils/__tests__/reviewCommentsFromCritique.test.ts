@@ -54,6 +54,33 @@ describe('commentsFromCritique', () => {
     expect(comments).toEqual([]);
   });
 
+  it('два замечания к одной повторяющейся фразе привязываются к разным местам', () => {
+    const text = 'Свет дрожал. Море молчало. Свет дрожал вдали.';
+    const comments = commentsFromCritique(
+      text,
+      critique({
+        genreFindings: [
+          {
+            check: 'первое повторение',
+            verdict: 'fail',
+            evidence: 'Свет дрожал',
+            suggestion: 'Уточнить источник света.',
+          },
+          {
+            check: 'второе повторение',
+            verdict: 'fail',
+            evidence: 'Свет дрожал',
+            suggestion: 'Убрать повтор.',
+          },
+        ],
+      })
+    );
+
+    expect(comments).toHaveLength(2);
+    expect(comments[0].start).toBe(text.indexOf('Свет дрожал'));
+    expect(comments[1].start).toBe(text.lastIndexOf('Свет дрожал'));
+  });
+
   it('не дублирует уже существующий комментарий критика', () => {
     const existing: ReviewComment[] = [
       {

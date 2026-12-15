@@ -77,6 +77,9 @@ describe('transformUpstreamStream', () => {
     expect(await run('')).toContain('поток оборвался');
     expect(await run('data: {"choices":[{"finish_reason":"length"}]}\n\ndata: [DONE]\n\n'))
       .toContain('[DONE]');
+    // Провайдер может закрыть поток после finish_reason=length без [DONE]:
+    // это штатный обрыв по лимиту токенов, а не потеря соединения.
+    expect(await run('data: {"choices":[{"finish_reason":"length"}]}')).toContain('[DONE]');
     expect(await run('data: {"choices":[{"finish_reason":"stop"}]}')).toContain('[DONE]');
     expect(await run('data: [DONE]')).toContain('Текст');
   });

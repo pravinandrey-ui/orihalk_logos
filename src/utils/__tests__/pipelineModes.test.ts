@@ -391,10 +391,13 @@ describe('mixed-mode presets', () => {
     expect(free.description).toBeTruthy();
   });
 
-  // «Мир» обязан идти последним: иначе Библия останется на доработочном тексте.
-  it('ends every built-in preset with the world stage', () => {
+  // «Мир» обязан идти последним *среди этапов, которые есть*: иначе Библия
+  // останется на доработочном тексте. У «Проверки рукописи» мира нет вовсе —
+  // она только читает готовый текст и ничего не обновляет.
+  it('ends every built-in preset that updates the bible with the world stage', () => {
     for (const pipeline of initialPipelines) {
       const ids = pipeline.stages.map(s => s.id);
+      if (!ids.includes('world')) continue;
       expect(ids[ids.length - 1], pipeline.id).toBe('world');
     }
   });

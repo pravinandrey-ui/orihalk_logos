@@ -209,7 +209,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({
         {assistantOnly && (
           <span
             data-testid="assist-mode-badge"
-            title="Помощники советуют и проверяют, текст главы пишет автор"
+            title="ИИ советует и проверяет, текст главы пишет автор"
             className="hidden shrink-0 rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-2xs font-semibold text-primary sm:inline-flex dark:border-primary/30 dark:bg-primary/15"
           >
             Я пишу сам

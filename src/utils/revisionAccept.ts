@@ -18,6 +18,7 @@
 import type { FailedPatch } from './patchApplier';
 import type { RevisionIntegrityReport } from './revisionIntegrity';
 import type { RevisionBudgetReport } from './revisionBudget';
+import { endsAtSentenceBoundary } from '../agents/runner/proseBoundary';
 
 /** Ниже этой доли исходного объёма правка считается «ужатием», а не правкой. */
 export const REVISION_SHRINK_LIMIT = 0.6;
@@ -33,6 +34,10 @@ interface RevisionAcceptInput {
   parsedAsPatches: boolean;
   /** Патчи, чей якорь не найден: причина отказа должна быть видна автору. */
   failed?: FailedPatch[];
+  /** Ответ похож на JSON-контракт патчей, но не разобран (обрыв/битый JSON). */
+  malformed?: boolean;
+  /** Модель/транспорт сообщили, что ответ оборван. */
+  truncatedResponse?: boolean;
   /**
    * Проверка целостности: патч, меняющий факт без зависимых упоминаний, не
    * должен попадать в главу. Решение «писать ли» остаётся здесь, а проверка —
@@ -72,6 +77,8 @@ export function acceptRevision(input: RevisionAcceptInput): RevisionVerdict {
     aborted,
     parsedAsPatches,
     failed = [],
+    malformed = false,
+    truncatedResponse = false,
     integrity,
     budget,
   } = input;
@@ -81,6 +88,22 @@ export function acceptRevision(input: RevisionAcceptInput): RevisionVerdict {
       decision: 'reject',
       message: 'Ревизия вернула пустой ответ — текст главы не изменён',
       reasons: ['пустой ответ модели'],
+    };
+  }
+
+  if (malformed) {
+    return {
+      decision: 'reject',
+      message: 'Ответ ревизии повреждён или оборван (не разобран JSON) — текст главы не изменён',
+      reasons: ['повреждённый или оборванный ответ модели'],
+    };
+  }
+
+  if (truncatedResponse) {
+    return {
+      decision: 'reject',
+      message: 'Ответ ревизии оборван — текст главы не изменён',
+      reasons: ['признак обрыва ответа'],
     };
   }
 
@@ -131,6 +154,16 @@ export function acceptRevision(input: RevisionAcceptInput): RevisionVerdict {
       decision: 'propose',
       message: `Правка ужала главу до ${percent}% объёма — предложено как текст, глава не изменена`,
       reasons: [`объём ${percent}% (порог ${Math.round(REVISION_SHRINK_LIMIT * 100)}%)`],
+    };
+  }
+
+  // Готовый текст заканчивался фразой, а правка обрывает её на середине —
+  // такой ответ не применяем молча даже при достаточном объёме.
+  if (endsAtSentenceBoundary(original) && !endsAtSentenceBoundary(revised)) {
+    return {
+      decision: 'reject',
+      message: 'Ревизия оборвала текст главы на середине фразы — текст главы не изменён',
+      reasons: ['признак обрыва: нет конца предложения'],
     };
   }
 

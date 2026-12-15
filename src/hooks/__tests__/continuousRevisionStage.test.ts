@@ -392,4 +392,104 @@ describe('runRevisionStage', () => {
     expect(chapter.content).toBe('Черновик главы.');
     expect(chapter.stageMarks?.revision?.reviser).toBeUndefined();
   });
+
+  it('написанная до старта глава с незакрытой ревизией всё равно ревизуется', async () => {
+    const { chapterId } = openBookWithDraft();
+    await runRevisionStage(reviserStage, deps(chapterId, { hadContentAtStart: true }));
+
+    expect(runReviser).toHaveBeenCalledTimes(1);
+    expect(useBookStore.getState().currentBook!.chapters[0].content).toBe(
+      'Отредактированный текст главы.'
+    );
+  });
+
+  it('пустой ответ ревизии не заменяет готовый текст и оставляет этап открытым', async () => {
+    const { chapterId } = openBookWithDraft();
+    vi.mocked(runReviser).mockResolvedValueOnce({
+      text: '   ',
+      applied: [],
+      aborted: false,
+      rawText: false,
+      failed: [],
+      truncated: false,
+      calls: 1,
+    });
+
+    const outcome = await runRevisionStage(reviserStage, deps(chapterId));
+
+    expect(outcome.rejected).toBe(true);
+    const chapter = useBookStore.getState().currentBook!.chapters[0];
+    expect(chapter.content).toBe('Черновик главы.');
+    expect(chapter.stageMarks?.revision?.reviser).toBeUndefined();
+    expect(chapter.contentHistory).toHaveLength(0);
+  });
+
+  it('оборванный посреди фразы ответ не заменяет готовый текст', async () => {
+    const { chapterId } = openBookWithDraft();
+    const original =
+      'Тьма сгущалась над лесом, и фонарь погас. Виктор шагнул в темноту и услышал вой. Он остановился у старой сосны и прислушался. '.repeat(
+        6
+      ).trim();
+    useBookStore.getState().updateChapterContent(chapterId, original);
+    const truncated = original.slice(0, Math.floor(original.length * 0.8)).trimEnd();
+    vi.mocked(runReviser).mockResolvedValueOnce({
+      text: truncated,
+      applied: [],
+      aborted: false,
+      rawText: false,
+      failed: [],
+      truncated: false,
+      calls: 1,
+    });
+
+    const outcome = await runRevisionStage(reviserStage, deps(chapterId));
+
+    expect(outcome.rejected).toBe(true);
+    const chapter = useBookStore.getState().currentBook!.chapters[0];
+    expect(chapter.content).toBe(original);
+    expect(chapter.stageMarks?.revision?.reviser).toBeUndefined();
+    const events = useRunStore.getState().events;
+    expect(
+      events.some(event => event.kind === 'warning' && event.text.includes('оборвала'))
+    ).toBe(true);
+  });
+
+  it('перед заменой сохраняет исходную версию в истории главы', async () => {
+    const { chapterId } = openBookWithDraft();
+
+    await runRevisionStage(reviserStage, deps(chapterId));
+
+    const chapter = useBookStore.getState().currentBook!.chapters[0];
+    expect(chapter.content).toBe('Отредактированный текст главы.');
+    expect(chapter.contentHistory[0]?.content).toBe('Черновик главы.');
+  });
+
+  it('правка автора во время ревизии не затирается устаревшим ответом', async () => {
+    const { chapterId } = openBookWithDraft();
+    vi.mocked(runReviser).mockImplementationOnce(async () => {
+      useBookStore.getState().updateChapterContent(chapterId, 'Авторская правка во время ревизии.');
+      return {
+        text: 'Отредактированный текст главы.',
+        applied: [],
+        aborted: false,
+        rawText: false,
+        failed: [],
+        truncated: false,
+        calls: 1,
+      };
+    });
+
+    const outcome = await runRevisionStage(reviserStage, deps(chapterId));
+
+    expect(outcome.stopped).toBe(false);
+    const chapter = useBookStore.getState().currentBook!.chapters[0];
+    expect(chapter.content).toBe('Авторская правка во время ревизии.');
+    expect(chapter.stageMarks?.revision?.reviser).toBeUndefined();
+    const events = useRunStore.getState().events;
+    expect(
+      events.some(
+        event => event.kind === 'warning' && event.text.includes('изменился во время ревизии')
+      )
+    ).toBe(true);
+  });
 });

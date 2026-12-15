@@ -197,7 +197,10 @@ export function transformUpstreamStream(
         // содержательный обрыв (фильтр, отказ).
         if (reason !== 'length') throw new Error(`OpenCode Go: ответ не завершён (${reason}).`);
       }
-      if (reason === 'stop') goFinished = true;
+      // `length` тоже завершает поток штатно: провайдер может не прислать `[DONE]`
+      // после финального кадра с причиной. Без этого длинная глава считалась
+      // «оборванной» и уходила в повторный платный вызов.
+      if (reason === 'stop' || reason === 'length') goFinished = true;
     }
     const chunk = extractStreamChunk(provider, obj);
     let out = '';

@@ -5,40 +5,15 @@ import { useEditorStatusStore } from '../../stores/useEditorStatusStore';
 import { useBookStore } from '../../stores/useBookStore';
 import { storyPosition } from '../../utils/storyStructure';
 import { getCacheWriteState, subscribeMemoryCache } from '../../utils/storage/memoryCache';
-import type { CacheWriteState } from '../../utils/storage/memoryCache';
 import { cn } from '@/lib/utils';
+import { CHAPTER_SAVE_LABEL, resolveChapterSaveState } from '../../utils/chapterSaveState';
 
-export type ChapterSaveState = 'saved' | 'saving' | 'error';
-
-const SAVE_LABEL: Record<ChapterSaveState, string> = {
-  saved: 'Сохранено',
-  saving: 'Сохранение…',
-  error: 'Не сохранено',
-};
-
-/**
- * Статус индикатора — не только слово редактора.
- *
- * Редактор снимает свой debounce (600 мс) и помечает главу «Сохранено» сразу
- * после записи в стор, а запись рукописи в драйвер ещё отложена (500 мс) либо
- * уже идёт: сброс снимает очередь до подтверждения. Пока есть отложенные
- * записи или сброс в полёте, «Сохранено» было бы ложью.
- *
- * Ошибка перекрывает оба других признака: повтор после сбоя не должен
- * выглядеть успехом, даже если редактор уже начал новую правку.
- *
- * Функция живёт рядом с индикатором и экспортируется только для точечного
- * теста: отдельный модуль ради одного решения был бы лишним.
- */
+// Решение о статусе — чистая логика в `utils/chapterSaveState`; реэкспорт
+// сохраняет прежнюю точку входа для компонентных тестов.
 // eslint-disable-next-line react-refresh/only-export-components
-export function resolveChapterSaveState(
-  editorStatus: 'saved' | 'saving',
-  write: Pick<CacheWriteState, 'pending' | 'flushing' | 'error'>
-): ChapterSaveState {
-  if (write.error != null) return 'error';
-  if (editorStatus === 'saving' || write.pending > 0 || write.flushing) return 'saving';
-  return 'saved';
-}
+export { resolveChapterSaveState, type ChapterSaveState } from '../../utils/chapterSaveState';
+
+const SAVE_LABEL = CHAPTER_SAVE_LABEL;
 
 /**
  * Левая зона верхней строки: «Глава N» и статус автосохранения.

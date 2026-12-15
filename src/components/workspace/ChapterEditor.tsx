@@ -2,7 +2,10 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Chapter } from '../../types/book';
 import { useBookStore } from '../../stores/useBookStore';
 import { useEditorStatusStore } from '../../stores/useEditorStatusStore';
-import { registerContentFlusher } from '../../utils/pendingEdits';
+import {
+  registerContentFlusher,
+  registerEmergencyDraftFlusher,
+} from '../../utils/pendingEdits';
 import { clearEditorDraft, readEditorDraft, saveEditorDraft } from '../../utils/editorDrafts';
 import { countVolume } from '../../utils/volumeCounters';
 import { ChapterMetaRow } from './ChapterMetaRow';
@@ -276,7 +279,19 @@ export const ChapterEditor: React.FC<ChapterEditorProps> = ({ chapter }) => {
       // Флаш перед агентом закрывает сессию: следующий заход в текст начнёт новую.
       startSessionRef.current(contentRef.current);
     });
-    return () => registerContentFlusher(null);
+    // Аварийный черновик пишется синхронно на pagehide/уходе в фон — после
+    // основного флашера. Даже если сброс в IndexedDB не успеет подтвердиться,
+    // хвост набора останется в черновике и banner предложит его вернуть.
+    registerEmergencyDraftFlusher(() => {
+      const bookId = useBookStore.getState().currentBook?.id;
+      const chapterId = chapterIdRef.current;
+      const value = contentRef.current;
+      if (bookId && value.trim()) saveEditorDraft(bookId, chapterId, value);
+    });
+    return () => {
+      registerContentFlusher(null);
+      registerEmergencyDraftFlusher(null);
+    };
   }, []);
 
   /**

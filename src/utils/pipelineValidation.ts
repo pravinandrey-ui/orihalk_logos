@@ -22,6 +22,7 @@ import { PROMPT_VARIABLES } from '../utils/promptVariables';
 import { ROUTE_PROVIDER_LABELS, hasRouteCredentials } from '../utils/stageModelRouting';
 import { AGENT_CONTRACTS, customInputBlocks } from '../agents/runner/stageContracts';
 import { SCHEMA_LABELS, isSchemaId } from '../agents/schemaRegistry';
+import { useSettingsStore } from '../stores/useSettingsStore';
 
 export type PipelineIssueSeverity = 'error' | 'warning' | 'info';
 
@@ -36,7 +37,7 @@ export interface PipelineIssue {
   stageLabel?: string;
 }
 
-interface PipelineHealth {
+export interface PipelineHealth {
   issues: PipelineIssue[];
   errors: number;
   warnings: number;
@@ -81,6 +82,21 @@ interface PipelineValidationOptions {
    * тесты передают свою, чтобы не поднимать стор.
    */
   hasCredentials?: (route: StageModelRoute) => boolean;
+  /**
+   * Есть ли ключ у активного провайдера. Проверяет ручной/API-канал, когда у
+   * этапа нет своей модели. По умолчанию читает настройки; тесты подставляют свою.
+   */
+  hasApiKey?: () => boolean;
+}
+
+/** Ключ активного провайдера — без исключений на рендере панели здоровья. */
+function activeApiKeyAvailable(): boolean {
+  try {
+    const { getActiveConfig, hasKeyForProvider } = useSettingsStore.getState();
+    return hasKeyForProvider(getActiveConfig().provider);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -97,6 +113,7 @@ export function validatePipeline(
 ): PipelineHealth {
   const issues: PipelineIssue[] = [];
   const hasCredentials = options.hasCredentials ?? hasRouteCredentials;
+  const hasApiKey = options.hasApiKey ?? activeApiKeyAvailable;
 
   const push = (
     code: string,
@@ -178,6 +195,33 @@ export function validatePipeline(
           stage
         );
       }
+    }
+
+    // 2c. Формат ответа встроенного агента обязан совпадать с его контрактом.
+    // Контракт — обещание входа/выхода; правка формата в карточке агента без
+    // правки раннера гарантированно теряет результат этапа.
+    if (isBuiltIn(config) && isBuiltInAgentId(stage.agentId)) {
+      const contract = AGENT_CONTRACTS[stage.agentId];
+      if (contract && config.responseFormat !== contract.responseFormat) {
+        push(
+          'builtin-contract-mismatch',
+          'error',
+          `Этап «${stage.label}»: формат ответа агента «${config.name}» расходится с его контрактом. Сбросьте агента к дефолту или замените его.`,
+          stage
+        );
+      }
+    }
+
+    // 2d. Канал этапа не должен быть невидимым выбором. `auto` тихо решает по
+    // наличию ключа, а `api` без ключа деградирует во внешний чат — оба факта
+    // автор видит до запуска, а не по странному поведению во время прогона.
+    if (stage.mode === 'auto') {
+      push(
+        'auto-channel-conditional',
+        'info',
+        `Этап «${stage.label}»: режим «Авто» выберет API, если есть ключ, иначе внешний чат.`,
+        stage
+      );
     }
 
     // 3. Свой агент на этапе, которому нужен текст главы, должен его получать.
@@ -427,6 +471,16 @@ export function validatePipeline(
       `У книги выбран канал «${GENERATION_CHANNEL_LABELS[runChannel]}»: режимы этапов игнорируются.`
     );
   }
+  // Ручной канал API без ключа не «тихо подождёт»: прогон деградирует в чат на
+  // каждом этапе. Это предупреждение, а не ошибка: книга может быть настроена
+  // позже, а панель здоровья уже показывает причину.
+  if (runChannel === 'api' && !hasApiKey()) {
+    push(
+      'run-channel-no-key',
+      'warning',
+      'У книги принудительно выбран API, но ключа активного провайдера нет: этапы уйдут во внешний чат.'
+    );
+  }
 
   // 11. Один агент на нескольких этапах.
   for (const [agentId, agentStages] of seenAgents) {
@@ -464,5 +518,80 @@ export function validatePipeline(
   const warnings = issues.filter(i => i.severity === 'warning').length;
   const infos = issues.filter(i => i.severity === 'info').length;
 
+  return { issues, errors, warnings, infos, ok: issues.length === 0 };
+}
+
+/**
+ * Гейт непрерывной генерации: обычная проверка плюс требование полноценного
+ * контура. Непрерывный прогон пишет главы сам, поэтому контур «только проверки»
+ * или «только Библия» здесь не годится — это не генерация, а инструмент по
+ * запросу (диалог всё равно покажет ошибку и не даст запустить).
+ *
+ * Отсутствие «Плана» остаётся **предупреждением** из `validatePipeline`: у
+ * авторского/своего контура плана может не быть вовсе, и text-only сценарии
+ * обязаны продолжать работать. Здесь мы не усиливаем это правило.
+ */
+export function validateContinuousPipeline(
+  stages: PipelineStage[],
+  configs: Record<string, AgentConfig>,
+  book?: Book | null,
+  overrides?: Record<string, string>,
+  options: PipelineValidationOptions = {}
+): PipelineHealth {
+  const base = validatePipeline(stages, configs, book, overrides, options);
+  const extra: PipelineIssue[] = [];
+  const enabled = stages.filter(stage => stage.enabled);
+  const hasApiKey = options.hasApiKey ?? activeApiKeyAvailable;
+
+  const add = (code: string, severity: PipelineIssueSeverity, message: string) => {
+    extra.push({ code, severity, message });
+  };
+
+  if (enabled.length === 0) {
+    add(
+      'continuous-empty-contour',
+      'error',
+      'Непрерывной генерации нечего выполнять: в пайплайне нет включённых этапов.'
+    );
+  } else if (!enabled.some(stage => stage.kind === 'prose')) {
+    add(
+      'continuous-no-prose',
+      'error',
+      'Этот контур не пишет текст: он подходит для проверок по запросу, но не для непрерывной генерации. Выберите контур с этапом «Текст».'
+    );
+  } else {
+    // Текст без проверок и без Хранителя мира — усечённый прогон: результат
+    // не проверен и не попал в Библию. Предупреждаем, но не блокируем: автор
+    // сознательно выбрал «Черновик», а text-only сценарии должны работать.
+    if (!enabled.some(stage => stage.kind === 'analysis')) {
+      add(
+        'continuous-no-review',
+        'warning',
+        'В контуре нет проверок: текст не получит ни критики, ни отзыва читателя.'
+      );
+    }
+    if (!enabled.some(stage => stage.kind === 'world')) {
+      add(
+        'continuous-no-world',
+        'warning',
+        'В контуре нет этапа «Мир»: изменения текста не попадут в Библию автоматически.'
+      );
+    }
+  }
+
+  // Принудительный API-канал без ключа — уже не «деградация», а системный
+  // обман интерфейса: все этапы уйдут в чат, хотя кнопка обещала API.
+  if (book?.generationConfig?.channel === 'api' && !hasApiKey()) {
+    add(
+      'continuous-forced-api-no-key',
+      'error',
+      'Для непрерывной генерации выбран API, но ключ активного провайдера не задан. Укажите ключ или выберите канал «По пайплайну».'
+    );
+  }
+
+  const issues = [...base.issues, ...extra];
+  const errors = issues.filter(issue => issue.severity === 'error').length;
+  const warnings = issues.filter(issue => issue.severity === 'warning').length;
+  const infos = issues.filter(issue => issue.severity === 'info').length;
   return { issues, errors, warnings, infos, ok: issues.length === 0 };
 }

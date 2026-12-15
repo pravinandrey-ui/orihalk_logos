@@ -54,10 +54,12 @@ test('черновик мастера переживает закрытие вм
   const status = page.getByTestId('wizard-draft-status');
   await expect(status).toContainText('Черновик сохраняется');
 
+  // Полный контур проверяем в явном режиме «ИИ пишет»: дефолт мастера — «Я пишу сам».
+  await page.getByTestId('wizard-mode-ai').click();
   for (let i = 0; i < 2; i += 1) {
     await page.getByRole('button', { name: 'Далее' }).click();
   }
-  // Дефолт «ИИ пишет» — полный контур; «Применить этапы жанра» теперь не нужен.
+  // В «ИИ пишет» — полный контур; «Применить этапы жанра» теперь не нужен.
   await expect(page.getByTestId('wizard-step-row-critique')).toBeVisible();
   await expect(page.getByTestId('wizard-step-row-revision')).toBeVisible();
   // Сняли «Критику» руками: это решение автора, и оно должно пережить закрытие.
@@ -93,16 +95,17 @@ test('черновик мастера переживает закрытие вм
   await expect(page.getByTestId('wizard-draft-status')).toBeVisible();
 
   // 6. Мастер открылся на сохранённом шаге, и правка состава на месте: «Критика»
-  // была снята автором, полный дефолт её не вернул.
+  // была снята автором, полный дефолт её не вернул. Явный выбор режима сохранён.
   await expect(page.getByTestId('wizard-step-row-critique')).toHaveCount(0);
   await expect(page.getByTestId('wizard-step-row-revision')).toBeVisible();
   await expect(page.getByTestId('wizard-world-last-badge')).toBeVisible();
 
-  // 7. Название и набор промптов вернулись тоже: два «Назад» до «Идеи и стиля».
+  // 7. Название, режим и набор промптов вернулись тоже: два «Назад» до «Идеи и стиля».
   for (let i = 0; i < 2; i += 1) {
     await page.getByRole('button', { name: 'Назад' }).click();
   }
   await expect(page.getByTestId('wizard-title-input')).toHaveValue(TITLE);
+  await expect(page.getByTestId('wizard-mode-ai')).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByTestId('wizard-prompt-set-label')).toHaveText('Детектив и процедурал');
 });
 
@@ -113,6 +116,7 @@ test('reload сразу после смены шага, этапов и кана
   await openWizard(page);
 
   await page.getByTestId('wizard-title-input').fill(TITLE);
+  await page.getByTestId('wizard-mode-ai').click();
   for (let i = 0; i < 2; i += 1) {
     await page.getByRole('button', { name: 'Далее' }).click();
   }
@@ -143,6 +147,11 @@ test('reload сразу после смены шага, этапов и кана
   );
   await expect(page.getByTestId('wizard-step-row-critique')).toHaveCount(0);
   await expect(page.getByTestId('wizard-step-row-revision')).toBeVisible();
+  // Возврат к первому шагу: явно выбранный режим пережил перезагрузку.
+  for (let i = 0; i < 2; i += 1) {
+    await page.getByRole('button', { name: 'Назад' }).click();
+  }
+  await expect(page.getByTestId('wizard-mode-ai')).toHaveAttribute('aria-checked', 'true');
 });
 
 test('повторный вход в мастер предлагает продолжить черновик из Библиотеки', async ({ page }) => {

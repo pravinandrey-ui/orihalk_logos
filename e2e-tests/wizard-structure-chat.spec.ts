@@ -58,9 +58,11 @@ test('структура книги из внешнего чата разбир�
   await openWizard(page);
 
   await page.getByTestId('wizard-title-input').fill('Пепел и звёзды');
-  for (let i = 0; i < 3; i += 1) {
-    await page.getByRole('button', { name: 'Далее' }).click();
-  }
+  await page.getByRole('button', { name: 'Далее' }).click();
+  // Структуру просим явно: по умолчанию мастер строит планы по ходу.
+  await page.getByTestId('wizard-outline-agent').click();
+  await page.getByRole('button', { name: 'Далее' }).click();
+  await page.getByRole('button', { name: 'Далее' }).click();
   await expect(page.getByRole('button', { name: /Шаг 4 из 4/ })).toBeVisible();
 
   // Без ключа канал структуры стартует с настройки «Внешний чат».

@@ -424,6 +424,21 @@ describe('Архитектор книги: контракт сцены', () => {
     expect(prompt).toContain('не идёт больше двух глав подряд');
     expect(prompt).toContain('документальной');
   });
+
+  it('требует карту актов и полный контракт сцены', () => {
+    const prompt = bookArchitectAgent.systemPrompt;
+    expect(prompt).toContain('"acts"');
+    expect(prompt).toContain('fromChapter');
+    expect(prompt).toContain('toChapter');
+    expect(prompt).toContain('"time"');
+    expect(prompt).toContain('"documents"');
+    expect(prompt).toContain('"introduces"');
+    expect(prompt).toContain('"advances"');
+    expect(prompt).toContain('"resolves"');
+    expect(prompt).toContain('"mustAdvance"');
+    expect(prompt).toContain('"mustReveal"');
+    expect(prompt).toContain('"forbidden"');
+  });
 });
 
 describe('parseBookOutlineText: карточка сцены', () => {
@@ -437,6 +452,51 @@ describe('parseBookOutlineText: карточка сцены', () => {
     }), 5);
     expect(parsed[0].scenePlan).toEqual({ beat: 'discovery', uniqueAction: 'открывает ставню', powerShift: 'trust' });
     expect(parsed[1].scenePlan).toBeUndefined();
+    // Старый ответ без acts получает производную карту актов.
+    expect(parsed.acts.length).toBeGreaterThan(0);
+    expect(parsed.acts.at(-1)?.toChapter).toBe(2);
+  });
+
+  it('разбирает новые поля контракта и карту актов', async () => {
+    const { parseBookOutlineResult, parseBookOutlineText } = await import('../runner/metaAgents');
+    const raw = JSON.stringify({
+      acts: [
+        { number: 1, title: 'Завязка', fromChapter: 1, toChapter: 1, purpose: 'старт' },
+        { number: 2, title: 'Развязка', fromChapter: 2, toChapter: 2 },
+      ],
+      chapters: [
+        {
+          title: 'Приезд',
+          plan: 'Надя приезжает.',
+          beat: 'discovery',
+          uniqueAction: 'открывает ставню',
+          powerShift: 'trust',
+          time: 'ночь',
+          documents: ['письмо', 'пропуск'],
+          introduces: 'переплётчик Дорн',
+          advances: 'тайна письма',
+          mustReveal: 'подпись принадлежит наставнику',
+          forbidden: 'не называть заказчика',
+        },
+        { title: 'Ссора', plan: 'Спор.', beat: 'неизвестный', powerShift: 'магия' },
+      ],
+    });
+    const result = parseBookOutlineResult(raw, 5);
+    expect(result.acts).toHaveLength(2);
+    expect(result.acts[0].title).toBe('Завязка');
+    expect(result.chapters[0].scenePlan).toMatchObject({
+      beat: 'discovery',
+      uniqueAction: 'открывает ставню',
+      powerShift: 'trust',
+      time: 'ночь',
+      documents: 'письмо, пропуск',
+      introduces: 'переплётчик Дорн',
+      advances: 'тайна письма',
+      mustReveal: 'подпись принадлежит наставнику',
+      forbidden: 'не называть заказчика',
+    });
+    const legacy = parseBookOutlineText(raw, 5);
+    expect(legacy.acts).toHaveLength(2);
   });
 });
 
@@ -447,5 +507,19 @@ describe('Планировщик главы: карточка сцены', () =>
     expect(text).toContain('УНИКАЛЬНОЕ ДЕЙСТВИЕ');
     expect(text).toContain('СДВИГ');
     expect(text.toLowerCase()).toContain('не повторяй третий раз подряд');
+  });
+
+  it('требует новые поля контракта и причинно-следственную связь', () => {
+    const text = prompt('outliner');
+    expect(text).toContain('ВРЕМЯ:');
+    expect(text).toContain('ДОКУМЕНТЫ:');
+    expect(text).toContain('ВВОДИТ:');
+    expect(text).toContain('ДВИГАЕТ ЛИНИИ:');
+    expect(text).toContain('ЗАКРЫВАЕТ ЛИНИИ:');
+    expect(text).toContain('ОБЯЗАТЕЛЬНО ПРОДВИНУТЬ:');
+    expect(text).toContain('ОБЯЗАТЕЛЬНО РАСКРЫТЬ:');
+    expect(text).toContain('ЗАПРЕЩЕНО:');
+    expect(text).toContain('причинно-следственную связь');
+    expect(text).toContain('положение героя');
   });
 });

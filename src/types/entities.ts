@@ -1,3 +1,5 @@
+import type { PlotLineObligations, PlotLineScope } from './plotLine';
+
 export type EntityStatus = 'active' | 'deceased' | 'lost' | 'destroyed' | 'completed' | 'unknown';
 
 /**
@@ -118,7 +120,7 @@ export interface Item extends EntityCanonFields {
   lastUpdatedByChapter?: number;
 }
 
-export interface PlotLine extends EntityCanonFields {
+export interface PlotLine extends EntityCanonFields, PlotLineObligations {
   id: string;
   name: string;
   description: string;
@@ -127,7 +129,7 @@ export interface PlotLine extends EntityCanonFields {
    * Масштаб линии: `book` — закрывается в этой книге, `series` — сквозная арка
    * серии и закрывается финализатором серии, а не тома.
    */
-  scope?: 'book' | 'series';
+  scope?: PlotLineScope;
   /**
    * Стабильный id сквозной арки: одинаков у одной линии во всех томах.
    * Имя — отображаемое, а не ключ: переименование не должно рвать серию.

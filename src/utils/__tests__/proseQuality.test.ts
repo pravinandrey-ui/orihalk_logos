@@ -320,3 +320,50 @@ describe('buildProseQualityReport: канцелярщина и рубленый 
     expect(buildProseQualityReport(scene).metrics.shortReplyRuns).toBe(0);
   });
 });
+
+describe('buildProseQualityReport: ритм, шаблоны и пересказ', () => {
+  it('ловит однообразный синтаксис по одинаковой длине предложений', () => {
+    const monotone =
+      'Он вошёл в тёмный дом. Она вышла в старый сад. Они сели за стол. Потом встали с мест. Потом снова сели. И снова встали.';
+    const varied =
+      'Он вошёл. В тёмном доме пахло сыростью и старой бумагой, а на столе лежало письмо без обратного адреса. Она вышла в сад — медленно, будто боялась собственных шагов.';
+    const issue = buildProseQualityReport(monotone).issues.find(
+      item => item.kind === 'monotone-syntax'
+    );
+    expect(issue?.severity).toBe('P2');
+    expect(buildProseQualityReport(varied).issues.map(item => item.kind)).not.toContain(
+      'monotone-syntax'
+    );
+  });
+
+  it('ловит механическое противопоставление «не просто X, а Y»', () => {
+    const report = buildProseQualityReport(
+      'Это не просто страх, а привычка, которая держит героя крепче долга.'
+    );
+    const issue = report.issues.find(item => item.kind === 'mechanical-contrast');
+    expect(issue?.severity).toBe('P2');
+    expect(issue?.quote).toContain('не просто страх');
+  });
+
+  it('ловит пересказ вместо сцены по tell-маркерам без прямой речи', () => {
+    const retelling =
+      'Герой понял, что письмо подделали. В итоге он рассказал обо всём наставнику. После этого они решили ехать в архив. Вскоре выяснилось, что след простыл, а затем он осознал, что доверять нельзя никому. Так события развивались дальше.';
+    const issue = buildProseQualityReport(retelling).issues.find(
+      item => item.kind === 'retelling'
+    );
+    expect(issue?.severity).toBe('P1');
+    expect(issue?.quote).toBeTruthy();
+    const scene =
+      '— Ты подделал письмо? — спросил он.\n— Нет, — ответила она и отвернулась.';
+    expect(buildProseQualityReport(scene).issues.map(item => item.kind)).not.toContain('retelling');
+  });
+
+  it('блок промпта показывает новые группы симптомов', () => {
+    const block = buildProseQualityBlock(
+      'Это не просто страх, а привычка. ' +
+        'Герой понял, что письмо подделали. В итоге он рассказал обо всём. После этого они решили ехать. Вскоре выяснилось, что след простыл, а затем он осознал, что доверять нельзя никому.'
+    );
+    expect(block).toContain('Противопоставления:');
+    expect(block).toContain('Пересказ:');
+  });
+});

@@ -22,6 +22,12 @@ export function commentsFromCritique(
       .filter(comment => comment.source === 'critic')
       .map(comment => `${comment.quote}\u0001${comment.text}`)
   );
+  /** Повтор фразы в разных местах: каждое новое замечание получает свой якорь. */
+  const nextStart = new Map<string, number>();
+  for (const comment of existing) {
+    const key = comment.quote.trim();
+    nextStart.set(key, Math.max(nextStart.get(key) ?? 0, comment.end + 1));
+  }
   const comments: ReviewComment[] = [];
   for (const finding of critique.genreFindings ?? []) {
     if (finding.verdict === 'pass') continue;
@@ -32,15 +38,22 @@ export function commentsFromCritique(
     const key = `${evidence}\u0001${text}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    comments.push(
-      anchorReviewComment(content, {
+    const quoteKey = evidence.trim();
+    const preferred = nextStart.get(quoteKey) ?? 0;
+    const comment = anchorReviewComment(
+      content,
+      {
         quote: evidence,
         text,
         suggestion: finding.suggestion,
         severity: finding.verdict === 'fail' ? 'P1' : 'P2',
         source: 'critic',
-      })
+      },
+      Date.now(),
+      preferred
     );
+    if (!comment.orphaned) nextStart.set(quoteKey, comment.end + 1);
+    comments.push(comment);
     if (comments.length >= MAX_CRITIC_COMMENTS) break;
   }
   return comments;

@@ -34,6 +34,21 @@ export function createEmulatedRecordStore(driver: StorageDriver): RecordStoreApi
       return entries;
     },
 
+    async listScope(store, scopeKey) {
+      const prefix = storePrefix(store);
+      const scopePrefix = `${scopeKey}${RECORD_KEY_SEPARATOR}`;
+      const keys = await driver.getAllKeys();
+      const entries: StorageEntry[] = [];
+      for (const kvKey of keys) {
+        if (!kvKey.startsWith(prefix)) continue;
+        const key = kvKey.slice(prefix.length);
+        if (key !== scopeKey && !key.startsWith(scopePrefix)) continue;
+        const value = await driver.get(kvKey);
+        if (value !== null) entries.push({ key, value });
+      }
+      return entries;
+    },
+
     async get(store, key) {
       return driver.get(emulatedRecordKvKey(store, key));
     },

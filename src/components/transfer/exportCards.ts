@@ -33,7 +33,7 @@ export const EXPORT_CARDS: ExportCard[] = [
   {
     id: 'manuscript',
     title: 'Рукопись',
-    description: 'Готовый текст открытой книги в MD, TXT, HTML, FB2 или EPUB — с Библией мира по желанию.',
+    description: 'Готовый текст открытой книги в MD, TXT, HTML, FB2, EPUB или DOCX — с Библией мира по желанию.',
     icon: FileText,
     needsBook: true,
     contains: [

@@ -83,6 +83,9 @@ test('мастер: набор промптов определяется по ж
   await expect(page.getByTestId('wizard-prompt-set-label')).toHaveText('Детектив и процедурал');
 
   await page.getByTestId('wizard-title-input').fill('Пепел и звёзды');
+  // Полный контур — явный режим «ИИ пишет»: по умолчанию мастер в «Я пишу сам».
+  await expect(page.getByTestId('wizard-mode-self')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('wizard-mode-ai').click();
   // Этапы живут на третьем шаге — они объединены с каналом и провайдером.
   for (let i = 0; i < 2; i += 1) {
     await page.getByRole('button', { name: 'Далее' }).click();
@@ -91,7 +94,7 @@ test('мастер: набор промптов определяется по ж
 
   // Подсказка контура — про **этот** набор: имя, его этапы и разница с текущим
   // составом. Раньше подсказка была одной на все наборы и обещала то, чего в
-  // данных не было. Теперь дефолт «ИИ пишет» — полный контур, поэтому «не
+  // данных не было. В выбранном «ИИ пишет» — полный контур, поэтому «не
   // хватает» нет: рекомендация набора уже выполнена.
   const contour = page.getByTestId('wizard-stage-contour');
   await expect(contour).toContainText('Набор «Детектив и процедурал» рекомендует');

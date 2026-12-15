@@ -65,7 +65,7 @@ function collectApiCalls(page: Page): string[] {
   return calls;
 }
 
-test('премиум-пресет ставит «Редактуру» после «Ревизии», а «Мир» — последним', async ({
+test('расширенный пресет ставит «Редактуру» после «Ревизии», а «Мир» — последним', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -79,7 +79,7 @@ test('премиум-пресет ставит «Редактуру» после
   await gotoApp(page);
   await openPipelinesTab(page);
 
-  await page.getByTestId('pipeline-preset-premium').click();
+  await page.getByTestId('pipeline-preset-deep').click();
 
   // Порядок читается самими карточками: этап — шаг последовательности, а не
   // строка «Порядок: …» в подвале. Подвал повторял карточки и устаревал молча,

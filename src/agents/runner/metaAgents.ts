@@ -10,8 +10,10 @@ import { cleanGeneratedProse } from '../../utils/proseCleaner';
 import { extractJsonObject } from '../../utils/jsonExtract';
 import { asRecord, asString, errorMessage } from '../../utils/jsonValue';
 import { normalizeChapterTitle } from '../../utils/chapterTitle';
-import { normalizeSceneExtras } from '../../utils/scenePlan';
+import { normalizeScenePlan } from '../../utils/scenePlan';
+import { deriveDefaultActs, normalizeBookActs } from '../../utils/storyContract';
 import type { ScenePlan } from '../../types/scenePlan';
+import type { BookAct } from '../../types/plotLine';
 import { buildCreativeBriefContext } from '../../types/creativeBrief';
 import type { CreativeBrief } from '../../types/creativeBrief';
 import { BriefIdeaPromptContext, buildBriefIdeaPrompt } from '../../utils/externalPrompt';
@@ -47,10 +49,40 @@ import type { TokenHandler } from './context';
  * списка: чат-ответы часто приходят текстом, и терять из-за этого всю структуру
  * было бы хуже, чем принять список без планов.
  */
-export function parseBookOutlineText(
-  raw: string,
-  max: number
-): Array<{ title: string; plan: string; scenePlan?: ScenePlan }> {
+export interface BookArchitectChapter {
+  title: string;
+  plan: string;
+  scenePlan?: ScenePlan;
+}
+
+/**
+ * Структура от архитектора: главы и карта актов. Массив совместим со старым
+ * контрактом (`fitOutlineToCount` ждёт список глав), поэтому `acts` висит на
+ * нём необъявленным свойством и не попадает в JSON-сериализацию массива.
+ */
+export interface BookOutlineParseResult {
+  chapters: BookArchitectChapter[];
+  acts: BookAct[];
+}
+
+export type BookArchitectOutline = BookArchitectChapter[] & { acts: BookAct[] };
+
+function attachActs(
+  chapters: BookArchitectChapter[],
+  acts: BookAct[]
+): BookArchitectOutline {
+  const result = chapters as BookArchitectOutline;
+  Object.defineProperty(result, 'acts', {
+    value: acts,
+    enumerable: false,
+    configurable: true,
+    writable: false,
+  });
+  return result;
+}
+
+/** Полный разбор ответа архитектора: главы + валидированная карта актов. */
+export function parseBookOutlineResult(raw: string, max: number): BookOutlineParseResult {
   const cleaned = extractJsonObject(cleanGeneratedProse(raw));
   try {
     const parsed = JSON.parse(cleaned);
@@ -59,25 +91,33 @@ export function parseBookOutlineText(
       const result = arr
         .map((raw, i: number) => {
           const item = asRecord(raw);
-          const extras = normalizeSceneExtras(raw);
+          // Карточка сцены приходит вместе с планом: нормализуем все поля
+          // контракта, а не только blend-тройку, чтобы новые поля не терялись.
+          const scenePlan = normalizeScenePlan(raw as never);
           return {
             // Тот же нормализатор, что и у ручного ввода: 3–7 слов, без хвостов.
             title: normalizeChapterTitle(asString(item?.title), `Глава ${i + 1}`),
             plan: asString(item?.plan).trim(),
-            // Карточка сцены приходит вместе с планом: без неё «контракт» главы
-            // остаётся пустым до ручной правки.
-            ...(Object.keys(extras).length > 0 ? { scenePlan: extras } : {}),
+            ...(scenePlan ? { scenePlan } : {}),
           };
         })
-        .filter(item => item.title || item.plan);
-      if (result.length > 0) return result.slice(0, max);
+        .filter(item => item.title || item.plan)
+        .slice(0, max);
+      if (result.length > 0) {
+        const rawActs = !Array.isArray(parsed) && parsed ? (parsed as Record<string, unknown>).acts : undefined;
+        const normalized = normalizeBookActs(rawActs, result.length);
+        return {
+          chapters: result,
+          acts: normalized.length > 0 ? normalized : deriveDefaultActs(result.length),
+        };
+      }
     }
   } catch {
     /* переходим к текстовому разбору ниже */
   }
 
   // Резервный разбор нумерованного/маркированного списка.
-  const result: Array<{ title: string; plan: string }> = [];
+  const result: BookArchitectChapter[] = [];
   for (const line of cleanGeneratedProse(raw).split('\n')) {
     const trimmed = line.trim();
     const match = trimmed.match(/^(?:Глава\s*)?(\d+)[.):\s-]+(.+)$/i);
@@ -87,7 +127,22 @@ export function parseBookOutlineText(
     const title = normalizeChapterTitle(maybeTitle, `Глава ${match[1]}`);
     result.push({ title, plan: body });
   }
-  return result.slice(0, max);
+  const chapters = result.slice(0, max);
+  return { chapters, acts: deriveDefaultActs(chapters.length) };
+}
+
+/**
+ * Разбор ответа «Архитектора книги» — один для API и внешнего чата.
+ *
+ * Сначала JSON (обёртки вокруг допустимы), затем резервный разбор нумерованного
+ * списка: чат-ответы часто приходят текстом, и терять из-за этого всю структуру
+ * было бы хуже, чем принять список без планов. Возвращает массив глав (старый
+ * контракт) с необъявленным свойством `acts`; для явной пары используйте
+ * `parseBookOutlineResult`.
+ */
+export function parseBookOutlineText(raw: string, max: number): BookArchitectOutline {
+  const { chapters, acts } = parseBookOutlineResult(raw, max);
+  return attachActs(chapters, acts);
 }
 
 /**
@@ -101,14 +156,14 @@ export function buildBookArchitectUserPrompt(book: Book, chapterCount: number): 
   const context = getRelevantContext(book, 1);
   const audience = renderTargetAudience(book.targetAudience).trim();
   const briefContext = buildCreativeBriefContext(book.creativeBrief, 'full');
-  return `${context}\n\n---\n[ОБЩИЙ ЗАМЫСЕЛ КНИГИ]\nНазвание: ${book.title}\nЖанр: ${book.genre}\nСинопсис: ${book.synopsis || 'не задан'}${audience ? `\n${audience}` : ''}\n\nСпланируй структуру книги ровно из ${chapterCount} глав. Верни JSON согласно формату.${briefContext}`;
+  return `${context}\n\n---\n[ОБЩИЙ ЗАМЫСЕЛ КНИГИ]\nНазвание: ${book.title}\nЖанр: ${book.genre}\nСинопсис: ${book.synopsis || 'не задан'}${audience ? `\n${audience}` : ''}\n\nСпланируй структуру книги ровно из ${chapterCount} глав и карту актов. Верни JSON с chapters и acts согласно формату.${briefContext}`;
 }
 
 export async function runBookArchitect(
   book: Book,
   chapterCount: number,
   onToken?: TokenHandler
-): Promise<Array<{ title: string; plan: string }>> {
+): Promise<BookArchitectOutline> {
   const agent = getEffectiveAgentConfig('bookArchitect', book);
   const raw = await callWithFallback(
     resolveAgentSystemPrompt(agent, book),
@@ -123,6 +178,7 @@ export async function runBookArchitect(
   );
   return parseBookOutlineText(raw, chapterCount);
 }
+
 
 /**
  * API-канал плана серии: тот же промпт и тот же парсер, что у внешнего чата.

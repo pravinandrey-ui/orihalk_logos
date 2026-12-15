@@ -56,4 +56,36 @@ describe('якорные комментарии', () => {
     const anchored = anchorReviewComment(CONTENT, { quote: '   ', text: 'Без места.' });
     expect(anchored.orphaned).toBe(true);
   });
+
+  it('повторяющаяся цитата получает разные якоря', () => {
+    const text = 'Маяк мигнул. Ветер стих. Маяк мигнул снова.';
+    const first = anchorReviewComment(text, { quote: 'Маяк мигнул', text: 'Первое.' });
+    const second = anchorReviewComment(
+      text,
+      { quote: 'Маяк мигнул', text: 'Второе.' },
+      Date.now(),
+      first.end + 1
+    );
+
+    expect(first.start).toBe(0);
+    expect(second.start).toBe(text.lastIndexOf('Маяк мигнул'));
+    expect(second.start).not.toBe(first.start);
+  });
+
+  it('после правки комментарий возвращается к своему повтору, а не к первому', () => {
+    const text = 'Маяк мигнул. Ветер стих. Маяк мигнул снова.';
+    const quote = 'Маяк мигнул';
+    const second = anchorReviewComment(
+      text,
+      { quote, text: 'Второе.' },
+      Date.now(),
+      text.indexOf(quote) + quote.length + 1
+    );
+    const edited = 'Вступление. ' + text;
+
+    const rebased = rebaseReviewComment(edited, second);
+
+    expect(rebased.start).toBe(edited.lastIndexOf(quote));
+    expect(rebased.orphaned).toBe(false);
+  });
 });

@@ -92,6 +92,49 @@ describe('acceptRevision', () => {
     expect(verdict.decision).toBe('apply');
   });
 
+  it('отказывает на оборванном/повреждённом JSON-ответе патчей', () => {
+    const verdict = acceptRevision({
+      original: ORIGINAL,
+      revised: '{"replacements":[{"find":"Тьма сгущалась",',
+      aborted: false,
+      parsedAsPatches: true,
+      malformed: true,
+    });
+
+    expect(verdict.decision).toBe('reject');
+    expect(verdict.message).toContain('повреждён');
+  });
+
+  it('отказывает, когда транспорт сообщил об обрыве ответа', () => {
+    const verdict = acceptRevision({
+      original: ORIGINAL,
+      revised: ORIGINAL.replace('фонарь погас', 'фонарь умер'),
+      aborted: false,
+      parsedAsPatches: true,
+      truncatedResponse: true,
+    });
+
+    expect(verdict.decision).toBe('reject');
+    expect(verdict.message).toContain('оборван');
+  });
+
+  it('не применяет правку, оборванную посреди фразы, даже если объём достаточный', () => {
+    const original =
+      'Тьма сгущалась над лесом, и фонарь погас. Виктор шагнул в темноту и услышал вой. Он остановился у старой сосны и прислушался.';
+    const truncated =
+      'Тьма сгущалась над лесом, и фонарь погас. Виктор шагнул в темноту и услышал вой. Он остановился у старой сосны и прислушался к';
+    const verdict = acceptRevision({
+      original,
+      revised: truncated,
+      aborted: false,
+      parsedAsPatches: true,
+    });
+
+    expect(verdict.decision).toBe('reject');
+    expect(verdict.message).toContain('оборвала');
+    expect(verdict.reasons[0]).toContain('обрыв');
+  });
+
   it('отказывает, когда ревизия ломает целостность и требует полной переработки', () => {
     const integrity: RevisionIntegrityReport = {
       ok: false,

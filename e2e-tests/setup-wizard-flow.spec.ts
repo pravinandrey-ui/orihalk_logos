@@ -36,6 +36,44 @@ async function openWizard(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: /Шаг 1 из 4/ })).toBeVisible();
 }
 
+test('авторский режим по умолчанию и после сброса — для книги, рассказа и сборника', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await seedBook(page, BOOK);
+  await gotoApp(page);
+  await page.getByRole('button', { name: 'Книги', exact: true }).click();
+
+  // Книга: дефолт self, после выбора AI и закрытия мастер открывается снова с self.
+  await page.getByRole('button', { name: 'Создать книгу', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Шаг 1 из 4/ })).toBeVisible();
+  await expect(page.getByTestId('wizard-mode-self')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('wizard-mode-ai').click();
+  await expect(page.getByTestId('wizard-mode-ai')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('dialog-close').click();
+
+  await page.getByRole('button', { name: 'Создать книгу', exact: true }).click();
+  await expect(page.getByTestId('wizard-mode-self')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('dialog-close').click();
+
+  // Рассказ: вход из пустого раздела «Рассказы» тоже стартует с self.
+  await page.getByRole('button', { name: 'Рассказы', exact: true }).click();
+  await page.getByRole('button', { name: 'Создать рассказ', exact: true }).click();
+  await expect(page.getByTestId('wizard-mode-self')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('wizard-mode-ai').click();
+  await page.getByTestId('dialog-close').click();
+  await page.getByRole('button', { name: 'Создать рассказ', exact: true }).click();
+  await expect(page.getByTestId('wizard-mode-self')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('dialog-close').click();
+
+  // Сборник: то же правило для входа «Начать сборник».
+  await page.getByTestId('projects-filter-collections').click();
+  await page.getByRole('button', { name: 'Начать сборник', exact: true }).click();
+  await expect(page.getByTestId('wizard-mode-self')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('wizard-mode-ai').click();
+  await page.getByTestId('dialog-close').click();
+  await page.getByRole('button', { name: 'Начать сборник', exact: true }).click();
+  await expect(page.getByTestId('wizard-mode-self')).toHaveAttribute('aria-checked', 'true');
+});
+
 /**
  * «▶» — не действие: вперёд пускает только «Далее». Раньше это была
  * disabled-кнопка с aria-label перехода — скринридер обещал шаг, а клавиатура
@@ -184,13 +222,16 @@ test('мастер идёт четырьмя шагами, а «Мир» ост�
   await expect(page.getByText('Этапы и промпты', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Токены', { exact: true })).toHaveCount(0);
 
+  // По умолчанию мастер открыт в авторском режиме; полный контур — явный выбор.
+  await expect(page.getByTestId('wizard-mode-self')).toHaveAttribute('aria-checked', 'true');
   await page.getByTestId('wizard-title-input').fill('Пепел и звёзды');
+  await page.getByTestId('wizard-mode-ai').click();
   for (let i = 0; i < 2; i += 1) {
     await page.getByRole('button', { name: 'Далее' }).click();
   }
   await expect(page.getByRole('button', { name: /Шаг 3 из 4/ })).toBeVisible();
 
-  // Канал стоит первым: про бесплатный внешний чат автор узнаёт до провайдера.
+  // Канал стоит первым: про внешний чат автор узнаёт до провайдера.
   await expect(page.getByTestId('wizard-tile-channel')).toBeVisible();
   await expect(page.getByTestId('wizard-tile-provider')).toBeVisible();
   // Температура — «Креативность»: «Тон» остался единственным на шаге 1.
@@ -199,7 +240,7 @@ test('мастер идёт четырьмя шагами, а «Мир» ост�
 
   // Пресеты режимов живут только в плитке «Канал»: в «Этапах» второй сетки нет,
   // иначе один вопрос («какой канал») задавался на шаге дважды.
-  await expect(page.getByTestId('wizard-channel-free')).toHaveText('Бесплатный');
+  await expect(page.getByTestId('wizard-channel-free')).toHaveText('Внешний чат');
   await expect(
     page.getByTestId('wizard-tile-stages').getByRole('button', { name: 'Премиум' })
   ).toHaveCount(0);
@@ -244,7 +285,20 @@ test('шаг «Идея и стиль»: плитки, авторы за кно�
   // логлайн, и только за ней короткие решения (тип, режим).
   await expect(page.getByTestId('wizard-tile-idea')).toBeVisible();
   await expect(page.getByTestId('wizard-tile-mode')).toBeVisible();
-  await expect(page.getByTestId('wizard-mode-ai')).toHaveAttribute('aria-checked', 'true');
+  // Авторский режим — дефолт: подсказка объясняет роль ИИ, отметка спокойная.
+  await expect(page.getByTestId('wizard-mode-self')).toHaveAttribute('aria-checked', 'true');
+  const modeTile = page.getByTestId('wizard-tile-mode');
+  await expect(page.getByTestId('wizard-mode-recommended')).toHaveText('Рекомендуется');
+  await expect(modeTile).toContainText('Я пишу сам');
+  await expect(modeTile).toContainText('Мне помогают');
+  await expect(modeTile).toContainText('ИИ пишет');
+  await expect(modeTile).toContainText('Используйте ИИ, когда нужен взгляд со стороны');
+  // Дисклеймер «мусор на входе — мусор на выходе» живёт в мастере один раз.
+  const disclaimer = page.getByTestId('wizard-ai-disclaimer');
+  await expect(disclaimer).toBeVisible();
+  await expect(disclaimer).toContainText('Хорошая книга начинается с автора');
+  await expect(disclaimer).toContainText('ИИ — инструмент, а не человек');
+  await expect(disclaimer).toContainText('мусор на входе — мусор на выходе');
 
   const ideaBox = await page.getByTestId('wizard-tile-idea').boundingBox();
   const modeBox = await page.getByTestId('wizard-tile-mode').boundingBox();
@@ -414,7 +468,10 @@ test('факт структуры не обещает архитектора в�
   await openWizard(page);
 
   await page.getByTestId('wizard-title-input').fill('Пепел и звёзды');
-  for (let i = 0; i < 3; i += 1) {
+  await page.getByRole('button', { name: 'Далее' }).click();
+  // Структуру просим явно: по умолчанию мастер строит планы по ходу.
+  await page.getByTestId('wizard-outline-agent').click();
+  for (let i = 0; i < 2; i += 1) {
     await page.getByRole('button', { name: 'Далее' }).click();
   }
 
@@ -443,7 +500,10 @@ test('режим «Я пишу сам» убирает прогон и оста�
   await openWizard(page);
 
   await page.getByTestId('wizard-title-input').fill('Пепел и звёзды');
-  // Режим задаёт стартовую точку: подставляется только «Мир».
+  // Авторский режим уже выбран по умолчанию; проверяем и возврат к нему.
+  await expect(page.getByTestId('wizard-mode-self')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('wizard-mode-ai').click();
+  await expect(page.getByTestId('wizard-mode-ai')).toHaveAttribute('aria-checked', 'true');
   await page.getByTestId('wizard-mode-self').click();
   await expect(page.getByTestId('wizard-mode-self')).toHaveAttribute('aria-checked', 'true');
 
@@ -456,7 +516,7 @@ test('режим «Я пишу сам» убирает прогон и оста�
   await expect(page.getByTestId('wizard-step-row-plan')).toHaveCount(0);
 });
 
-test('новый рассказ в «ИИ пишет» стартует с полного контура из пяти этапов', async ({ page }) => {
+test('новый рассказ: по умолчанию «Я пишу сам», в «ИИ пишет» — полный контур', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await seedBook(page, BOOK);
   await gotoApp(page);
@@ -466,6 +526,9 @@ test('новый рассказ в «ИИ пишет» стартует с по�
     .getByRole('radiogroup', { name: 'Тип произведения' })
     .getByRole('radio', { name: 'Рассказ', exact: true })
     .click();
+  // Тип не меняет авторский дефолт.
+  await expect(page.getByTestId('wizard-mode-self')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('wizard-mode-ai').click();
   await expect(page.getByTestId('wizard-mode-ai')).toHaveAttribute('aria-checked', 'true');
   await page.getByTestId('wizard-title-input').fill('Пепел и звёзды');
   for (let i = 0; i < 2; i += 1) {
@@ -519,6 +582,8 @@ test('«Применить этапы» не стирает выбор, а пу�
   await openWizard(page);
 
   await page.getByTestId('wizard-title-input').fill('Пепел и звёзды');
+  // Полный контур для проверки подсказки жанра — явный режим «ИИ пишет».
+  await page.getByTestId('wizard-mode-ai').click();
   for (let i = 0; i < 2; i += 1) {
     await page.getByRole('button', { name: 'Далее' }).click();
   }

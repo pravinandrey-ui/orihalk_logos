@@ -26,7 +26,7 @@ import type {
   WizardStageModePreset,
   WizardTempPreset,
 } from '../../../types/wizardDraft';
-import { stepsToMode, type WizardMode } from './wizardMode';
+import { DEFAULT_WIZARD_MODE, stepsToMode, type WizardMode } from './wizardMode';
 
 /** Значения мастера, из которых собирается черновик. */
 export interface WizardDraftSource {
@@ -137,7 +137,7 @@ interface WizardDraftSetters {
  *
  * `generateStructure` отдельно не возвращается: он следует за способом плана.
  * Режим восстанавливается явно, а если в черновике его нет — выводится из
- * состава этапов; состав правили руками — остаётся «ИИ пишет».
+ * состава этапов; незнакомый состав остаётся в авторском режиме «Я пишу сам».
  */
 export function applyDraftFields(fields: WizardDraftFields, setters: WizardDraftSetters): void {
   setters.setTitle(fields.title);
@@ -171,7 +171,7 @@ export function applyDraftFields(fields: WizardDraftFields, setters: WizardDraft
   setters.setStageModePreset(fields.stageModePreset);
 }
 
-/** Режим работы из состава этапов; незнакомый состав — «ИИ пишет». */
+/** Режим работы из состава этапов; незнакомый состав — авторский дефолт. */
 function draftModeFromSteps(steps: GenerationStepId[]): WizardDraftMode {
-  return stepsToMode(steps) ?? 'ai';
+  return stepsToMode(steps) ?? DEFAULT_WIZARD_MODE;
 }

@@ -36,7 +36,7 @@ export function WorkspaceOnboarding({
           ) : (
             <span className="mt-1 flex flex-wrap items-center gap-2" data-testid="onboarding-no-key">
               <span className="text-2xs opacity-80">
-                Без ключа тоже можно: выберите «Чат» в чипе этапа — промпт скопируется в бесплатный
+                Без ключа тоже можно: выберите «Чат» в чипе этапа — промпт скопируется во
                 внешний чат.
               </span>
               <button

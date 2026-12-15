@@ -6,7 +6,12 @@
  * себя только записи в стор (готовые планы и расширение цели книги). Поэтому
  * «размер прогона ≠ цель книги» считается в одном месте и его видно целиком.
  */
-import { DEFAULT_GENERATION_CHANNEL, type Book, type GenerationChannel } from '../types/book';
+import {
+  DEFAULT_GENERATION_CHANNEL,
+  type Book,
+  type Chapter,
+  type GenerationChannel,
+} from '../types/book';
 import type { PipelineStage } from '../types/pipeline';
 import {
   isAssistantOnlyPipeline,
@@ -16,6 +21,7 @@ import {
 import { assessFinaleDistance, resolveRunPlan } from '../utils/finaleControl';
 import { chapterVolume } from '../utils/volumeCounters';
 import { isMainlineChapter } from '../utils/narrativeGraph';
+import { isStageDone } from '../utils/stageStatus';
 
 /** Готовый план главы из «Сценария книги»: применяется до генерации. */
 interface RunStartChapterPlan {
@@ -63,23 +69,100 @@ export function lastWrittenChapterNumber(book: Book | null | undefined): number 
 }
 
 /**
- * Фронтир книги — **первая** глава основной линии без текста. С неё прогон и
- * должен начинаться по умолчанию: иначе «пишем до конца» при написанной первой
- * главе давало бы главы 1–4 вместо 2–5, а пустая глава в середине не была бы
- * написана никогда (`max + 1` перешагивал через неё, и «дырка» оставалась
- * навсегда). Планы написанных глав дальше по списку прогон пересоберёт — об этом
- * честно предупреждает `chapterReplan` (`chaptersReplannedBy`).
+ * Состояние одного обязательного этапа главы по сохранённым фактам книги.
  *
- * Все главы написаны — следующая за последней.
+ * Прогон не хранит отдельный «рантайм-статус» между запусками: после закрытия
+ * вкладки правдой остаётся книга (`plan`, `content`, `stageMarks`,
+ * `isChapterActualized`). Поэтому состояние этапа выводится из `isStageDone`, а
+ * не из «есть ли текст главы» — иначе оборванный прогон после прозы пропускал
+ * Критику, Ревизию и Мир.
  */
-export function resolveFrontierChapterNumber(book: Book | null | undefined): number {
+export interface ChapterStageState {
+  stage: PipelineStage;
+  done: boolean;
+}
+
+/** Состояния всех этапов главы в порядке пайплайна. */
+export function resolveChapterStageStates(
+  book: Book | null | undefined,
+  chapter: Chapter | null | undefined,
+  stages?: PipelineStage[]
+): ChapterStageState[] {
+  if (!book || !chapter) return [];
+  const effectiveStages = stages ?? resolveRunStages(book);
+  return effectiveStages.map(stage => ({
+    stage,
+    done: isStageDone(stage, book, chapter),
+  }));
+}
+
+/** Первый незавершённый обязательный этап главы (или `null`, если всё готово). */
+export function nextPendingChapterStage(
+  book: Book | null | undefined,
+  chapter: Chapter | null | undefined,
+  stages?: PipelineStage[]
+): PipelineStage | null {
+  return resolveChapterStageStates(book, chapter, stages).find(item => !item.done)?.stage ?? null;
+}
+
+/** Глава пройдена целиком по всем этапам выбранного контура. */
+export function isChapterRunComplete(
+  book: Book | null | undefined,
+  chapter: Chapter | null | undefined,
+  stages?: PipelineStage[]
+): boolean {
+  if (!book || !chapter) return false;
+  const effectiveStages = stages ?? resolveRunStages(book);
+  if (effectiveStages.length === 0) return !!(chapter.content || '').trim();
+  return effectiveStages.every(stage => isStageDone(stage, book, chapter));
+}
+
+/** Целевое число глав книги — единая точка для плана прогона и его границ. */
+export function resolveBookTargetChapter(book: Book | null | undefined): number {
+  if (!book) return 1;
+  return Math.max(1, assessFinaleDistance(book).target);
+}
+
+/**
+ * Фронтир книги — **первая** глава основной линии, которая не прошла все
+ * обязательные этапы контура. С неё прогон и должен начинаться по умолчанию.
+ *
+ * Раньше фронтир считался только по наличию текста. После остановки посреди
+ * главы (текст записан, Критика/Ревизия/Мир ещё нет) это перескакивало на
+ * следующую пустую главу: незавершённые этапы уже написанной главы терялись.
+ * Теперь «написана» = пройдены все этапы (`isStageDone`), а первая глава с
+ * незакрытым этапом становится точкой возобновления. Внутри главы сам прогон
+ * пропускает уже выполненные этапы и начинает с первого незавершённого.
+ *
+ * Все главы пройдены — следующая за последней (её ограничит цель книги в
+ * `resolveRunStart`).
+ */
+export function resolveFrontierChapterNumber(
+  book: Book | null | undefined,
+  stages?: PipelineStage[]
+): number {
   if (!book?.chapters?.length) return 1;
-  const pending = book.chapters
+  const effectiveStages = stages ?? resolveRunStages(book);
+  const mainline = book.chapters
     .filter(chapter => isMainlineChapter(chapter))
-    .filter(chapter => !(chapter.content || '').trim())
-    .map(chapter => chapter.number)
-    .sort((left, right) => left - right)[0];
-  return pending ?? lastWrittenChapterNumber(book) + 1;
+    .slice()
+    .sort((left, right) => left.number - right.number);
+  const pending = mainline.find(chapter => {
+    if (isChapterRunComplete(book, chapter, effectiveStages)) return false;
+    // Готовая глава без единого следа прогона — авторский текст (или глава из
+    // старой версии): по умолчанию не переписываем её и не запускаем по ней
+    // заново анализ с ревизией. Возобновляем только главу, в которой прогон
+    // действительно начинался: есть провенанс, отметки этапов или анализ.
+    if (!(chapter.content || '').trim()) return true;
+    const marks = chapter.stageMarks;
+    const hasMarks = !!marks && Object.values(marks).some(group => !!group && Object.keys(group).length > 0);
+    return !!(chapter.run || chapter.pendingRun || chapter.analysis || hasMarks);
+  });
+  if (pending) return pending.number;
+  const lastNumber = mainline.length > 0
+    ? mainline.reduce((max, chapter) => Math.max(max, chapter.number), 0)
+    : lastWrittenChapterNumber(book);
+  return lastNumber + 1;
 }
 
 /** Глава с готовым текстом в диапазоне прогона: номер, название, объём. */
@@ -138,7 +221,7 @@ function resolveStages(book: Book, options?: RunStartOptions): PipelineStage[] {
 /** Разрешает запуск: план прогона или причина, по которой он невозможен. */
 export function resolveRunStart(
   book: Book,
-  activeChapterId: string | null,
+  _activeChapterId: string | null,
   options?: RunStartOptions
 ): RunStartResolution {
   const stages = resolveStages(book, options);
@@ -155,20 +238,33 @@ export function resolveRunStart(
     };
   }
   const config = book.generationConfig;
-  // С какой главы идём: явный номер важнее. Иначе — с первой главы без текста,
-  // если активная глава уже написана: прогон не переписывает готовый текст.
-  const active =
-    book.chapters.find(chapter => chapter.id === activeChapterId) ?? book.chapters[0];
-  const activeHasText = !!(active?.content || '').trim();
-  const fallbackStart = activeHasText
-    ? resolveFrontierChapterNumber(book)
-    : active?.number ?? 1;
-  const startNumber = options?.startNumber ?? fallbackStart;
-  // Размер прогона ≠ целевое число глав книги: по умолчанию идём до финала.
-  const chaptersToGenerate = Math.max(
+  // С какой главы идём: явный номер важнее. Иначе — с первого незавершённого
+  // этапа первой неполной главы, а не с «первой главы без текста»: иначе после
+  // остановки на Критике/Ревизии/Мире уже написанной главы прогон уходил бы на
+  // следующую пустую главу и терял незавершённые этапы.
+  const frontier = resolveFrontierChapterNumber(book, stages);
+  const startNumber = Math.max(
     1,
-    options?.chaptersToGenerate ?? assessFinaleDistance(book).remaining
+    Math.floor(options?.startNumber ?? frontier) || 1
   );
+  const target = resolveBookTargetChapter(book);
+
+  // Завершённый прогон не перезапускается: если фронтир уже за установленной
+  // целью книги, новых глав сверх `targetChapterCount` не создаём.
+  if (startNumber > target) {
+    return {
+      error: `Цель книги — ${target} гл. Она уже достигнута, а незавершённых этапов не осталось. Новые главы сверх цели не создаются — измените цель книги в настройках, если нужно продолжение.`,
+    };
+  }
+
+  // Размер прогона не может выйти за установленную цель книги: раньше запрос
+  // «6 глав» при цели 5 молча двигал цель до 7. Цель меняет только автор.
+  const maxChapters = Math.max(0, target - startNumber + 1);
+  const requested = Math.max(
+    1,
+    Math.floor(options?.chaptersToGenerate ?? maxChapters) || 1
+  );
+  const chaptersToGenerate = Math.min(requested, maxChapters);
 
   // Без прозы допустим только прогон по **готовым** главам (проверка/аудит
   // уже написанного). Если в диапазоне есть пустая глава, «Готово» было бы
@@ -190,6 +286,23 @@ export function resolveRunStart(
     }
   }
 
+  // Завершённый прогон не перезапускается даже при явно выбранном диапазоне:
+  // если в нём нет ни одной незавершённой главы/этапа, не тратим вызовы впустую.
+  const hasPendingWork = Array.from({ length: chaptersToGenerate }, (_, index) => {
+    const number = startNumber + index;
+    const chapter = book.chapters.find(item => item.number === number);
+    return !chapter || !isChapterRunComplete(book, chapter, stages);
+  }).some(Boolean);
+  if (!hasPendingWork) {
+    return {
+      error: `В выбранном диапазоне (главы ${startNumber}–${startNumber + chaptersToGenerate - 1}) все обязательные этапы уже выполнены — завершённый прогон не перезапускается.`,
+    };
+  }
+
+  const chapterPlans = (options?.chapterPlans ?? []).filter(
+    item => item.number >= 1 && item.number <= target
+  );
+
   return {
     plan: {
       stages,
@@ -198,7 +311,7 @@ export function resolveRunStart(
       pauseBetweenChapters: options?.pauseBetweenChapters ?? config?.pauseBetweenChapters ?? true,
       // Канал прогона: явный выбор диалога важнее конфига книги.
       channel: options?.channel ?? config?.channel ?? DEFAULT_GENERATION_CHANNEL,
-      chapterPlans: options?.chapterPlans ?? [],
+      chapterPlans,
       config,
       runPlan: resolveRunPlan(book, { startNumber, chaptersToGenerate }),
     },

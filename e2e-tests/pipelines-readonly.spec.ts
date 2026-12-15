@@ -35,7 +35,7 @@ const BOOK: BookFixture = {
 };
 
 /** Имя встроенного пресета по умолчанию: с него панель и открывается. */
-const BUILTIN_NAME = 'План, текст, критика, ревизия, мир';
+const BUILTIN_NAME = 'Полный';
 
 async function openPipelines(page: Page): Promise<void> {
   await page.setViewportSize({ width: 1440, height: 900 });

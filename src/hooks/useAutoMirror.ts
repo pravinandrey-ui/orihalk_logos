@@ -57,6 +57,7 @@ function buildFiles(book: Book): MirrorFiles {
     // ручного pretty-бэкапа и не раздувает OPFS/папку автора.
     bookJson: exportBookBackupJson(book, { compact: true }),
     metaJson: mirrorMetaJson(book, Date.now()),
+    bookUpdatedAt: typeof book.updatedAt === 'number' ? book.updatedAt : 0,
   };
 }
 
@@ -114,7 +115,11 @@ function createMirrorIo(): MirrorQueueIo {
         }
       }
       // `null` — папки не было (писать туда нечего), `false` — папка есть, файл не лёг.
-      return { opfs: result.opfs, folder: folder ? result.folder : null };
+      return {
+        opfs: result.opfs,
+        folder: folder ? result.folder : null,
+        folderConflict: result.folderConflict,
+      };
     },
   };
 }

@@ -35,6 +35,8 @@ interface MirrorDiskTextInput {
   needsPermission: boolean;
   /** Итог записи в папку в последний проход: `false` — папка есть, файл не лёг. */
   folderWritten?: boolean | null;
+  /** В папке найдена более новая версия: запись пропущена, файл не перезаписан. */
+  folderConflict?: boolean;
 }
 
 interface MirrorDiskText {
@@ -56,9 +58,13 @@ const COPY_LOCATION_DETAIL =
 function folderStateText(
   folderLabel: string | null,
   needsPermission: boolean,
-  folderWritten: boolean | null
+  folderWritten: boolean | null,
+  folderConflict: boolean
 ): string {
   const name = folderLabel ?? 'без имени';
+  if (folderConflict) {
+    return `папка «${name}» — найдена более новая версия, файл не перезаписан: восстановите его вручную через «Импорт и экспорт»`;
+  }
   if (needsPermission) return `папка «${name}» — нужно разрешение`;
   if (folderWritten === false) return `папка «${name}» — файл не записан`;
   if (folderWritten === true) return `папка «${name}» — файл записан`;
@@ -83,6 +89,7 @@ export function mirrorDiskLabel(input: MirrorDiskTextInput): MirrorDiskText {
     hasFolder,
     needsPermission,
     folderWritten = null,
+    folderConflict = false,
   } = input;
 
   if (!support.opfs) {
@@ -115,7 +122,7 @@ export function mirrorDiskLabel(input: MirrorDiskTextInput): MirrorDiskText {
   const folderPart = !canPickFolder
     ? 'папка недоступна в этом окружении — выгрузите бэкап вручную: «Импорт и экспорт»'
     : hasFolder
-      ? folderStateText(folderLabel, needsPermission, folderWritten)
+      ? folderStateText(folderLabel, needsPermission, folderWritten, folderConflict)
       : lostFolder
         ? `папка «${folderLabel}» — доступ потерян, выберите её снова`
         : 'папка не выбрана';
@@ -125,7 +132,7 @@ export function mirrorDiskLabel(input: MirrorDiskTextInput): MirrorDiskText {
     state === 'writing' ? ' · записываю…' : state === 'error' ? ' · ошибка записи в браузере' : '';
 
   let tone: MirrorTone = lastSyncedAt ? 'ok' : 'pending';
-  if (state === 'error' || (hasFolder && folderWritten === false)) tone = 'error';
+  if (state === 'error' || (hasFolder && (folderWritten === false || folderConflict))) tone = 'error';
   if (state === 'writing' || needsPermission || lostFolder) tone = 'pending';
 
   return {

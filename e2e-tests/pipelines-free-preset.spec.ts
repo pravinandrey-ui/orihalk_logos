@@ -36,7 +36,7 @@ test('бесплатный пресет ведёт все этапы в чат �
   await page.getByTestId('pipeline-preset-free').click();
   await expect(page.getByText('8 этапов · внешний чат: 8')).toBeVisible();
   await expect(
-    page.getByText('Все восемь этапов вручную в бесплатном чате, ключ API не нужен')
+    page.getByText('Все этапы вручную в чате, ключ API не нужен')
   ).toBeVisible();
 
   // Порядок этапов читается самими карточками, а не подписью в подвале: «Мир»

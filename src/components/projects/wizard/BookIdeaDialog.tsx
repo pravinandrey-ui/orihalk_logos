@@ -263,7 +263,7 @@ export const BookIdeaDialog: React.FC<BookIdeaDialogProps> = ({
                 <span className="font-mono">{activeConfig.config.model}</span>
               </>
             ) : (
-              'Нужен ключ API активного провайдера — или переключитесь на внешний чат (бесплатно).'
+              'Нужен ключ API активного провайдера — или переключитесь на внешний чат.'
             )}
           </p>
           <Button

@@ -515,6 +515,107 @@ test('на 768×1024 FAB «Контекст» нет, а пилюля не пе�
 });
 
 /**
+ * Матрица экранов из плана релиза (11.1): все обязательные размеры проходят
+ * через одни и те же инварианты — шапка одна строка, строка действий 48px,
+ * нижние вкладки только на телефоне и ноль горизонтального скролла.
+ *
+ * Длинное название книги в сиде специальное: на 320px именно оно чаще всего
+ * раздвигает сетку шапки, даже если на коротком заголовке всё выглядит хорошо.
+ */
+const MATRIX_VIEWPORTS = [
+  { width: 320, height: 568, compact: true },
+  { width: 360, height: 800, compact: true },
+  { width: 390, height: 844, compact: true },
+  { width: 430, height: 932, compact: true },
+  { width: 768, height: 1024, compact: false },
+  { width: 1024, height: 768, compact: false },
+  { width: 1280, height: 720, compact: false },
+  { width: 1920, height: 1080, compact: false },
+];
+
+for (const viewport of MATRIX_VIEWPORTS) {
+  test(`на ${viewport.width}×${viewport.height} раскладка держится без горизонтального скролла`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await seedBook(page, {
+      ...BOOK,
+      title: 'Тишина над маяком, или Долгая дорога к дому',
+    });
+    await gotoApp(page);
+
+    await expect(page.locator('html')).toHaveAttribute(
+      'data-density',
+      viewport.compact ? 'compact' : 'full'
+    );
+
+    const header = await page.getByTestId('app-header').boundingBox();
+    expect(header, 'шапка должна быть видна').not.toBeNull();
+    // На планшете (768–1023) под шапкой живёт вторая строка вкладок: это
+    // две служебные строки по 48px, а не «разъехавшаяся» шапка.
+    const maxHeaderHeight = viewport.width >= 768 && viewport.width < 1024 ? 96 : 56;
+    expect(header!.height).toBeLessThanOrEqual(maxHeaderHeight);
+
+    const bar = await page.getByTestId('action-bar').boundingBox();
+    expect(bar, 'строка действий должна быть видна').not.toBeNull();
+    expect(Math.round(bar!.height)).toBe(48);
+
+    if (viewport.compact) {
+      await expect(page.getByTestId('mobile-tab-bar')).toBeVisible();
+      await expect(page.getByTestId('app-nav-compact')).toBeHidden();
+    } else {
+      await expect(page.getByTestId('mobile-tab-bar')).toHaveCount(0);
+      // На планшете вкладки во второй строке шапки, на ноутбуке — в первой.
+      if (viewport.width < 1024) {
+        await expect(page.getByTestId('app-nav-compact')).toBeVisible();
+      } else {
+        await expect(page.getByTestId('app-nav-desktop')).toBeVisible();
+      }
+    }
+
+    await expectNoHorizontalScroll(page);
+  });
+}
+
+/**
+ * Крайние размеры: диалог или лист обязаны целиком помещаться в экран,
+ * а после закрытия (в том числе по Escape) страница не должна «гулять» вбок.
+ */
+for (const viewport of MATRIX_VIEWPORTS.filter(item => item.compact || item.width === 1024)) {
+  test(`на ${viewport.width}×${viewport.height} панели помещаются в экран и закрываются`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await seedBook(page, BOOK);
+    await gotoApp(page);
+
+    if (viewport.compact) {
+      await page.getByTestId('mobile-tab-chapters').click();
+    } else {
+      await page.getByRole('button', { name: 'Открыть структуру книги' }).click();
+    }
+    const panel = page.getByRole('dialog', { name: 'Структура и контекст главы' });
+    await expect(panel).toBeVisible();
+
+    // Ждём конца выезда: геометрия берётся только после того, как лист встал.
+    await expect
+      .poll(async () => {
+        const box = await panel.boundingBox();
+        return box ? Math.round(box.x) : -1;
+      })
+      .toBeGreaterThanOrEqual(0);
+    const box = await panel.boundingBox();
+    expect(box, 'панель должна быть видна').not.toBeNull();
+    expect(Math.round(box!.x + box!.width)).toBeLessThanOrEqual(viewport.width + 1);
+    expect(Math.round(box!.y + box!.height)).toBeLessThanOrEqual(viewport.height + 1);
+
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    await expectNoHorizontalScroll(page);
+  });
+}
+
+/**
  * Телефон: в диалоге обложки до `md` превью — миниатюра 2:3 в строку с
  * кнопками, а не обложка во весь лист (иначе до текста не долистать). Крупный
  * вариант — по кнопке «Открыть превью».

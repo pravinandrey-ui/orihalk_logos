@@ -11,11 +11,12 @@ const MODE_ICONS: Record<WizardMode, LucideIcon> = {
 };
 
 /**
- * Плитка режима работы: «ИИ пишет» / «Помощники» / «Я пишу сам».
+ * Плитка режима работы: «Я пишу сам» / «Мне помогают» / «ИИ пишет».
  *
  * Три равных сегмента вместо вертикального списка из трёх карточек: список был
  * вдвое выше соседней плитки «Тип произведения», и строка сетки выглядела
- * сломанной. Подсказка выбранного режима — одна строка под сегментами.
+ * сломанной. Подсказка выбранного режима — под сегментами; у авторского режима
+ * стоит спокойная отметка «Рекомендуется».
  *
  * Режим задаёт **стартовый** состав этапов, а не запрет: состав остаётся
  * редактируемым в плитке «Этапы» на шаге «Как работают агенты».
@@ -44,7 +45,21 @@ export function WizardModeTile({
         onChange={onChange}
         ariaLabel="Режим работы"
         testIdPrefix="wizard-mode"
-        hint={active?.hint}
+        hint={
+          active ? (
+            <>
+              {active.recommended && (
+                <span
+                  data-testid="wizard-mode-recommended"
+                  className="mr-1 inline-flex items-center rounded-full bg-primary/10 px-1.5 py-0.5 text-2xs font-semibold text-primary"
+                >
+                  Рекомендуется
+                </span>
+              )}{' '}
+              {active.hint}
+            </>
+          ) : undefined
+        }
         options={WIZARD_MODES.map(item => ({
           id: item.id,
           label: item.label,

@@ -57,11 +57,11 @@ describe('версии схем', () => {
     // Итерация 148: имена встроенных агентов без латинской скобки (схема 3).
     expect(AGENTS_SCHEMA_VERSION).toBe(3);
     expect(THEME_SCHEMA_VERSION).toBe(1);
-    // Пин держит бамп: итерация 99 подняла схему пайплайнов до 7 (встроенные
-    // пресеты стали неизменяемыми), итерация 145 — до 8 («Глубокий» = восемь
-    // этапов), итерация 148 — до 9 (человеческие имена и описания), v10 —
-    // «Лёгкий 20/80» появляется аддитивно у старых установок.
-    expect(PIPELINES_SCHEMA_VERSION).toBe(11);
+    // Пин держит бамп: v7 — встроенные пресеты только для чтения, v8 — «Глубокий»
+    // = восемь этапов, v9 — человеческие имена, v10 — «Лёгкий 20/80», v11 —
+    // критика и ревизия в базовом пресете, v12 — полная ревизия пресетов
+    // («Полный», «Расширенный», «Проверка рукописи», «Проверка мира», архив дублей).
+    expect(PIPELINES_SCHEMA_VERSION).toBe(12);
     expect(API_STATS_SCHEMA_VERSION).toBe(4);
     expect(LIBRARY_SCHEMA_VERSION).toBe(3);
   });
@@ -150,9 +150,7 @@ describe('миграция пайплайнов v2 -> v3', () => {
     expect(migrated.pipelines.find(pipeline => pipeline.id === 'default_copy')?.name).toBe(
       'Мой классический (копия)'
     );
-    expect(migrated.pipelines.find(pipeline => pipeline.id === 'default')?.name).toBe(
-      'План, текст, критика, ревизия, мир'
-    );
+    expect(migrated.pipelines.find(pipeline => pipeline.id === 'default')?.name).toBe('Полный');
   });
 
   it('правку этапов не выбрасывает: она уезжает в копию, канон остаётся каноном', () => {
@@ -288,8 +286,8 @@ describe('миграция пайплайнов v7 -> v8: «Глубокий (п
     expect(deep.stages.every(stage => stage.enabled)).toBe(true);
     // Лишней копии из правок не появляется: пресет никто не трогал.
     expect(migrated.pipelines.some(pipeline => pipeline.id === 'deep_copy')).toBe(false);
-    // Имя приходит из канона: шаг v9 переименовал встроенные пресеты.
-    expect(deep.name).toBe('Глубокий');
+    // Имя приходит из канона: шаг v12 переименовал встроенные пресеты.
+    expect(deep.name).toBe('Расширенный');
   });
 
   it('имя, данное автором, сохраняется в копии', () => {
@@ -299,7 +297,7 @@ describe('миграция пайплайнов v7 -> v8: «Глубокий (п
       initialPipelines
     );
 
-    expect(migrated.pipelines.find(pipeline => pipeline.id === 'deep')!.name).toBe('Глубокий');
+    expect(migrated.pipelines.find(pipeline => pipeline.id === 'deep')!.name).toBe('Расширенный');
     expect(migrated.pipelines.find(pipeline => pipeline.id === 'deep_copy')!.name).toBe(
       'Мой глубокий (копия)'
     );
@@ -363,18 +361,29 @@ describe('миграция пайплайнов v8 -> v9: имена и опис
   };
 
   it('переименовывает встроенный пресет и не трогает его этапы', () => {
-    const migrated = migratePipelines(
-      { pipelines: [oldPremium], activePresetId: 'premium' },
-      8,
-      initialPipelines
-    );
+    const fast = initialPipelines.find(preset => preset.id === 'fast')!;
+    const oldFast: Pipeline = {
+      ...fast,
+      name: 'План и текст',
+      description: 'Только основа главы: без проверок, правок и обновления Библии',
+      stages: fast.stages.map(stage => ({ ...stage })),
+    };
+    const migrated = migratePipelines({ pipelines: [oldFast], activePresetId: 'fast' }, 8, initialPipelines);
 
-    const migratedPremium = migrated.pipelines.find(pipeline => pipeline.id === 'premium')!;
-    expect(migratedPremium.name).toBe('Премиум');
-    expect(migratedPremium.description).toBe(
-      'Все восемь этапов через API-провайдера, без ручных вставок'
-    );
-    expect(migratedPremium.stages).toEqual(oldPremium.stages);
+    const migratedFast = migrated.pipelines.find(pipeline => pipeline.id === 'fast')!;
+    expect(migratedFast.name).toBe('Черновик');
+    expect(migratedFast.description).toBe('План и текст: без проверок, правок и обновления Библии');
+    expect(migratedFast.stages.map(stage => ({
+      id: stage.id,
+      agentId: stage.agentId,
+      enabled: stage.enabled,
+      mode: stage.mode,
+    }))).toEqual(oldFast.stages.map(stage => ({
+      id: stage.id,
+      agentId: stage.agentId,
+      enabled: stage.enabled,
+      mode: stage.mode,
+    })));
   });
 
   it('не трогает копию встроенного и свой пресет', () => {
@@ -455,6 +464,100 @@ describe('миграция пайплайнов v9 -> v10: лёгкий прес
       initialPipelines
     );
     expect(twice.pipelines).toEqual(once.pipelines);
+  });
+});
+
+/**
+ * v12: полная ревизия встроенных пресетов. Этапы и пользовательские копии не
+ * трогаются; меняются только имена/описания канонических id, добавляются новые
+ * пресеты, архивируются дубли и переводится активный пресет.
+ */
+describe('миграция пайплайнов v11 -> v12: ревизия пресетов', () => {
+  const old = (id: string): Pipeline => {
+    const canonical = initialPipelines.find(preset => preset.id === id)!;
+    return {
+      ...canonical,
+      name: 'Старое имя',
+      description: 'Старое описание',
+      stages: canonical.stages.map(stage => ({ ...stage })),
+    };
+  };
+
+  it('переименовывает канонические пресеты и не меняет их этапы', () => {
+    const migrated = migratePipelines({ pipelines: [old('default')] }, 11, initialPipelines);
+    const full = migrated.pipelines.find(preset => preset.id === 'default')!;
+    expect(full.name).toBe('Полный');
+    expect(full.description).toBe(
+      'План, текст, критика, ревизия и мир — готовый текст с обновлённой Библией'
+    );
+    expect(full.stages.map(stage => ({
+      id: stage.id,
+      agentId: stage.agentId,
+      enabled: stage.enabled,
+      mode: stage.mode,
+    }))).toEqual(
+      initialPipelines.find(preset => preset.id === 'default')!.stages.map(stage => ({
+        id: stage.id,
+        agentId: stage.agentId,
+        enabled: stage.enabled,
+        mode: stage.mode,
+      }))
+    );
+  });
+
+  it('добавляет «Проверку рукописи» и «Проверку мира» аддитивно', () => {
+    const canonical = initialPipelines.filter(
+      preset => preset.id !== 'review' && preset.id !== 'world-check'
+    );
+    const migrated = migratePipelines({ pipelines: canonical }, 11, initialPipelines);
+    expect(migrated.pipelines.find(preset => preset.id === 'review')?.name).toBe(
+      'Проверка рукописи'
+    );
+    expect(migrated.pipelines.find(preset => preset.id === 'world-check')?.name).toBe(
+      'Проверка мира'
+    );
+    // Свои пресеты и копии не перезаписываются.
+    const own: Pipeline = { ...canonical[0], id: 'pipe_mine', name: 'Мой контур' };
+    const withOwn = migratePipelines({ pipelines: [...canonical, own] }, 11, initialPipelines);
+    expect(withOwn.pipelines.find(preset => preset.id === 'pipe_mine')?.name).toBe('Мой контур');
+  });
+
+  it('архивирует дубли, оставляя их id доступными старым книгам', () => {
+    const archive = initialPipelines.filter(preset =>
+      ['lean', 'premium', 'default', 'deep'].includes(preset.id)
+    );
+    const migrated = migratePipelines(
+      { pipelines: archive, activePresetId: 'premium' },
+      11,
+      initialPipelines
+    );
+    expect(migrated.pipelines.find(preset => preset.id === 'lean')?.archived).toBe(true);
+    expect(migrated.pipelines.find(preset => preset.id === 'premium')?.archived).toBe(true);
+    expect(migrated.pipelines.find(preset => preset.id === 'default')?.archived).toBeUndefined();
+    expect(migrated.activePresetId).toBe('deep');
+  });
+
+  it('переводит активный «Лёгкий 20/80» на «Полный» с тем же составом', () => {
+    const archive = initialPipelines.filter(preset => ['lean', 'default'].includes(preset.id));
+    const migrated = migratePipelines({ pipelines: archive, activePresetId: 'lean' }, 11, initialPipelines);
+    expect(migrated.activePresetId).toBe('default');
+    expect(
+      migrated.pipelines.find(preset => preset.id === 'lean')?.stages.map(stage => stage.id)
+    ).toEqual(migrated.pipelines.find(preset => preset.id === 'default')?.stages.map(stage => stage.id));
+  });
+
+  it('идемпотентна: повторный прогон ничего не меняет', () => {
+    const input = initialPipelines.map(preset => ({
+      ...preset,
+      name: preset.id === 'default' ? 'План, текст, критика, ревизия, мир' : preset.name,
+    }));
+    const once = migratePipelines({ pipelines: input, activePresetId: 'premium' }, 11, initialPipelines);
+    const twice = migratePipelines(
+      { pipelines: once.pipelines, activePresetId: once.activePresetId },
+      11,
+      initialPipelines
+    );
+    expect(twice).toEqual(once);
   });
 });
 

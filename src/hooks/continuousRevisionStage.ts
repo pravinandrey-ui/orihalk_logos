@@ -110,7 +110,6 @@ export async function runRevisionStage(
     append,
     setStep,
     stopRef,
-    hadContentAtStart,
     isExternalForRun,
     waitForManualStage,
     runStageHere,
@@ -124,8 +123,10 @@ export async function runRevisionStage(
   } = deps;
 
   if (!chapter.content?.trim()) return { stopped: false };
-  // Готовый текст не переписываем: ревизия — только для свеженаписанных глав.
-  if (hadContentAtStart) return { stopped: false };
+  // Ревизия не пропускается только потому, что текст уже был до этой попытки:
+  // после остановки на середине главы (проза записана, ревизия ещё нет) это
+  // теряло незавершённый обязательный этап. Вызывающий прогон сам пропускает
+  // ревизию, если она уже закрыта по `isStageDone`.
   // «Пропустить без ревизии» — это решение автора, а не пустой паспорт:
   // последний всё равно запускает ревизора с нейтральной инструкцией.
   if (skipRevision) return { stopped: false, skipped: true };
@@ -344,6 +345,8 @@ export async function runRevisionStage(
     aborted: outcome.aborted,
     parsedAsPatches: !outcome.rawText,
     failed: outcome.failed,
+    malformed: outcome.malformed,
+    truncatedResponse: outcome.truncatedResponse,
     // Патч, меняющий факт и не обновляющий зависимые абзацы, — тот самый
     // дефект главы 1 «Повтора». Такой ответ не пишем: пусть автор увидит
     // причину и решит, нужна ли полная переработка.

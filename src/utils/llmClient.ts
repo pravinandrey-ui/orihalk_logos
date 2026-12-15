@@ -100,10 +100,16 @@ export function estimateTokens(text: string): number {
   return Math.max(1, Math.round(cyrillic / 2.2 + other / 4));
 }
 
+function abortError(message = 'Запрос был отменен пользователем'): Error {
+  const error = new Error(message);
+  error.name = 'AbortError';
+  return error;
+}
+
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
-      reject(new Error('Запрос был отменен пользователем'));
+      reject(abortError());
       return;
     }
     const timer = setTimeout(() => {
@@ -112,7 +118,7 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
     }, ms);
     const onAbort = () => {
       clearTimeout(timer);
-      reject(new Error('Запрос был отменен пользователем'));
+      reject(abortError());
     };
     signal?.addEventListener('abort', onAbort, { once: true });
   });
@@ -217,6 +223,9 @@ async function withRetry<T>(
 ): Promise<T> {
   let lastError: unknown;
   for (let i = 0; i < attempts; i++) {
+    if (signal.aborted) {
+      throw lastError ?? abortError();
+    }
     try {
       return await fn(i + 1);
     } catch (err) {
@@ -727,10 +736,11 @@ export async function executeProviderCall(
         streamHandlers,
         requestId
       );
-      // Пустой поток — не результат, а сбойная попытка: проверка живёт здесь, а не
-      // после `withRetry`, поэтому «молчащий» провайдер спрашивается ещё раз, а не
-      // встаёт на первой пустоте. Сеть, 429 и 5xx повторялись так же.
-      if (stream && !direct.text.trim()) {
+      // Пустой ответ (поток или обычный JSON) — не результат, а сбойная попытка:
+      // проверка живёт здесь, а не после `withRetry`, поэтому «молчащий» провайдер
+      // спрашивается ограниченно ещё раз, а не встаёт на первой пустоте. Раньше
+      // без потока пустота принималась за успех и доходила до агента.
+      if (!direct.text.trim()) {
         throw httpError(
           emptyResponseMessage(provider, attempt),
           undefined,
@@ -784,7 +794,11 @@ export async function executeProviderCall(
     return result.text;
   } catch (error: unknown) {
     const message = errorMessage(error, '');
-    const isUserAborted = externalSignal?.aborted || message.includes('отменен пользователем');
+    // Внутренний таймаут тоже прерывает AbortController. Нельзя путать его с
+    // отменой автором: иначе вместо понятного «таймаут» автор видел бы отмену.
+    const isUserAborted =
+      externalSignal?.aborted === true ||
+      (!timedOut && message.includes('отменен пользователем'));
     // Снимок до закрытия запроса: из него же собирается строка лога вызовов прогона.
     const stats = useApiStatsStore.getState();
     // Не подхватываем соседний запрос форка: журнал должен получить свой этап.
@@ -792,7 +806,7 @@ export async function executeProviderCall(
       ? stats.activeRequests[requestId]
       : stats.activeRequest;
 
-    if (isAbortError(error) || message.includes('aborted')) {
+    if (isAbortError(error) || message.includes('aborted') || timedOut) {
       if (isUserAborted) {
         useApiStatsStore
           .getState()

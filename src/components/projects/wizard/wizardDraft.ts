@@ -9,8 +9,8 @@ import { DEFAULT_CHAPTER_WORD_RANGE } from '../../../utils/chapterVolume';
 import { sessionOrDefaultChannel } from '../../../utils/launchChannel';
 import type { GenerationStepId } from '../../../types/book';
 import type { StageMode } from '../../../types/pipeline';
-import type { WizardDraft, WizardDraftFields } from '../../../types/wizardDraft';
-import { modeToSteps } from './wizardMode';
+import type { WizardDraft, WizardDraftFields, WizardDraftMode } from '../../../types/wizardDraft';
+import { DEFAULT_WIZARD_MODE, modeToSteps, stepsToMode } from './wizardMode';
 
 /**
  * Версия схемы черновика: несовпавшую запись просто не восстанавливаем.
@@ -19,8 +19,31 @@ import { modeToSteps } from './wizardMode';
  * этапов. Черновики прежних версий не читаются: архивных миграций в проекте нет,
  * а «полувосстановленный» мастер хуже чистого. Автор видит одну тихую строку
  * «Черновик ранней версии: поля не восстановлены» — это не ошибка.
+ *
+ * Схема остаётся v3, но семантика дефолтов изменилась: авторский режим и его
+ * стартовый состав («Я пишу сам» → только «Мир») — новые умолчания. Явно
+ * сохранённый в черновике `mode` не переписывается молча: автор видит его в
+ * плитке режима и может сменить сам. Старые черновики без `mode`/`steps`
+ * получают авторский дефолт, а не «ИИ пишет».
  */
 const WIZARD_DRAFT_VERSION = 3;
+
+/** Допустимый режим из черновика; неизвестное значение — не доверяем. */
+function isWizardDraftMode(value: unknown): value is WizardDraftMode {
+  return value === 'self' || value === 'assist' || value === 'ai';
+}
+
+/**
+ * Режим восстанавливаемого черновика.
+ *
+ * Явный `mode` сохраняется как выбор автора. Если поля нет (неполная запись),
+ * пробуем узнать режим по составу этапов; незнакомый или пустой состав получает
+ * авторский дефолт `self`.
+ */
+function resolveDraftMode(fields: WizardDraftFields): WizardDraftMode {
+  if (isWizardDraftMode(fields.mode)) return fields.mode;
+  return stepsToMode(fields.steps ?? []) ?? DEFAULT_WIZARD_MODE;
+}
 
 /**
  * Режимы этапов черновика — канал сессии с поправкой на настройку.
@@ -93,16 +116,19 @@ export function toWizardDraft(
 export function fromWizardDraft(draft: WizardDraft | undefined): WizardDraftFields | null {
   if (!draft || draft.version !== WIZARD_DRAFT_VERSION || !draft.fields) return null;
   const fields = draft.fields;
+  const mode = resolveDraftMode(fields);
   return {
     ...fields,
+    mode,
     title: fields.title ?? '',
     synopsis: fields.synopsis ?? '',
     briefRaw: fields.briefRaw ?? '',
     creativeBrief: fields.creativeBrief ?? null,
     chapterWordRange: fields.chapterWordRange ?? { ...DEFAULT_CHAPTER_WORD_RANGE },
-    // Старые черновики со своим составом читаются как есть; только запись без
-    // поля `steps` получает текущий дефолт «ИИ пишет» — полный контур.
-    steps: fields.steps ?? modeToSteps('ai'),
+    // Старые черновики со своим составом читаются как есть; запись без `steps`
+    // получает стартовый состав восстановленного режима (по умолчанию — «Мир»,
+    // как в авторском режиме).
+    steps: fields.steps ?? modeToSteps(mode),
     // Поля v3 читаются терпимо: запись без них (или с частичным набором) не
     // роняет мастер, а получает нейтральные значения сессии.
     promptSetOverride: fields.promptSetOverride ?? null,

@@ -279,7 +279,7 @@ export const WizardStepPipeline: FC<WizardStepPipelineProps> = ({
                 <span className="min-w-0 truncate">
                   {stage.label}
                   {stage.free && (
-                    <span className="ml-1 text-success dark:text-success">· бесплатно</span>
+                    <span className="ml-1 text-success dark:text-success">· внешний чат</span>
                   )}
                 </span>
                 <span className="shrink-0 font-mono text-2xs tabular-nums text-zinc-600 dark:text-zinc-300">
@@ -316,7 +316,7 @@ export const WizardStepPipeline: FC<WizardStepPipelineProps> = ({
           {tokenEstimate.freeStages > 0 && (
             <p className="text-2xs leading-snug text-success dark:text-success">
               {countLabel(tokenEstimate.freeStages, ['этап', 'этапа', 'этапов'])} выполняются
-              бесплатно во внешнем чате — их вклад в оценку равен нулю.
+              во внешнем чате — токены API на них не расходуются.
             </p>
           )}
 

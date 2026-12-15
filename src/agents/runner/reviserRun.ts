@@ -20,6 +20,7 @@ import { agentCallRoute, type CallRoute } from '../../utils/stageModelRouting';
 
 import { STAGE_CALL, callWithFallback } from './call';
 import { getEffectiveAgentConfig, resolveAgentSystemPrompt, stageTemperature } from './config';
+import { endsAtSentenceBoundary } from './proseBoundary';
 import { buildReviserUserPrompt } from './promptBuilders';
 import type { TokenHandler } from './context';
 
@@ -53,6 +54,20 @@ export interface RevisionOutcome {
   truncated: boolean;
   /** Сколько вызовов модели сделано (2 — был ретрай по ненайденным якорям). */
   calls: number;
+  /** Ответ похож на JSON-контракт патчей, но не разобран (битый/оборванный JSON). */
+  malformed?: boolean;
+  /** Ответ пришёл оборванным посреди фразы — писать его вместо главы нельзя. */
+  truncatedResponse?: boolean;
+}
+
+/** Похож ли сырой ответ на JSON-контракт патчей, даже если он не разобрался. */
+function looksLikePatchPayload(raw: string): boolean {
+  const cleaned = raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/```\s*$/i, '')
+    .trim();
+  return cleaned.startsWith('{') || cleaned.startsWith('[');
 }
 
 /** Якорь в блоке ретрая: модель должна увидеть цитату, но не весь абзац. */
@@ -138,14 +153,17 @@ export async function runReviser(
   // Явный вход: автор нажал «Переписать целиком». Только он и переписывает.
   if (options?.mode === 'full') {
     const raw = await call(`${userPrompt}\n\n${FULL_REWRITE_BLOCK}`, false);
+    const text = sanitizeText(cleanGeneratedProse(raw), 'generate').text;
+    const truncatedResponse = !!text.trim() && !endsAtSentenceBoundary(text);
     return {
-      text: sanitizeText(cleanGeneratedProse(raw), 'generate').text,
+      text,
       applied: [],
       failed: [],
       aborted: false,
       rawText: true,
       truncated: false,
       calls: 1,
+      ...(truncatedResponse ? { truncatedResponse: true } : {}),
     };
   }
 
@@ -154,14 +172,31 @@ export async function runReviser(
   // Не контракт патчей — значит полный текст: свои промпты и внешние чаты
   // продолжают работать. Писать его или предложить — решает `revisionAccept`.
   if (!parsed) {
+    // Обрыв/битый JSON патч-ответа нельзя выдавать за «полный текст главы»:
+    // иначе в предложение попал бы мусор вроде `{"replacements":[...`.
+    if (looksLikePatchPayload(raw)) {
+      return {
+        text: chapterContent,
+        applied: [],
+        failed: [],
+        aborted: false,
+        rawText: false,
+        truncated: false,
+        calls: 1,
+        malformed: true,
+      };
+    }
+    const text = sanitizeText(cleanGeneratedProse(raw), 'generate').text;
+    const truncatedResponse = !!text.trim() && !endsAtSentenceBoundary(text);
     return {
-      text: sanitizeText(cleanGeneratedProse(raw), 'generate').text,
+      text,
       applied: [],
       failed: [],
       aborted: false,
       rawText: true,
       truncated: false,
       calls: 1,
+      ...(truncatedResponse ? { truncatedResponse: true } : {}),
     };
   }
 

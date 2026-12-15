@@ -120,6 +120,21 @@ describe('ревизия: ретрай вместо полной регенер�
     expect(result.failed[0].reason).toContain('не найдена');
   });
 
+  it('оборванный JSON патчей не превращается в «полный текст» главы', async () => {
+    const fetchMock = vi.fn(async () =>
+      providerOk('{"replacements":[{"find":"Тьма сгущалась","replace":"Тьма')
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await runReviser(makeBook(), 1, ORIGINAL, 'Слишком гладко.');
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(result.malformed).toBe(true);
+    expect(result.rawText).toBe(false);
+    // Исходник сохранён: вызывающий код не запишет обрывок в главу.
+    expect(result.text).toBe(ORIGINAL);
+  });
+
   it('явный mode: full — один вызов с блоком полного переписывания', async () => {
     const fetchMock = vi.fn(async () => providerOk('Переписанная глава целиком.'));
     vi.stubGlobal('fetch', fetchMock);

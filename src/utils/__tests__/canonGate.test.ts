@@ -81,7 +81,29 @@ describe('checkCanon', () => {
 
   it('ловит учреждение с номером, которого нет в каноне', () => {
     const issues = checkCanon('Он приложил служебную карточку школы № 147.', book());
-    expect(issues.some(issue => issue.code === 'institution-number')).toBe(true);
+    expect(issues.find(issue => issue.code === 'institution-number')?.severity).toBe('P1');
+  });
+
+  it('новичок без записи в Библии не блокируется: новое имя — не ошибка канона', () => {
+    const issues = checkCanon('Переплётчик Дорн вошёл в мастерскую.', book());
+    expect(issues.some(issue => issue.code === 'institution-number')).toBe(false);
+    expect(issues.some(issue => issue.severity === 'P0')).toBe(false);
+  });
+
+  it('погибший персонаж в кадре — критическое противоречие, но воспоминание не считается действием', () => {
+    const deadBook = book();
+    deadBook.entities.characters.push(
+      character({
+        id: 'char-3',
+        name: 'Иван Дорн',
+        fullName: 'Иван Дорн',
+        status: 'deceased',
+      })
+    );
+    const active = checkCanon('Иван вошёл в комнату и сказал правду.', deadBook);
+    expect(active.find(issue => issue.code === 'character-state')?.severity).toBe('P0');
+    const memory = checkCanon('В воспоминании Иван когда-то сказал правду.', deadBook);
+    expect(memory.some(issue => issue.code === 'character-state')).toBe(false);
   });
 
   it('ловит «Эвклид»', () => {
@@ -102,5 +124,24 @@ describe('buildCanonBlock', () => {
     expect(block).toContain('пап (Полина)');
     expect(block).toContain('11-Б');
     expect(block).toContain('Не использовать: код, сервер');
+  });
+
+  it('передаёт обязательства сюжетных линий в промпт', () => {
+    const withObligations = book();
+    withObligations.entities.plotLines = [
+      {
+        id: 'pl-1',
+        name: 'Тайна письма',
+        description: '',
+        status: 'in_progress',
+        mustAdvance: ['герой узнаёт о подделке'],
+        mustReveal: ['подпись принадлежит наставнику'],
+      },
+    ];
+    const block = buildCanonBlock(withObligations);
+    expect(block).toContain('Обязательства сюжетных линий');
+    expect(block).toContain('Тайна письма');
+    expect(block).toContain('продвинуть — герой узнаёт о подделке');
+    expect(block).toContain('раскрыть — подпись принадлежит наставнику');
   });
 });

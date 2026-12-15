@@ -162,6 +162,21 @@ export function clearPersistError(): void {
   notify();
 }
 
+/**
+ * Зафиксировать ошибку **синхронной** записи книги.
+ *
+ * Обычно сбой записи приходит из отложенной очереди драйвера, но сохранение
+ * может упасть раньше — до того, как что-либо попало в очередь (например,
+ * повреждённая запись главы останавливает запись книги целиком). Без этого
+ * сигнала индикатор показывал бы «Сохранено» после реально неудавшейся записи.
+ */
+export function reportCacheWriteError(error: unknown): void {
+  if (error === null || error === undefined) return;
+  if (lastError === error) return;
+  lastError = error;
+  notify();
+}
+
 /** Время последнего успешного сброса (для индикатора «Сохранено»). */
 export function getLastFlushAt(): number | null {
   return lastFlushAt;

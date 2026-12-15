@@ -12,6 +12,7 @@ export type CanonIssueCode =
   | 'patronymic-mismatch'
   | 'class-mismatch'
   | 'age-context'
+  | 'character-state'
   | 'forbidden-term'
   | 'latex-math'
   | 'spelling'
@@ -29,6 +30,7 @@ export const CANON_ISSUE_LABELS: Record<CanonIssueCode, string> = {
   'patronymic-mismatch': 'Отчество персонажа',
   'class-mismatch': 'Класс или статус',
   'age-context': 'Возраст',
+  'character-state': 'Состояние персонажа',
   'forbidden-term': 'Запрещённая лексика',
   'latex-math': 'Формула в тексте',
   spelling: 'Написание имени',
@@ -58,34 +60,74 @@ function characterShortName(character: Character): string {
   return character.name.trim().split(/\s+/)[0] || character.name.trim();
 }
 
-function checkPatronymics(text: string, characters: Character[]): CanonIssue[] {
+/** Уникальные имена через `|`: длинные раньше коротких, иначе короткое съест префикс. */
+function alternation(names: readonly string[]): string {
+  const unique = Array.from(new Set(names)).sort((a, b) => b.length - a.length);
+  return unique.map(escapeRegex).join('|');
+}
+
+/** Сгруппировать замечания по персонажу и вернуть в исходном порядке Библии. */
+function flattenByCharacter(perCharacter: CanonIssue[][]): CanonIssue[] {
   const issues: CanonIssue[] = [];
-  for (const character of characters) {
-    if (!character.patronymic?.trim()) continue;
+  for (const list of perCharacter) issues.push(...list);
+  return issues;
+}
+
+function checkPatronymics(text: string, characters: Character[]): CanonIssue[] {
+  type Candidate = { order: number; short: string; patronymic: string };
+  const candidates: Candidate[] = [];
+  characters.forEach(character => {
+    const patronymic = character.patronymic;
+    if (!patronymic?.trim()) return;
     const short = characterShortName(character);
-    if (!short || short.length < 2) continue;
-    const re = new RegExp(
-      `(?<![А-Яа-яЁё])${escapeRegex(short)}\\s+([А-ЯЁ][а-яё]+(?:ович|евич|ич|овна|евна|ична|инична))(?![А-Яа-яЁё])`,
-      'g'
-    );
-    let match: RegExpExecArray | null;
-    while ((match = re.exec(text)) !== null) {
-      const seen = match[1];
-      if (normalize(seen) === normalize(character.patronymic)) continue;
-      issues.push({
+    if (!short || short.length < 2) return;
+    candidates.push({ order: candidates.length, short, patronymic });
+  });
+  if (candidates.length === 0) return [];
+
+  const byShort = new Map<string, Candidate[]>();
+  for (const candidate of candidates) {
+    const list = byShort.get(candidate.short);
+    if (list) list.push(candidate);
+    else byShort.set(candidate.short, [candidate]);
+  }
+  const re = new RegExp(
+    `(?<![А-Яа-яЁё])(${alternation([...byShort.keys()])})\\s+([А-ЯЁ][а-яё]+(?:ович|евич|ич|овна|евна|ична|инична))(?![А-Яа-яЁё])`,
+    'g'
+  );
+  const perCharacter: CanonIssue[][] = candidates.map(() => []);
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(text)) !== null) {
+    const short = match[1];
+    const seen = match[2];
+    for (const candidate of byShort.get(short) ?? []) {
+      if (normalize(seen) === normalize(candidate.patronymic)) continue;
+      perCharacter[candidate.order].push({
         code: 'patronymic-mismatch',
         severity: 'P0',
-        message: `Отчество «${seen}» не совпадает с каноном «${character.patronymic}» (${short}).`,
+        message: `Отчество «${seen}» не совпадает с каноном «${candidate.patronymic}» (${short}).`,
         quote: sentenceAround(text, match.index, match[0].length),
       });
     }
   }
-  return issues;
+  return flattenByCharacter(perCharacter);
 }
 
 function checkClasses(text: string, characters: Character[]): CanonIssue[] {
   const graded = characters.filter(character => character.grade || character.class);
   if (graded.length === 0) return [];
+  // Регулярки имён компилируются один раз, а не на каждое совпадение класса.
+  const matchers = graded
+    .map(character => {
+      const short = characterShortName(character);
+      return short
+        ? {
+            character,
+            re: new RegExp(`(?<![А-Яа-яЁё])${escapeRegex(short)}(?![А-Яа-яЁё])`, 'i'),
+          }
+        : null;
+    })
+    .filter((item): item is { character: Character; re: RegExp } => item !== null);
   const issues: CanonIssue[] = [];
   const re = /\d{1,2}\s*[-–]\s*[А-ЯЁ](?![А-Яа-яЁё])/g;
   let match: RegExpExecArray | null;
@@ -93,10 +135,7 @@ function checkClasses(text: string, characters: Character[]): CanonIssue[] {
     // Класс проверяем только рядом с персонажем, у которого класс задан:
     // иначе любое упоминание чужого класса в школе — ложное срабатывание.
     const window = text.slice(Math.max(0, match.index - 140), match.index + match[0].length + 140);
-    const owner = graded.find(character => {
-      const short = characterShortName(character);
-      return short && new RegExp(`(?<![А-Яа-яЁё])${escapeRegex(short)}(?![А-Яа-яЁё])`, 'i').test(window);
-    });
+    const owner = matchers.find(matcher => matcher.re.test(window))?.character;
     if (!owner) continue;
     const allowed = normalize(owner.grade || owner.class || '');
     if (normalize(match[0]) === allowed) continue;
@@ -110,22 +149,118 @@ function checkClasses(text: string, characters: Character[]): CanonIssue[] {
   return issues;
 }
 
+const CYRILLIC_LETTER = /[А-Яа-яЁё]/;
+const PRESCHOOL_MARKER = /садик|детский сад|ясли/g;
+
 function checkAgeContext(text: string, characters: Character[]): CanonIssue[] {
   const issues: CanonIssue[] = [];
+  if (!text) return issues;
+  // Один `toLowerCase` на весь текст и нативный `indexOf` на персонажа вместо
+  // отдельной регулярки по всей главе. Большая Библия (сотни персонажей с
+  // возрастом) раньше сканировала главу сотни раз — сотни миллисекунд на ввод.
+  const lowerText = text.toLowerCase();
+  // Окна «садика/яслей» ищем один раз: если их нет, проверять имена незачем.
+  const markerRanges = Array.from(lowerText.matchAll(PRESCHOOL_MARKER), match => {
+    const start = match.index ?? 0;
+    return { start, end: start + match[0].length };
+  });
+  if (markerRanges.length === 0) return issues;
+
   for (const character of characters) {
     if (typeof character.age !== 'number' || character.age < 7) continue;
     const short = characterShortName(character);
     if (!short) continue;
-    const re = new RegExp(`(?<![А-Яа-яЁё])${escapeRegex(short)}(?![А-Яа-яЁё])`, 'gi');
-    let match: RegExpExecArray | null;
-    while ((match = re.exec(text)) !== null) {
-      const window = text.slice(Math.max(0, match.index - 80), match.index + 120).toLowerCase();
-      if (!/садик|детский сад|ясли/.test(window)) continue;
+    const needle = short.toLowerCase();
+    let from = 0;
+    for (;;) {
+      const index = lowerText.indexOf(needle, from);
+      if (index < 0) break;
+      const before = index > 0 ? lowerText[index - 1] : '';
+      const afterIndex = index + needle.length;
+      const after = afterIndex < lowerText.length ? lowerText[afterIndex] : '';
+      if (CYRILLIC_LETTER.test(before) || CYRILLIC_LETTER.test(after)) {
+        from = index + 1;
+        continue;
+      }
+      const windowStart = Math.max(0, index - 80);
+      const windowEnd = index + 120;
+      const nearPreschool = markerRanges.some(
+        marker => marker.start >= windowStart && marker.end <= windowEnd
+      );
+      if (nearPreschool) {
+        issues.push({
+          code: 'age-context',
+          severity: 'P0',
+          message: `${short} — ${character.age} лет; «садик» противоречит возрасту.`,
+          quote: sentenceAround(text, index, short.length),
+        });
+      }
+      from = index + needle.length;
+    }
+  }
+  return issues;
+}
+
+/** Сильные глаголы действия: по ним видно, что персонаж действует в кадре. */
+const STRONG_ACTION_VERBS = [
+  'сказал', 'сказала', 'ответил', 'ответила', 'спросил', 'спросила',
+  'прошептал', 'прошептала', 'крикнул', 'крикнула', 'закричал', 'закричала',
+  'пошёл', 'пошел', 'пошла', 'пошли', 'пришёл', 'пришел', 'пришла', 'пришли',
+  'вошёл', 'вошел', 'вошла', 'вошли', 'вышел', 'вышла', 'вышли',
+  'побежал', 'побежала', 'шагнул', 'шагнула', 'бросился', 'бросилась',
+  'взял', 'взяла', 'схватил', 'схватила', 'ударил', 'ударила', 'убил', 'убила',
+  'открыл', 'открыла', 'закрыл', 'закрыла', 'поднял', 'подняла',
+];
+
+function sentenceSpans(text: string): Array<{ text: string; index: number }> {
+  const spans: Array<{ text: string; index: number }> = [];
+  const re = /[^.!?…\n]+[.!?…]*/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(text)) !== null) {
+    if (match[0].trim()) spans.push({ text: match[0].trim(), index: match.index });
+  }
+  return spans;
+}
+
+/**
+ * Мёртвый или пропавший персонаж не действует в кадре.
+ *
+ * Проверяем только сильные глаголы в том же предложении, что и имя: упоминание
+ * в воспоминании («Иван когда-то сказал») без маркеров флешбэка может дать
+ * ложное срабатывание, поэтому это предупреждение с точной цитатой, а для
+ * погибшего — P0: канон прямо противоречит действию.
+ */
+function checkCharacterState(text: string, characters: Character[]): CanonIssue[] {
+  const issues: CanonIssue[] = [];
+  const actionable = characters.filter(
+    character => character.status === 'deceased' || character.status === 'lost'
+  );
+  if (actionable.length === 0) return [];
+  for (const sentence of sentenceSpans(text)) {
+    const lower = sentence.text.toLowerCase();
+    const verb = STRONG_ACTION_VERBS.find(item => {
+      const re = new RegExp(`(?<![а-яё])${item}(?![а-яё])`, 'i');
+      return re.test(lower);
+    });
+    if (!verb) continue;
+    for (const character of actionable) {
+      const short = characterShortName(character);
+      if (!short) continue;
+      const nameRe = new RegExp(`(?<![А-Яа-яЁё])${escapeRegex(short)}(?![А-Яа-яЁё])`, 'i');
+      if (!nameRe.test(sentence.text)) continue;
+      // Внутри флешбэка/воспоминания действие возможно: не блокируем явную
+      // оговорку. Проверка намеренно мягкая, чтобы не спорить с прозой.
+      if (/вспомнил|вспомнила|воспомина|когда-то|раньше|флешбэк|во сне/i.test(sentence.text)) {
+        continue;
+      }
+      const deceased = character.status === 'deceased';
       issues.push({
-        code: 'age-context',
-        severity: 'P0',
-        message: `${short} — ${character.age} лет; «садик» противоречит возрасту.`,
-        quote: sentenceAround(text, match.index, match[0].length),
+        code: 'character-state',
+        severity: deceased ? 'P0' : 'P1',
+        message: deceased
+          ? `Погибший персонаж «${character.name}» действует в тексте («${verb}»).`
+          : `Пропавший персонаж «${character.name}» действует в тексте («${verb}»).`,
+        quote: sentence.text.slice(0, 320),
       });
     }
   }
@@ -233,6 +368,7 @@ export function checkCanon(text: string, book: Book): CanonIssue[] {
     ...checkPatronymics(text, characters),
     ...checkClasses(text, characters),
     ...checkAgeContext(text, characters),
+    ...checkCharacterState(text, characters),
     ...checkLatex(text),
     ...checkForbiddenTerms(text, book),
     ...checkInstitutionNumbers(text, book),
@@ -274,6 +410,18 @@ export function buildCanonBlock(book: Book): string {
 
   if (canon?.facts?.length) {
     lines.push(`Жёсткие факты: ${canon.facts.join('; ')}.`);
+  }
+  const lineObligations = (book.entities?.plotLines ?? []).filter(
+    line => (line.mustAdvance?.length ?? 0) > 0 || (line.mustReveal?.length ?? 0) > 0
+  );
+  if (lineObligations.length > 0) {
+    lines.push('Обязательства сюжетных линий:');
+    for (const line of lineObligations) {
+      const parts: string[] = [];
+      if (line.mustAdvance?.length) parts.push(`продвинуть — ${line.mustAdvance.join('; ')}`);
+      if (line.mustReveal?.length) parts.push(`раскрыть — ${line.mustReveal.join('; ')}`);
+      lines.push(`- ${line.name}: ${parts.join('; ')}.`);
+    }
   }
   if (canon?.lexicon?.ban?.length) {
     lines.push(`Не использовать: ${canon.lexicon.ban.join(', ')}.`);

@@ -8,6 +8,7 @@ import { getErrorMessage } from './errors';
 import type { LocalDiagnosticFixId } from './localDiagnosticFixes';
 import { localModelEndpoints, mixedContentWarning, normalizeLocalBase } from './localLlm';
 import { probeLocalModel } from './modelLatencyProbe';
+import { redactText } from './redact';
 
 /**
  * Диагностика локального сервера — таблица решений, а не набор try/catch.
@@ -57,7 +58,9 @@ function makeStep(
   detail: string,
   fixId: LocalDiagnosticFixId | null = null
 ): LocalDiagnosticStep {
-  return { id, title, status, detail, fixId };
+  // Отчёт диагностики можно скопировать в issue: ни адрес с параметром
+  // `api_key`, ни текст ошибки провайдера не должны унести секрет с собой.
+  return { id, title, status, detail: redactText(detail), fixId };
 }
 
 function worstStatus(steps: LocalDiagnosticStep[]): LocalDiagnosticStatus {
@@ -246,5 +249,5 @@ export async function diagnoseLocalEndpoint(params: {
   const chatStep = await checkChat(baseUrl, model, reachable.step.status === 'ok');
 
   const steps = [urlStep, protocolStep, reachable.step, modelsStep, chatStep];
-  return { baseUrl, model, status: worstStatus(steps), steps };
+  return { baseUrl: redactText(baseUrl), model, status: worstStatus(steps), steps };
 }

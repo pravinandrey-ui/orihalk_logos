@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   browserFolderChannel,
+  folderBookUpdatedAt,
   folderLabelFor,
   mirrorFileNameFrom,
   mirrorFileNames,
@@ -57,10 +58,16 @@ function fakeDirectory(name = 'dir', options: FakeOptions = {}): FakeDir {
       dirs.set(child, created);
       return created.handle;
     },
-    async getFileHandle(fileName) {
+    async getFileHandle(fileName, fileOptions) {
+      if (fileOptions?.create !== true && !files.has(fileName)) {
+        throw Object.assign(new Error('нет файла'), { name: 'NotFoundError' });
+      }
       const file: MirrorFileHandle = {
         name: fileName,
         kind: 'file',
+        async getFile() {
+          return { text: async () => files.get(fileName) ?? '' };
+        },
         async createWritable(): Promise<MirrorWritable> {
           let buffer = files.get(fileName) ?? '';
           return {
@@ -192,17 +199,31 @@ describe('writeFileAtomic', () => {
   });
 });
 
+describe('folderBookUpdatedAt', () => {
+  it('читает время и из конверта, и из сырого документа', () => {
+    expect(folderBookUpdatedAt(JSON.stringify({ book: { updatedAt: 12 } }))).toBe(12);
+    expect(folderBookUpdatedAt(JSON.stringify({ updatedAt: 9 }))).toBe(9);
+  });
+
+  it('битый или безымянный файл — null', () => {
+    expect(folderBookUpdatedAt('{')).toBeNull();
+    expect(folderBookUpdatedAt('{}')).toBeNull();
+    expect(folderBookUpdatedAt(null)).toBeNull();
+  });
+});
+
 describe('writeMirrorFiles', () => {
   const files = {
     names: mirrorFileNames(fakeBook()),
     bookJson: '{"book":true}',
     metaJson: '{"meta":true}',
+    bookUpdatedAt: 1_000,
   };
 
   it('пишет документ и шапку в каталог книги OPFS', async () => {
     const root = fakeDirectory('orichalc-logos');
     const result = await writeMirrorFiles({ opfs: root.handle, folder: null }, files);
-    expect(result).toEqual({ opfs: true, folder: false });
+    expect(result).toEqual({ opfs: true, folder: false, folderConflict: false });
     expect(root.dirs.get('book-1')?.files.get('book.json')).toBe('{"book":true}');
     expect(root.dirs.get('book-1')?.files.get('meta.json')).toBe('{"meta":true}');
   });
@@ -214,8 +235,55 @@ describe('writeMirrorFiles', () => {
       { opfs: root.handle, folder: browserFolderChannel(folder.handle) },
       files
     );
-    expect(result).toEqual({ opfs: true, folder: true });
+    expect(result).toEqual({ opfs: true, folder: true, folderConflict: false });
     expect(folder.files.get('Рукопись часть 1 (book-1).json')).toBe('{"book":true}');
+  });
+
+  it('не затирает более новую версию в папке и честно называет конфликт', async () => {
+    const root = fakeDirectory('orichalc-logos');
+    const folder = fakeDirectory('Орихалк Логос');
+    const name = 'Рукопись часть 1 (book-1).json';
+    const external = JSON.stringify({ book: { id: 'book-1', updatedAt: 2_000 } });
+    folder.files.set(name, external);
+
+    const result = await writeMirrorFiles(
+      { opfs: root.handle, folder: browserFolderChannel(folder.handle) },
+      files
+    );
+
+    expect(result).toEqual({ opfs: true, folder: false, folderConflict: true });
+    expect(folder.files.get(name)).toBe(external);
+    // OPFS — внутренняя копия, она обновляется независимо от конфликта папки.
+    expect(root.dirs.get('book-1')?.files.get('book.json')).toBe('{"book":true}');
+  });
+
+  it('пишет поверх более старой версии в папке', async () => {
+    const folder = fakeDirectory('Орихалк Логос');
+    folder.files.set(
+      'Рукопись часть 1 (book-1).json',
+      JSON.stringify({ book: { id: 'book-1', updatedAt: 500 } })
+    );
+
+    const result = await writeMirrorFiles(
+      { opfs: null, folder: browserFolderChannel(folder.handle) },
+      files
+    );
+
+    expect(result).toEqual({ opfs: false, folder: true, folderConflict: false });
+    expect(folder.files.get('Рукопись часть 1 (book-1).json')).toBe('{"book":true}');
+  });
+
+  it('не перезаписывает нечитаемый файл папки', async () => {
+    const folder = fakeDirectory('Орихалк Логос');
+    folder.files.set('Рукопись часть 1 (book-1).json', 'битый JSON');
+
+    const result = await writeMirrorFiles(
+      { opfs: null, folder: browserFolderChannel(folder.handle) },
+      files
+    );
+
+    expect(result).toEqual({ opfs: false, folder: false, folderConflict: true });
+    expect(folder.files.get('Рукопись часть 1 (book-1).json')).toBe('битый JSON');
   });
 
   it('отказ папки не отменяет зеркало в OPFS', async () => {
@@ -230,7 +298,7 @@ describe('writeMirrorFiles', () => {
     const result = await writeMirrorFiles({ opfs: root.handle, folder: broken }, files, error =>
       errors.push(error)
     );
-    expect(result).toEqual({ opfs: true, folder: false });
+    expect(result).toEqual({ opfs: true, folder: false, folderConflict: false });
     expect(errors).toHaveLength(1);
   });
 

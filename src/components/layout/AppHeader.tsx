@@ -224,7 +224,9 @@ const AppHeaderComponent: React.FC<AppHeaderProps> = ({
                   'relative h-9 w-9 rounded-full flex items-center justify-center text-xs font-semibold shadow-sm transition-transform hover:scale-[1.03]',
                   isKeyReady
                     ? 'bg-primary text-primary-foreground' // design-allow: аватар — индикатор ключа, не состояние выбора
-                    : 'bg-muted-foreground/60 text-background dark:bg-muted-foreground/30 dark:text-foreground'
+                    : // Буква названия — текст, а не декорация: полупрозрачная
+                      // заливка давала ~2.4:1 на светлом фоне (ниже AA 4.5:1).
+                      'bg-muted-foreground text-background dark:bg-muted-foreground/30 dark:text-foreground'
                 )}
               >
                 {(bookTitle?.[0] || 'A').toUpperCase()}

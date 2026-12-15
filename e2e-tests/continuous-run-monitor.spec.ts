@@ -81,9 +81,9 @@ test('окно прогона открывается само, сворачив�
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toContainText('Ночная смена');
 
-  // Глава 1 уже написана: «Текст» пропущен, глава при этом пройдена.
+  // Глава 1 уже написана: «Текст» закрыт до прогона, вызов не повторяется.
   await expect(rows.first()).toHaveAttribute('data-status', 'done');
-  await expect(rows.first().getByTestId('run-stage-text')).toHaveAttribute('data-status', 'skipped');
+  await expect(rows.first().getByTestId('run-stage-text')).toHaveAttribute('data-status', 'done');
 
   // Прогон дошёл до паузы между главами — окно говорит, чего он ждёт.
   await expect(monitor).toContainText('Глава 1 готова');

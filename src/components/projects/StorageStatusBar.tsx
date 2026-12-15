@@ -107,6 +107,7 @@ export const StorageStatusBar: React.FC<StorageStatusBarProps> = ({
     hasFolder: mirror.folder.hasHandle,
     needsPermission: mirror.needsPermission,
     folderWritten: mirror.snapshot.folderWritten,
+    folderConflict: mirror.snapshot.folderConflict,
   });
 
   return (

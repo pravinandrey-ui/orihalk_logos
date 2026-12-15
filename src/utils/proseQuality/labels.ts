@@ -22,6 +22,9 @@ export const PROSE_ISSUE_LABELS: Record<ProseIssueKind, string> = {
   'tense-shift': 'Смена времени',
   'document-density': 'Канцелярщина',
   'short-reply-run': 'Рубленый диалог',
+  'monotone-syntax': 'Однообразный синтаксис',
+  'mechanical-contrast': 'Механическое противопоставление',
+  retelling: 'Пересказ вместо сцены',
 };
 
 /** Подпись по коду; неизвестный код остаётся собой, а не пустой строкой. */

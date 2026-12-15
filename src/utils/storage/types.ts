@@ -54,6 +54,12 @@ export type RecordStoreId = 'books' | 'chapters' | 'entities' | 'snapshots' | 'a
 export interface RecordStoreApi {
   /** Все записи одного store. */
   list(store: RecordStoreId): Promise<StorageEntry[]>;
+  /**
+   * Записи одной области (книги/главы) без чтения чужих записей store.
+   * Необязательный: фолбэк — отфильтровать `list(store)`. IndexedDB читает
+   * диапазон ключей, KV-эмуляция — только подходящие ключи.
+   */
+  listScope?(store: RecordStoreId, scopeKey: string): Promise<StorageEntry[]>;
   get(store: RecordStoreId, key: string): Promise<string | null>;
   getMany(store: RecordStoreId, keys: string[]): Promise<StorageEntry[]>;
   putMany(store: RecordStoreId, entries: StorageEntry[]): Promise<void>;

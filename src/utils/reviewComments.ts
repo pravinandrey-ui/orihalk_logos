@@ -25,13 +25,33 @@ function nextId(): string {
   return `rc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** Находит цитату в тексте: точное вхождение, затем — без ведущих пробелов. */
-function findQuote(content: string, quote: string, from = 0): number {
+/** Все вхождения цитаты в тексте (перекрытия не нужны). */
+function quoteOccurrences(content: string, quote: string): number[] {
   const needle = quote.trim();
-  if (!needle) return -1;
-  const exact = content.indexOf(needle, from);
-  if (exact >= 0) return exact;
-  return content.indexOf(needle, 0);
+  const found: number[] = [];
+  if (!needle) return found;
+  let from = 0;
+  while (from <= content.length) {
+    const at = content.indexOf(needle, from);
+    if (at < 0) break;
+    found.push(at);
+    from = at + Math.max(1, needle.length);
+  }
+  return found;
+}
+
+/**
+ * Ближайшее к подсказке вхождение. Повторяющаяся фраза в разных местах главы
+ * обязана дать два разных якоря для двух замечаний: без подсказки оба легли бы
+ * на первое вхождение, и правка одного места «применила» бы чужое замечание.
+ */
+function findQuote(content: string, quote: string, preferred = 0): number {
+  const positions = quoteOccurrences(content, quote);
+  if (positions.length === 0) return -1;
+  // Подсказка — «ищи не раньше этого места»: так второе замечание получает
+  // следующий повтор, а сдвинутое правкой — ближайший справа от старого якоря.
+  const forward = positions.find(at => at >= preferred);
+  return forward ?? positions[positions.length - 1];
 }
 
 /**
@@ -41,10 +61,12 @@ function findQuote(content: string, quote: string, from = 0): number {
 export function anchorReviewComment(
   content: string,
   input: NewReviewComment,
-  now = Date.now()
+  now = Date.now(),
+  /** Где автор уже видел эту цитату: разводит повторы по разным местам. */
+  preferred = 0
 ): ReviewComment {
   const quote = input.quote.trim().slice(0, MAX_COMMENT_QUOTE);
-  const at = findQuote(content, quote);
+  const at = findQuote(content, quote, preferred);
   return {
     id: nextId(),
     quote,
@@ -71,7 +93,9 @@ export function rebaseReviewComment(content: string, comment: ReviewComment): Re
   if (current === quote) {
     return comment.orphaned ? { ...comment, orphaned: false } : comment;
   }
-  const at = findQuote(content, quote);
+  // Ориентир — старый якорь: если фраза повторяется, комментарий возвращается
+  // на своё место, а не прыгает к первому совпадению в главе.
+  const at = findQuote(content, quote, comment.start);
   if (at < 0) return { ...comment, orphaned: true };
   return { ...comment, start: at, end: at + quote.length, orphaned: false };
 }

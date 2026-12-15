@@ -78,10 +78,12 @@ export async function readChapterSnapshots(
     const api = getRecordApi();
     if (api) {
       try {
-        const all = await api.list('snapshots');
-        mergeRecords({
-          snapshots: all.filter(entry => keyInScope(entry.key, scopeKey)),
-        });
+        // Читаем только срезы этой главы: `list('snapshots')` тянул всю историю
+        // всех книг библиотеки, хотя диалогу нужна одна цепочка.
+        const entries = api.listScope
+          ? await api.listScope('snapshots', scopeKey)
+          : (await api.list('snapshots')).filter(entry => keyInScope(entry.key, scopeKey));
+        mergeRecords({ snapshots: entries });
       } catch {
         // Не помечаем цепочку загруженной: иначе «сбой чтения» навсегда стал бы
         // «журнала нет» и бэкап молча выгрузил бы только хвост.

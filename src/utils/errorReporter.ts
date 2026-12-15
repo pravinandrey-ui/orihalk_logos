@@ -1,5 +1,6 @@
 import { AppError, isAbortError, toAppError, type ErrorCode } from './appError';
 import { toUserMessage } from './appError';
+import { redactSecrets, redactText } from './redact';
 import { STORAGE_KEYS } from './storageKeys';
 import { showError } from './toast';
 
@@ -17,6 +18,10 @@ import { showError } from './toast';
  *
  * Журнал — кольцевой буфер на 50 записей в `sessionStorage`: переживает
  * перезагрузку, не занимает квоту основного хранилища и не уезжает в бэкап.
+ *
+ * Конфиденциальность: все три выхода — консоль, журнал и тост — проходят
+ * через `utils/redact`. Сырой `cause` в консоль не уходит: именно он чаще
+ * всего несёт заголовок `Authorization` или адрес с ключом в параметре.
  */
 
 export interface ErrorLogEntry {
@@ -56,7 +61,16 @@ function loadEntries(): ErrorLogEntry[] {
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(isLogEntry).slice(-MAX_ENTRIES);
+    // Записи старых сборок могли сохранить ключ до появления редакции —
+    // чистим и при чтении, а не только при записи.
+    return parsed
+      .filter(isLogEntry)
+      .slice(-MAX_ENTRIES)
+      .map(entry => ({
+        ...entry,
+        message: redactText(entry.message),
+        ...(entry.stack ? { stack: redactText(entry.stack) } : {}),
+      }));
   } catch {
     return [];
   }
@@ -88,7 +102,9 @@ function notify(): void {
 }
 
 function stackOf(error: unknown): string | undefined {
-  if (error instanceof Error && error.stack) return error.stack.split('\n').slice(0, 6).join('\n');
+  if (error instanceof Error && error.stack) {
+    return redactText(error.stack.split('\n').slice(0, 6).join('\n'));
+  }
   return undefined;
 }
 
@@ -112,13 +128,17 @@ export function reportError(
   const appError = toAppError(error);
   if (appError.code === 'aborted' || isAbortError(error)) return appError;
 
+  // Один безопасный текст на все выходы: журнал, консоль, тост, дедупликация.
+  const safeMessage = redactText(appError.userMessage);
+  const safeScope = redactText(scope);
+
   if (!options.quiet) {
     const now = Date.now();
     const previous = entries[entries.length - 1];
     const isDuplicate =
       previous &&
-      previous.scope === scope &&
-      previous.message === appError.userMessage &&
+      previous.scope === safeScope &&
+      previous.message === safeMessage &&
       now - previous.at < LOG_DEDUPE_MS;
 
     if (!isDuplicate) {
@@ -128,8 +148,8 @@ export function reportError(
           id: `${now}-${Math.random().toString(36).slice(2, 7)}`,
           at: now,
           code: appError.code,
-          message: appError.userMessage,
-          scope,
+          message: safeMessage,
+          scope: safeScope,
           stack: stackOf(error),
         },
       ];
@@ -139,10 +159,14 @@ export function reportError(
   }
 
   // Консоль — всегда: так ошибку видят и dev-инструменты, и e2e-стражи.
-  console.error(`[${scope}] ${appError.code}: ${appError.userMessage}`, appError.cause ?? error);
+  // Причина проходит редакцию целиком: в ней могут быть headers и URL с ключом.
+  console.error(
+    `[${safeScope}] ${appError.code}: ${safeMessage}`,
+    redactSecrets(appError.cause ?? error)
+  );
 
   if (!options.silent) {
-    const message = toUserMessage(error);
+    const message = redactText(toUserMessage(error));
     const now = Date.now();
     if (!lastToast || lastToast.message !== message || now - lastToast.at > TOAST_THROTTLE_MS) {
       lastToast = { message, at: now };

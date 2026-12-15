@@ -724,6 +724,73 @@ export interface ShortReplyRun {
  * диалог, который модель выдаёт за динамику. Считаем реплики, начинающиеся с
  * тире, по строкам.
  */
+/**
+ * Однообразный синтаксис: предложения почти одной длины. Считаем коэффициент
+ * вариации длины (std / mean) — это устойчивее абсолютных слов, но требует
+ * минимум шести предложений, чтобы не срабатывать на коротком отрывке.
+ */
+export function findMonotoneSyntax(
+  text: string,
+  maxVariation = 0.24
+): ProseLocation | null {
+  const sentences = splitSentences(text);
+  if (sentences.length < 6) return null;
+  const lengths = sentences.map(sentence => tokenizeWords(sentence).length);
+  const meaningful = lengths.filter(length => length > 0);
+  if (meaningful.length < 6) return null;
+  const mean = meaningful.reduce((sum, length) => sum + length, 0) / meaningful.length;
+  if (mean < 4) return null;
+  const variance =
+    meaningful.reduce((sum, length) => sum + (length - mean) ** 2, 0) / meaningful.length;
+  const variation = Math.sqrt(variance) / mean;
+  if (variation >= maxVariation) return null;
+  const first = sentences[0];
+  const second = sentences[1];
+  const quote = `${first} ${second}`.trim();
+  const start = text.indexOf(first);
+  return { quote, start: Math.max(0, start), end: Math.min(text.length, start + quote.length) };
+}
+
+const MECHANICAL_CONTRAST_RE =
+  /(?<![\p{L}\p{M}])(?:не\s+(?:просто|только)\s+[^.!?;\n]{2,80},?\s+(?:а|но)\s+|это\s+не\s+[^.!?;\n]{2,60},?\s+(?:а|—)\s+)/giu;
+
+/** Механические противопоставления — узнаваемый шаблон «не X, а Y». */
+export function findMechanicalContrasts(text: string): ProseLocation[] {
+  const found: ProseLocation[] = [];
+  for (const match of text.matchAll(MECHANICAL_CONTRAST_RE)) {
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    found.push({ quote: match[0].trim(), start, end });
+  }
+  return found;
+}
+
+const RETELLING_MARKER_RE =
+  /(?:понял[аи]?,?\s+что|осознал[аи]?,?\s+что|вспомнил[аи]?,?\s+что|оказалось,?\s+что|как\s+выяснилось|в\s+итоге|таким\s+образом|после\s+этого|вскоре|впоследствии|события\s+развивались|затем\s+он|затем\s+она|он\s+рассказал|она\s+рассказала)/giu;
+
+/**
+ * Пересказ вместо сцены: глава сообщает итоги («он понял, что…», «вскоре…»),
+ * а не показывает действие. Сигнал детерминированный и мягкий: несколько
+ * tell-маркеров при полном отсутствии прямой речи и достаточном объёме.
+ */
+export function findRetelling(
+  text: string,
+  markersThreshold = 4,
+  minWords = 30
+): ProseLocation | null {
+  if (countWords(text) < minWords) return null;
+  const dialogueLines = text.split('\n').filter(line => /^\s*[—–-]\s*/.test(line));
+  if (dialogueLines.length > 0) return null;
+  const matches = [...text.matchAll(RETELLING_MARKER_RE)];
+  if (matches.length < markersThreshold) return null;
+  const first = matches[0];
+  const start = first.index ?? 0;
+  const spans = splitSentencesWithOffsets(text);
+  const sentence = spans.find(span => start >= span.start && start <= span.end) ?? spans[0];
+  if (!sentence) return null;
+  return { quote: sentence.text, start: sentence.start, end: sentence.end };
+}
+
 export function findShortReplyRuns(text: string, thresholdWords = 5): ShortReplyRun[] {
   const lines = text.split('\n');
   const runs: ShortReplyRun[] = [];

@@ -33,7 +33,12 @@ export interface MirrorQueueIo {
    * папка есть, но файл в неё не лёг. Разница видна в плашке, поэтому она
    * возвращается наружу, а не тонет в одной булевой «получилось».
    */
-  write(files: MirrorFiles): Promise<{ opfs: boolean; folder: boolean | null }>;
+  write(files: MirrorFiles): Promise<{
+    opfs: boolean;
+    folder: boolean | null;
+    /** В папке автора найдена более свежая версия — файл не тронут. */
+    folderConflict?: boolean;
+  }>;
   now?(): number;
   throttleMs?: number;
 }
@@ -49,6 +54,7 @@ const EMPTY_SNAPSHOT: MirrorSnapshot = {
   error: null,
   lastReason: null,
   folderWritten: null,
+  folderConflict: false,
 };
 
 let io: MirrorQueueIo | null = null;
@@ -100,9 +106,11 @@ export function configureMirrorQueue(next: MirrorQueueIo | null): void {
     notify();
     return;
   }
-  if (!next.supported()) setSnapshot({ state: 'unsupported', error: null, folderWritten: null });
-  else if (!next.enabled()) setSnapshot({ state: 'off', error: null, folderWritten: null });
-  else setSnapshot({ state: 'idle', error: null, folderWritten: null });
+  if (!next.supported())
+    setSnapshot({ state: 'unsupported', error: null, folderWritten: null, folderConflict: false });
+  else if (!next.enabled())
+    setSnapshot({ state: 'off', error: null, folderWritten: null, folderConflict: false });
+  else setSnapshot({ state: 'idle', error: null, folderWritten: null, folderConflict: false });
 }
 
 async function writeBook(bookId: string, reason: string): Promise<void> {
@@ -134,6 +142,7 @@ async function writeBook(bookId: string, reason: string): Promise<void> {
       lastReason: reason,
       // `false` — папка была, но файл не лёг: плашка скажет это отдельно от OPFS.
       folderWritten: result.folder,
+      folderConflict: result.folderConflict ?? false,
     });
   } catch (error) {
     const appError = reportError(error, 'storage:mirror', { silent: true });
@@ -142,6 +151,7 @@ async function writeBook(bookId: string, reason: string): Promise<void> {
       error: appError.userMessage,
       lastReason: reason,
       folderWritten: null,
+      folderConflict: false,
     });
   }
 }

@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { DebugProbe } from '../types/debugProbe';
 import { reportError } from '../utils/errorReporter';
 import { errorMessage } from '../utils/jsonValue';
+import { redactText } from '../utils/redact';
 import { showError } from '../utils/toast';
 
 /**
@@ -65,7 +66,9 @@ export const useDebugProbesStore = create<DebugProbesState>((set, get) => ({
       // Проба остаётся в очереди: решение автора не потеряно, а причина отказа
       // видна тостом и в журнале ошибок.
       reportError(error, `modelDebug.apply.${probe.agentId}`);
-      showError(`Проба не применилась: ${errorMessage(error, 'неизвестная ошибка')}`);
+      // Причина приходит из ответа провайдера: в тексте может быть ключ из
+      // заголовка или адрес с параметром. В тост уходит только очищенный текст.
+      showError(`Проба не применилась: ${redactText(errorMessage(error, 'неизвестная ошибка'))}`);
     }
   },
 

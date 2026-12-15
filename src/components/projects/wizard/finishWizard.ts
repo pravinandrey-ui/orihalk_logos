@@ -288,7 +288,9 @@ export async function finishWizard(ctx: WizardFinishContext): Promise<void> {
       });
     }
     if (hasOutline && structure.outline && ctx.kind !== 'collection') {
-      useBookStore.getState().applyBookOutline(structure.outline);
+      useBookStore
+        .getState()
+        .applyBookOutline(structure.outline, structure.acts ?? undefined);
     }
 
     // Пайплайн книги нужен только при реальных отличиях от глобального пресета

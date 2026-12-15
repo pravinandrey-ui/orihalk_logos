@@ -27,6 +27,7 @@ function payload(bookId = 'b1'): MirrorFiles {
     names: { bookDir: bookId, bookFile: 'book.json', metaFile: 'meta.json', folderFile: 'b.json' },
     bookJson: '{}',
     metaJson: '{}',
+    bookUpdatedAt: 1_000,
   };
 }
 
@@ -214,6 +215,21 @@ describe('честные состояния вместо тихой работы
     // OPFS записал — это не ошибка, но в папку файл не лёг, и это сказано полем.
     expect(snapshot.state).toBe('idle');
     expect(snapshot.folderWritten).toBe(false);
+    expect(snapshot.folderConflict).toBe(false);
+  });
+
+  it('конфликт версии в папке доходит до снимка состояния', async () => {
+    const { io } = setup({
+      write: async () => ({ opfs: true, folder: false, folderConflict: true }),
+    });
+    configureMirrorQueue(io);
+    requestMirror('b1', 'edit');
+    await vi.advanceTimersByTimeAsync(MIRROR_THROTTLE_MS);
+
+    const snapshot = getMirrorSnapshot();
+    expect(snapshot.state).toBe('idle');
+    expect(snapshot.folderWritten).toBe(false);
+    expect(snapshot.folderConflict).toBe(true);
   });
 
   it('без папки folderWritten остаётся null: писать было некуда', async () => {

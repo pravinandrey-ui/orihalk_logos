@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validatePipeline } from '../pipelineValidation';
+import { validateContinuousPipeline, validatePipeline } from '../pipelineValidation';
 import type { AgentConfig } from '../../types/agent';
 import type { Book } from '../../types/book';
 import type { PipelineStage } from '../../types/pipeline';
@@ -338,5 +338,102 @@ describe('маршрут модели этапа', () => {
         ...healthy,
       ])
     ).toContain('work-before-prose');
+  });
+});
+
+describe('совместимость входа/выхода и каналы', () => {
+  it('ловит расхождение формата встроенного агента с его контрактом', () => {
+    const broken = { ...configs, writer: config({ id: 'writer', responseFormat: 'json' }) };
+    const health = validatePipeline(healthy, broken);
+    const issue = health.issues.find(item => item.code === 'builtin-contract-mismatch');
+    expect(issue?.severity).toBe('error');
+    expect(issue?.stageId).toBe('t');
+  });
+
+  it('объявляет авто-канал: API или чат решается по ключу', () => {
+    const stages = healthy.map(item => ({ ...item, mode: 'auto' as const }));
+    const issue = validatePipeline(stages, configs).issues.find(
+      item => item.code === 'auto-channel-conditional'
+    );
+    expect(issue?.severity).toBe('info');
+  });
+
+  it('не шумит на каждый API-этап без ключа: отсутствие ключа показывает гейт прогона', () => {
+    const apiStages = healthy.map(item => ({ ...item, mode: 'api' as const }));
+    const noKey = validatePipeline(apiStages, configs, null, undefined, {
+      hasApiKey: () => false,
+    });
+    expect(noKey.issues.map(item => item.code)).not.toContain('api-stage-no-key');
+    expect(noKey.errors).toBe(0);
+  });
+
+  it('ручной канал не требует ключа', () => {
+    const manual = healthy.map(item => ({ ...item, mode: 'external' as const }));
+    const health = validatePipeline(manual, configs, null, undefined, {
+      hasApiKey: () => false,
+    });
+    expect(health.issues.map(item => item.code)).not.toContain('api-stage-no-key');
+  });
+
+  it('предупреждает о принудительном API-канале книги без ключа', () => {
+    const book = { generationConfig: { channel: 'api' } } as unknown as Book;
+    const issue = validatePipeline(healthy, configs, book, undefined, {
+      hasApiKey: () => false,
+    }).issues.find(item => item.code === 'run-channel-no-key');
+    expect(issue?.severity).toBe('warning');
+  });
+});
+
+describe('гейт непрерывной генерации', () => {
+  const options = { hasApiKey: () => true };
+
+  it('пропускает полноценный контур', () => {
+    const full = [healthy[0], healthy[1], stage({ id: 'c', agentId: 'critic', kind: 'analysis', label: 'Критика' }), healthy[2]];
+    const health = validateContinuousPipeline(full, configs, null, undefined, options);
+    expect(health.errors).toBe(0);
+    expect(health.ok).toBe(true);
+  });
+
+  it('запрещает контур без текста и пустой контур', () => {
+    const noProse = validateContinuousPipeline(
+      [healthy[0], healthy[2]],
+      configs,
+      null,
+      undefined,
+      options
+    );
+    expect(noProse.issues.map(item => item.code)).toContain('continuous-no-prose');
+    expect(noProse.errors).toBeGreaterThan(0);
+
+    const empty = validateContinuousPipeline([], configs, null, undefined, options);
+    expect(empty.issues.map(item => item.code)).toContain('continuous-empty-contour');
+    expect(empty.errors).toBeGreaterThan(0);
+  });
+
+  it('не блокирует text-only контур из-за отсутствия плана', () => {
+    const textOnly = [healthy[1], healthy[2]];
+    const health = validateContinuousPipeline(textOnly, configs, null, undefined, options);
+    expect(health.issues.map(item => item.code)).toContain('no-plan-stage');
+    expect(
+      health.issues.find(item => item.code === 'no-plan-stage')?.severity
+    ).toBe('warning');
+    expect(health.errors).toBe(0);
+  });
+
+  it('предупреждает об усечённом контуре без проверок и Библии', () => {
+    const thin = validateContinuousPipeline([healthy[1]], configs, null, undefined, options);
+    const codes = thin.issues.map(item => item.code);
+    expect(codes).toContain('continuous-no-review');
+    expect(codes).toContain('continuous-no-world');
+    expect(thin.errors).toBe(0);
+  });
+
+  it('не даёт запустить принудительный API без ключа', () => {
+    const book = { generationConfig: { channel: 'api' } } as unknown as Book;
+    const health = validateContinuousPipeline(healthy, configs, book, undefined, {
+      hasApiKey: () => false,
+    });
+    expect(health.issues.map(item => item.code)).toContain('continuous-forced-api-no-key');
+    expect(health.errors).toBeGreaterThan(0);
   });
 });

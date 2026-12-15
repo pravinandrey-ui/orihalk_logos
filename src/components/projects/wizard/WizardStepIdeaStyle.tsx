@@ -12,6 +12,7 @@ import { WizardTile, WizardTileGrid } from './WizardTile';
 import { WizardTileNote } from './WizardTileNote';
 import { WizardToneTile } from './WizardToneTile';
 import { WizardWarningsTile } from './WizardWarningsTile';
+import { WizardAiDisclaimer } from './WizardAiDisclaimer';
 import { statusOf } from './wizardStatus';
 import { Input } from '../../ui/input';
 import { Textarea } from '../../ui/textarea';
@@ -340,6 +341,8 @@ export const WizardStepIdeaStyle: FC<WizardStepIdeaStyleProps> = ({
       </WizardTileGrid>
 
       <WizardSummaryLine items={summaryItems} />
+
+      <WizardAiDisclaimer />
 
       <p className="flex items-center gap-1.5 text-2xs text-muted-foreground">
         <Wrench className="h-3 w-3" />

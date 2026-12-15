@@ -44,12 +44,16 @@ export interface MirrorFiles {
   names: MirrorFileNames;
   bookJson: string;
   metaJson: string;
+  /** Время последней правки локальной книги — для проверки свежести папки. */
+  bookUpdatedAt: number;
 }
 
 /** Куда удалось записать: `false` — место недоступно, а не «не пробовали». */
-interface MirrorWriteResult {
+export interface MirrorWriteResult {
   opfs: boolean;
   folder: boolean;
+  /** В папке более новая версия: файл не перезаписан. */
+  folderConflict: boolean;
 }
 
 /** Куда писать. `null` — места нет (OPFS недоступен, папка не выбрана). */
@@ -214,12 +218,35 @@ async function openBookDir(
 }
 
 /**
+ * Время правки книги в файле папки. Принимает и конверт выгрузки, и «сырой»
+ * документ старых версий. `null` — файл нечитаем или времени в нём нет.
+ */
+export function folderBookUpdatedAt(text: string | null): number | null {
+  if (!text) return null;
+  try {
+    const parsed = JSON.parse(text) as {
+      book?: { updatedAt?: unknown };
+      updatedAt?: unknown;
+    } | null;
+    const value = parsed?.book?.updatedAt ?? parsed?.updatedAt;
+    return typeof value === 'number' && Number.isFinite(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Записать зеркало в оба места.
  *
  * Ошибка OPFS пробрасывается: это основная защита рукописи, и очередь обязана
  * показать её в плашке. Ошибка папки автора — не повод считать зеркало
  * сломанным: она гасится в `reportError` вызывающего слоя, а `folder: false`
  * честно говорит, что в папку не записали.
+ *
+ * Перед записью в папку читается её файл. Если в нём более свежая версия книги
+ * (например, правка на другой машине или из облачной синхронизации), файл
+ * **не перезаписывается** — локальная рукопись при этом остаётся целой, а
+ * автор видит конфликт и решает его импортом. Нечитаемый файл тоже не трогаем.
  */
 export async function writeMirrorFiles(
   targets: MirrorWriteTargets,
@@ -228,6 +255,7 @@ export async function writeMirrorFiles(
 ): Promise<MirrorWriteResult> {
   let opfs = false;
   let folder = false;
+  let folderConflict = false;
 
   if (targets.opfs) {
     const bookDir = await openBookDir(targets.opfs, files.names.bookDir);
@@ -238,6 +266,17 @@ export async function writeMirrorFiles(
 
   if (targets.folder) {
     try {
+      let existing: string | null = null;
+      if (targets.folder.read) {
+        existing = await targets.folder.read(files.names.folderFile);
+      }
+      if (existing !== null) {
+        const externalAt = folderBookUpdatedAt(existing);
+        if (externalAt === null || externalAt > files.bookUpdatedAt) {
+          folderConflict = true;
+          return { opfs, folder, folderConflict };
+        }
+      }
       await targets.folder.write(files.names.folderFile, files.bookJson);
       folder = true;
     } catch (error) {
@@ -245,7 +284,7 @@ export async function writeMirrorFiles(
     }
   }
 
-  return { opfs, folder };
+  return { opfs, folder, folderConflict };
 }
 
 /** Корень зеркала в OPFS (создаётся по требованию). */
@@ -281,6 +320,20 @@ export function browserFolderChannel(picked: MirrorDirHandle): FolderChannel {
     async write(name, content) {
       const root = await openFolderRoot(picked);
       await writeFileAtomic(root, name, content);
+    },
+    async read(name) {
+      const root = await openFolderRoot(picked);
+      try {
+        const handle = await root.getFileHandle(name, { create: false });
+        const getFile = handle.getFile?.bind(handle);
+        if (!getFile) return null;
+        return await (await getFile()).text();
+      } catch (error) {
+        // Файла ещё нет — это норма. Другие отказы (нет разрешения, диск)
+        // пробрасываются: писать поверх непрочитанного файла нельзя.
+        if ((error as { name?: string })?.name === 'NotFoundError') return null;
+        throw error;
+      }
     },
     async remove(name) {
       const root = await openFolderRoot(picked);

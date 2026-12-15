@@ -25,7 +25,10 @@ import { hasStageRoute } from '../agents/runner/stageRunner';
 import { reportError } from '../utils/errorReporter';
 import { emptyResponseMessage, stageKindMismatchMessage } from '../data/errorMessages';
 import { AnalysisResult } from '../utils/revisionBrief';
-import { analysisPayloadPatchFromResults } from '../utils/chapterAnalysisPayload';
+import {
+  analysisPayloadPatchFromResults,
+  analysisResultsFromPayload,
+} from '../utils/chapterAnalysisPayload';
 import { runAnalysisFork } from './continuousAnalysisFork';
 import { pickWorldStage } from '../utils/pipelineRunGuards';
 import { runRevisionStage } from './continuousRevisionStage';
@@ -80,7 +83,8 @@ import {
 } from './continuousPauses';
 import { createPauseForCritique, maybePauseForCritique } from './continuousCritiquePause';
 import { createRequestQualityGate, createResumeQualityGate } from './continuousQualityGate';
-import { resolveRunStart } from './continuousStartPlan';
+import { resolveBookTargetChapter, resolveRunStart } from './continuousStartPlan';
+import { isStageDone } from '../utils/stageStatus';
 import type { RejectedDiffRecord, RevisionBrief } from '../types/revision';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { countLabel } from '../utils/pluralize';
@@ -155,6 +159,30 @@ function chaptersWord(count: number): string {
  * провайдера — это последняя граница, а не обычный сценарий.
  */
 const RUN_DEADLINE_MS = 8 * 60 * 60 * 1000;
+
+/**
+ * Сколько раз глава повторяется целиком после временного сбоя модели.
+ * Внутри одного вызова транспорта уже есть ограниченный повтор (`llmClient`),
+ * поэтому больше трёх попыток главы означало бы лавину платных запросов.
+ */
+export const MAX_CHAPTER_ATTEMPTS = 3;
+
+/** Пауза перед повтором главы, которая просыпается сразу по «Стоп». */
+function pauseBeforeChapterRetry(ms: number, stopped: () => boolean): Promise<void> {
+  return new Promise(resolve => {
+    let remaining = Math.max(0, ms);
+    const tick = () => {
+      if (stopped() || remaining <= 0) {
+        resolve();
+        return;
+      }
+      const slice = Math.min(100, remaining);
+      remaining -= slice;
+      globalThis.setTimeout(tick, slice);
+    };
+    tick();
+  });
+}
 
 /**
  * Канал прогона с учётом сегмента сессии.
@@ -400,6 +428,8 @@ export function useContinuousGeneration(
   const metaApiForRunRef = useRef(false);
   // Живое количество глав прогона: план финала может его увеличить.
   const totalRef = useRef(0);
+  // Установленная цель книги на старте прогона: граница, за которую не выходим.
+  const targetChapterRef = useRef(0);
   // Таймлайн глав × этапов — в сторе прогона (источник правды для монитора).
   // Адаптер оставлен, чтобы итерации цикла писали так же, как раньше.
   const timelineRef = {
@@ -602,35 +632,25 @@ export function useContinuousGeneration(
       channel: runChannel,
       chapterPlans,
       config,
-      runPlan,
     } = resolved.plan;
     const mode: GenerationMode =
       options?.mode ?? (config?.dependentMode ? 'dependent' : 'static');
     pauseBetweenChaptersRef.current = pauseBetweenChapters;
+    // Цель книги фиксируем на старте: за неё не выходим ни главами цикла, ни
+    // авто-продолжением после финализатора.
+    targetChapterRef.current = resolveBookTargetChapter(book);
 
-    // Готовые планы применяем заранее (для статичного сценария книги).
+    // Готовые планы применяем заранее (для статичного сценария книги), но не
+    // создаём главы сверх установленной цели.
     if (chapterPlans.length > 0) {
       const store = useBookStore.getState();
       for (const item of chapterPlans) {
+        if (item.number < 1 || item.number > targetChapterRef.current) continue;
         const chapter =
           store.currentBook?.chapters.find(ch => ch.number === item.number) ||
           store.addChapter(`Глава ${item.number}`);
         if (chapter) store.updateChapterPlan(chapter.id, item.plan);
       }
-    }
-
-    // Страховка для любых программных вызовов (сценарий книги, автозапуск из
-    // мастера): прогон длиннее остатка до финала расширяет цель книги, иначе
-    // финализация сработает через одну главу от старой цели.
-    if (runPlan.overrun && runPlan.extendTargetTo !== null) {
-      useBookStore.getState().updateGenerationConfig({
-        ...(config ?? {
-          steps: ['plan', 'text', 'critique', 'revision', 'world'],
-          targetChapterCount: runPlan.target,
-          pauseBetweenChapters: true,
-        }),
-        targetChapterCount: runPlan.extendTargetTo,
-      });
     }
 
     runningRef.current = true;
@@ -652,16 +672,18 @@ export function useContinuousGeneration(
     // Жёсткий лимит токенов — этого прогона, не привычка устройства.
     useRunStore.getState().setRunTokenLimit(options?.stopTokens ?? null);
     planAskedRef.current.clear();
-    // Живое число глав: план финала может его увеличить по ходу прогона.
-    totalRef.current = chaptersToGenerate;
+    // Живое число глав: план финала может его увеличить по ходу прогона, но
+    // не дальше установленной цели книги.
+    const maxRunChapters = Math.max(0, targetChapterRef.current - startNumber + 1);
+    totalRef.current = Math.min(chaptersToGenerate, maxRunChapters);
+    const initialChapters = createRunTimeline({
+      startNumber,
+      chaptersToGenerate: totalRef.current,
+      stages,
+    });
     pauses.clearAll();
     // Старт прогона: флаг, таймлайн и время начала — одним переходом стора.
-    useRunStore
-      .getState()
-      .beginRun(
-        createRunTimeline({ startNumber, chaptersToGenerate, stages }),
-        Date.now()
-      );
+    useRunStore.getState().beginRun(initialChapters, Date.now());
 
     // Последняя граница: прогон не должен висеть бесконечно из-за серии
     // ретраев/фолбэков. `stop` прерывает и активный запрос.
@@ -699,6 +721,16 @@ export function useContinuousGeneration(
 
           const chapterNumber = startNumber + i;
           const chapterIndex = i + 1;
+          // Жёсткая граница цели книги: даже если план финала или диалог
+          // попытались растянуть прогон, лишняя глава не создаётся.
+          if (chapterNumber > targetChapterRef.current) {
+            pushRunEvent({
+              kind: 'warning',
+              text: `Прогон остановлен: глава ${chapterNumber} была бы сверх цели книги (${targetChapterRef.current}).`,
+              chapterNumber,
+            });
+            break;
+          }
           timelineRef.current = markChapterRunning(timelineRef.current, chapterNumber);
           setChapterProgress(chapterNumber, chapterIndex, completed);
 
@@ -733,7 +765,7 @@ export function useContinuousGeneration(
           }
 
           let result: Awaited<ReturnType<typeof runChapter>> | undefined;
-          for (let attempt = 1; attempt <= 3; attempt += 1) {
+          for (let attempt = 1; attempt <= MAX_CHAPTER_ATTEMPTS; attempt += 1) {
             try {
               result = await runChapter(
                 chapterNumber,
@@ -750,19 +782,20 @@ export function useContinuousGeneration(
                 stopRef.current ||
                 isAbortError(message) ||
                 !isTransientModelError(message) ||
-                attempt === 3
+                attempt === MAX_CHAPTER_ATTEMPTS
               ) {
                 throw error;
               }
               pushRunEvent({
                 kind: 'warning',
-                text: `Модель недоступна (${message.slice(0, 120)}). Повтор главы ${chapterNumber} через 5 с, попытка ${attempt + 1}/3.`,
+                text: `Модель недоступна (${message.slice(0, 120)}). Повтор главы ${chapterNumber} через 5 с, попытка ${attempt + 1}/${MAX_CHAPTER_ATTEMPTS}.`,
                 chapterNumber,
               });
               setStatusMessage(
-                `Модель недоступна — повтор главы ${chapterNumber} (${attempt + 1}/3)`
+                `Модель недоступна — повтор главы ${chapterNumber} (${attempt + 1}/${MAX_CHAPTER_ATTEMPTS})`
               );
-              await new Promise(resolve => globalThis.setTimeout(resolve, 5_000));
+              // Пауза просыпается по «Стоп»: остановка не ждёт 5 секунд.
+              await pauseBeforeChapterRetry(5_000, () => stopRef.current);
               if (stopRef.current) break;
             }
           }
@@ -786,19 +819,30 @@ export function useContinuousGeneration(
           });
           if (finale.stopped) break;
           // «План добавил главы»: прогон растягивается на них в этом же прогоне,
-          // но не больше `MAX_RUN_CHAPTERS` всего.
+          // но не больше `MAX_RUN_CHAPTERS` всего и не дальше цели книги.
           if (finale.continueChapters > 0) {
             const previousTotal = totalRef.current;
-            const nextTotal = Math.max(
+            const maxTotalByTarget = Math.max(0, targetChapterRef.current - startNumber + 1);
+            const desiredTotal = Math.max(
               previousTotal,
               Math.min(MAX_RUN_CHAPTERS, i + 1 + finale.continueChapters)
             );
+            const nextTotal = Math.min(desiredTotal, maxTotalByTarget);
+            if (desiredTotal > nextTotal) {
+              pushRunEvent({
+                kind: 'warning',
+                text: `Прогон не выходит за цель книги (${targetChapterRef.current}): добавленные финализатором главы сверх цели не создаются.`,
+                chapterNumber,
+              });
+            }
             totalRef.current = nextTotal;
-            timelineRef.current = extendRunTimeline(timelineRef.current, {
-              startNumber: startNumber + previousTotal,
-              chapters: nextTotal - previousTotal,
-              stages,
-            });
+            if (nextTotal > previousTotal) {
+              timelineRef.current = extendRunTimeline(timelineRef.current, {
+                startNumber: startNumber + previousTotal,
+                chapters: nextTotal - previousTotal,
+                stages,
+              });
+            }
             setChapterProgress(chapterNumber, chapterIndex, completed);
           }
 
@@ -959,6 +1003,11 @@ export function useContinuousGeneration(
      * как «Готово» только потому, что текст главы существует.
      */
     const failedStages = new Set<string>();
+    /**
+     * Этапы, уже закрытые до текущей попытки (в т.ч. до остановки/ошибки):
+     * повторный запуск не тратит на них вызовы и показывает их «Готово».
+     */
+    const precompletedStages = new Set<string>();
 
     /**
      * Прямой прогон этапа через API — **без пауз**.
@@ -1079,14 +1128,18 @@ export function useContinuousGeneration(
       }
     };
 
-    // Если текст главы уже был на старте — это готовая глава: не переписываем её
-    // (пропускаем прозу и ревизию), но план/Библию по ней всё равно уточняем.
+    // Текст главы уже был до этой попытки: прозу не переписываем. Незавершённые
+    // же Критика/Ревизия/Мир выполняются по состоянию этапов, а не по факту
+    // наличия текста (иначе остановка после прозы навсегда пропускала ревизию).
     const hadContentAtStart = !!getChapter()?.content?.trim();
 
     let carry = initialCarry;
     // «Паспорт правок» копится по всем analysis-этапам: раньше в ревизию уходил
     // только последний результат, и бета-читатель «съедал» замечания Критика.
-    const analysisResults: AnalysisResult[] = [];
+    // Уже выполненные этапы после перезагрузки восстанавливаются из payload:
+    // повторный запуск не платит за них второй раз, а ревизия видит их замечания.
+    const savedAnalysis = analysisResultsFromPayload(initialChapter.analysisPayload);
+    const analysisResults: AnalysisResult[] = [...savedAnalysis];
     /**
      * Опубликовать замечания главы, не потеряв результаты внешнего чата:
      * `chapterInsights` — общий канал и для API, и для ручных analysis-этапов.
@@ -1234,8 +1287,13 @@ export function useContinuousGeneration(
       if (!chapter) continue;
       // Текст на входе этапа: по нему же считается пропуск в таймлайне.
       const contentBefore = !!chapter.content?.trim();
-
-      switch (stage.kind) {
+      const currentBook = readBook();
+      const alreadyDone = !!currentBook && isStageDone(stage, currentBook, chapter);
+      if (alreadyDone) {
+        // Успешный этап уже есть в книге: не повторяем платный вызов, а
+        // продолжаем с первого незавершённого этапа главы.
+        precompletedStages.add(stage.id);
+      } else switch (stage.kind) {
         case 'plan': {
           // План строится не через `runStage`: канал проверяем до обращения к API.
           if (isExternalForRun(stage)) {
@@ -1516,24 +1574,48 @@ export function useContinuousGeneration(
                 runStageDirect: forkStage => runStageDirect(forkStage),
               });
               if (stopRef.current) return { stopped: true, carry };
-              // `forked.failed` пауз не добавляет: сбой каждого этапа уже записан
-              // в журнал прогона событием-предупреждением, а ревизия идёт дальше
-              // без замечаний упавшего агента — деградация брифа, а не решение
-              // автора, которого ждал бы прогон.
               // Этапы, которым нужен ручной чат, выходят из группы и встают
               // обычной последовательной паузой — по одному, с тем же диалогом.
               for (const manualStage of forked.needsExternal) {
                 if (await waitForManualStage(manualStage)) return { stopped: true, carry };
               }
-              for (const failedStage of forked.failed) failedStages.add(failedStage.id);
+              for (const failedStage of forked.failed) {
+                failedStages.add(failedStage.id);
+                timelineRef.current = markStageFinished(
+                  timelineRef.current,
+                  chapterNumber,
+                  failedStage.id,
+                  'failed'
+                );
+              }
               if (forked.results.length > 0) {
                 const forkResults = forked.results.map(result => ({
                   ...result,
                   textUpdatedAt: forkVersion,
                 }));
-                analysisResults.push(...forkResults);
+                // Свежий ответ того же агента заменяет восстановленный из
+                // payload старый: в паспорте правок не должно быть дублей.
+                const freshIds = new Set(forkResults.map(result => result.agentId));
+                const kept = analysisResults.filter(item => !freshIds.has(item.agentId));
+                analysisResults.length = 0;
+                analysisResults.push(...kept, ...forkResults);
                 publishInsights(analysisResults);
                 persistAnalysisPayload(getChapter()?.id ?? chapter.id, forkResults, forkVersion);
+              }
+              // Сбой обязательного analysis-этапа не должен тихо пропускаться:
+              // останавливаем главу, чтобы следующий запуск продолжил с него, а
+              // не ушёл в ревизию/следующую главу без Критики.
+              if (forked.failed.length > 0) {
+                const labels = forked.failed.map(item => `«${item.label}»`).join(', ');
+                const error = new Error(
+                  `Не выполнен обязательный этап главы ${chapterNumber}: ${labels}. Прогон остановлен, чтобы не пропустить этап.`
+                );
+                pushRunEvent({
+                  kind: 'error',
+                  text: error.message,
+                  chapterNumber,
+                });
+                throw error;
               }
             }
             break;
@@ -1555,7 +1637,11 @@ export function useContinuousGeneration(
               text: result.text,
               textUpdatedAt: stageVersion,
             };
-            analysisResults.push(entry);
+            const existingIndex = analysisResults.findIndex(
+              item => item.agentId === entry.agentId
+            );
+            if (existingIndex >= 0) analysisResults[existingIndex] = entry;
+            else analysisResults.push(entry);
             // Замечания сразу видны в доке: автор оценивает работу Критика, не
             // выходя из прогона.
             publishInsights(analysisResults);
@@ -1587,7 +1673,6 @@ export function useContinuousGeneration(
           const critiquePause = await maybePauseForCritique({
             wanted:
               stage.agentId === 'reviser' &&
-              !hadContentAtStart &&
               !!chapter.content?.trim() &&
               (readBook()?.generationConfig?.pauseBeforeRevision ??
                 useSettingsStore.getState().pauseBeforeRevision),
@@ -1627,8 +1712,16 @@ export function useContinuousGeneration(
           if (outcome.stopped) return { stopped: true, carry };
           if (outcome.skipped) skippedStages.add(stage.id);
           // Ревизия, отклонённая гейтом/проверкой, не должна выглядеть «Готово»
-          // только потому, что текст главы существует.
-          if (outcome.rejected) failedStages.add(stage.id);
+          // только потому, что текст главы существует. И прогон не идёт дальше:
+          // иначе следующая глава стартовала бы при незавершённой ревизии.
+          if (outcome.rejected) {
+            failedStages.add(stage.id);
+            const error = new Error(
+              `Ревизия главы ${chapterNumber} не применена — этап оставлен незавершённым. Прогон остановлен, чтобы не пропустить правку; при следующем запуске он продолжится с этого этапа.`
+            );
+            pushRunEvent({ kind: 'error', text: error.message, chapterNumber });
+            throw error;
+          }
           break;
         }
       }
@@ -1637,12 +1730,16 @@ export function useContinuousGeneration(
         timelineRef.current,
         chapterNumber,
         stage.id,
-        stageFinishStatus(stage.kind, {
-          hasText: contentBefore,
-          hadContentAtStart,
-          reportedSkipped: skippedStages.has(stage.id),
-          reportedFailed: failedStages.has(stage.id),
-        })
+        precompletedStages.has(stage.id)
+          ? 'done'
+          : stageFinishStatus(stage.kind, {
+              hasText: contentBefore,
+              // Ревизия теперь выполняется и по уже написанной главе, если её
+              // этап не был закрыт: не помечаем реальный прогон как «пропуск».
+              hadContentAtStart: stage.kind === 'revision' ? false : hadContentAtStart,
+              reportedSkipped: skippedStages.has(stage.id),
+              reportedFailed: failedStages.has(stage.id),
+            })
       );
     }
 

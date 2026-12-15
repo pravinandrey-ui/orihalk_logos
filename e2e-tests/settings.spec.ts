@@ -93,7 +93,7 @@ test('«Что нового»: текущий релиз и сводка пре�
   // Текущий релиз раскрыт; архив не разворачивается в девяносто восемь строк.
   await expect(releases.locator('button[aria-expanded="true"]')).toHaveCount(1);
   await expect(releases.getByText('текущая')).toBeVisible();
-  await expect(releases).toContainText('Дописать книгу и мастер');
+  await expect(releases).toContainText('Авторский режим по умолчанию');
 
   const summary = page.getByTestId('app-release-history-summary');
   await expect(summary).toBeVisible();
@@ -226,4 +226,26 @@ test('панель форматирования: одна кнопка `#`, он
   await page.getByRole('navigation').getByRole('button', { name: 'Настройки', exact: true }).click();
   await expect(page.getByRole('group', { name: 'Положение панели форматирования' })).toHaveCount(0);
   await expect(page.getByTestId('format-rail-collapsed')).toBeVisible();
+});
+
+test('«Сбросить настройки» спрашивает подтверждение и обещает сохранить рукописи', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await seedBook(page, BOOK);
+  await gotoApp(page);
+
+  await page.getByRole('navigation').getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByTestId('settings-nav-service').click();
+  const reset = page.getByTestId('settings-reset');
+  await expect(reset).toContainText('Сбросить настройки');
+  await reset.click();
+
+  const dialog = page.getByTestId('confirm-dialog');
+  await expect(dialog).toContainText('Сбросить настройки приложения?');
+  await expect(dialog).toContainText('ключи API будут удалены');
+  await expect(dialog).toContainText('Книги, главы, Библия и история версий останутся на месте');
+  await dialog.getByTestId('confirm-dialog-cancel').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(reset).toBeVisible();
 });
