@@ -27,7 +27,7 @@ const ROOT = resolve(__dirname, '../../../');
 
 describe('адрес иконки', () => {
   it('ведёт на статический файл с меткой версии', () => {
-    expect(STATIC_FAVICON).toBe('/favicon.svg?v=4');
+    expect(STATIC_FAVICON).toBe('/favicon.svg?v=5');
   });
 
   it('index.html ссылается на то же самое и не дублирует rel="icon"', () => {
@@ -55,23 +55,23 @@ describe('адрес иконки', () => {
 
 describe('палитры снимков', () => {
   it('переводит триплеты в готовые `hsl(...)`: в атрибут SVG их не подставить', () => {
-    expect(DARK_FAVICON_TRIPLES.plate).toBe('264 76% 30%');
-    expect(DARK_FAVICON_COLORS.plate).toBe('hsl(264, 76%, 30%)');
+    expect(DARK_FAVICON_TRIPLES.plate).toBe('218 66% 12%');
+    expect(DARK_FAVICON_COLORS.plate).toBe('hsl(218, 66%, 12%)');
     // Рампа полная: шесть ступеней, тёмная → светлая.
     expect(DARK_FAVICON_COLORS.ramp).toHaveLength(6);
-    expect(DARK_FAVICON_COLORS.ramp[0]).toBe('hsl(264, 76%, 30%)');
-    expect(DARK_FAVICON_COLORS.ramp[5]).toBe('hsl(252, 100%, 78%)');
-    // Пара буквы — светлая: плашка тёмная.
+    expect(DARK_FAVICON_COLORS.ramp[0]).toBe('hsl(218, 64%, 34%)');
+    expect(DARK_FAVICON_COLORS.ramp[5]).toBe('hsl(192, 100%, 64%)');
+    // Пара буквы — светлая: плитка тёмная.
     expect(DARK_FAVICON_COLORS.ink).toHaveLength(3);
-    expect(DARK_FAVICON_COLORS.hi).toBe('hsl(256, 100%, 94%)');
+    expect(DARK_FAVICON_COLORS.hi).toBe('hsl(192, 100%, 94%)');
   });
 
   it('светлый снимок прозрачен и читается на светлой подложке', () => {
     expect(LIGHT_LOGO_COLORS.plate).toBeNull();
     expect(LIGHT_LOGO_COLORS.ramp).toHaveLength(6);
-    expect(LIGHT_LOGO_COLORS.ramp[0]).toBe('hsl(263, 62%, 20%)');
-    // Буква светлой палитры глубокая: на белом она и есть контраст.
-    expect(LIGHT_LOGO_COLORS.ink[0]).toBe('hsl(263, 72%, 22%)');
+    expect(LIGHT_LOGO_COLORS.ramp[0]).toBe('hsl(218, 62%, 35%)');
+    // Плитка тёмная, поэтому буква светлая и в светлой теме.
+    expect(LIGHT_LOGO_COLORS.ink[0]).toBe('hsl(205, 100%, 91%)');
     expect(LIGHT_LOGO_COLORS.ramp.every(color => color.startsWith('hsl('))).toBe(true);
   });
 });

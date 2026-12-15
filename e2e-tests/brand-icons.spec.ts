@@ -216,7 +216,7 @@ test.describe('знак бренда', () => {
     const href = (await favicon.getAttribute('href')) ?? '';
     // Никакого data-URI: подмену `href` живого `<link>` Chrome перечитывает не
     // всегда и показывает «битую» пиктограмму.
-    expect(href).toBe('/favicon.svg?v=4');
+    expect(href).toBe('/favicon.svg?v=5');
     expect(href).not.toContain('data:');
 
     // Ключевая проверка: иконка не просто объявлена, а **загружается**.

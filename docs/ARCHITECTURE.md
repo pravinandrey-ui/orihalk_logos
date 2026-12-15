@@ -1386,14 +1386,21 @@ FB2 (`fb2Export.ts`) и EPUB (`epubExport.ts`) только отображают
 выбора и переключателя скорости нет: выбор сделан, поэтому подписка на хранилище
 была бы вторым источником истины.
 
-Снимки (`src/assets/logo.svg` для иконок и og, `public/favicon.svg` для вкладки)
-не правятся руками: их содержимое — `components/brand/snapshots.ts`, файлы пишет
-`pnpm run brand:svg`, а `brandSnapshots.test.ts` сверяет диск с кодом побайтово.
-Растры (`favicon.ico`, `icon-*.png`, `icon-maskable-*.png`, `apple-touch-icon.png`,
-`og-image.png`) собирает `pnpm run brand:assets` из этих двух файлов: записи `any`
-кладут знак на ~88% площади (заголовок окна и панель задач), `maskable` — на 66%
-(система обрезает по своей маске). В `verify` генерация не входит, чтобы стражи не
-зависели от браузера.
+Знак в приложении — тёмно-синяя плитка с ледяной рампой и светлой «Л»: тот же
+рисунок, что у финальной иконки «Свет × Аврора — Глубина». Палитра в
+`src/globals.css` (`--logo-*`) синяя в светлой, тёмной темах и «Глубине»;
+`BrandMark` добавляет плитку, поэтому шапка и заставка показывают тот же знак, что
+и установленное приложение.
+
+Снимки (`src/assets/logo.svg`, `public/favicon.svg`) не правятся руками: их
+содержимое — `components/brand/snapshots.ts`, файлы пишет `pnpm run brand:svg`, а
+`brandSnapshots.test.ts` сверяет диск с кодом побайтово. Нативные иконки
+(`public/icon.ico`, `icon.icns`, `icons/NxN.png`) и PWA-набор собираются из
+мастера `public/app-icon.png` командой `pnpm run icons:app`; `pnpm run
+brand:assets` обновляет `favicon.ico`, `icon-*.png`, `icon-maskable-*.png`,
+`apple-touch-icon.png` и `og-image.png`. В `verify` генерация не входит, чтобы
+стражи не зависели от браузера. Пример финальной иконки в трёх темах —
+[`docs/brand/icon-themes.png`](brand/icon-themes.png).
 
 ## Ошибки
 

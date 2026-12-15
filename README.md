@@ -31,6 +31,8 @@
 
 ![Карточка проекта](public/og-image.png)
 
+![Иконка «Орихалк Логос» в трёх темах приложения](docs/brand/icon-themes.png)
+
 Основных экранов три: **рабочая зона** (дерево глав, редактор и контекст),
 **пайплайн этапов** с каналами и доком прогона, **Библия мира** с персонажами,
 местами, предметами и сюжетными линиями. Между ними — библиотека книг,
@@ -351,6 +353,7 @@ lint:secrets` не пускает ключи и бэкапы в git. Прави�
 | [`SECURITY.md`](SECURITY.md) | ключи, CSP, сетевой периметр, уязвимости |
 | [`docs/ERRORS.md`](docs/ERRORS.md) | коды ошибок и где они показываются |
 | [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md) | цвета, кегли, радиусы, шапки |
+| [`docs/brand/README.md`](docs/brand/README.md) | знак бренда, иконки, палитра и примеры в трёх темах |
 | [`docs/genre-system.md`](docs/genre-system.md) | жанры, приёмы, алиасы |
 | [`docs/research/writing-craft-and-genres-2026-12-09.md`](docs/research/writing-craft-and-genres-2026-12-09.md) | исследование ремесла и жанров |
 | [`docs/research/q14d-brief-experiment-2026-12-09.md`](docs/research/q14d-brief-experiment-2026-12-09.md) | протокол эксперимента с брифом |

@@ -115,8 +115,16 @@ async function checkUpdates(manual: boolean): Promise<void> {
 
 function buildMenu(): void {
   const isMac = process.platform === 'darwin';
+  // На Windows и Linux меню «Файл / Правка / Вид / Помощь» — лишняя полоса
+  // Electron над интерфейсом: все нужные действия есть в самом приложении.
+  // На macOS системное меню приложения оставляем: без него не работают
+  // стандартные сочетания клавиш (копирование, вставка, отмена).
+  if (!isMac) {
+    Menu.setApplicationMenu(null);
+    return;
+  }
   const template: MenuItemConstructorOptions[] = [
-    ...(isMac ? [{ role: 'appMenu' as const }] : []),
+    { role: 'appMenu' as const },
     {
       label: 'Файл',
       submenu: [
@@ -127,7 +135,7 @@ function buildMenu(): void {
           },
         },
         { type: 'separator' },
-        isMac ? { role: 'close' } : { role: 'quit', label: 'Выход' },
+        { role: 'close' },
       ],
     },
     { role: 'editMenu', label: 'Правка' },
@@ -169,6 +177,7 @@ async function createWindow(): Promise<void> {
     ...(icon ? { icon } : {}),
     backgroundColor: '#faf9f7',
     show: false,
+    autoHideMenuBar: process.platform !== 'darwin',
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,

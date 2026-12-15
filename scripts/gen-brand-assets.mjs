@@ -131,13 +131,13 @@ function ogHtml(uri, brand) {
   return `<!doctype html><html><body style="margin:0;width:1200px;height:630px;
     background:${ICON_BACKGROUND};display:flex;align-items:center;gap:72px;padding:0 96px;
     box-sizing:border-box;font-family:'Inter','DejaVu Sans',system-ui,sans-serif">
-    <img src="${uri}" width="232" height="232" alt="" />
+    <img src="${uri}" width="248" height="248" alt="" />
     <div style="display:flex;flex-direction:column;gap:18px">
       <div style="font-size:26px;letter-spacing:0.18em;text-transform:uppercase;
-        font-weight:600;color:#7147D1">${brand.tagline}</div>
+        font-weight:600;color:#3D7EE8">${brand.tagline}</div>
       <div style="font-size:76px;font-weight:700;letter-spacing:-0.02em;color:#1F1B2E;
         line-height:1.05">${brand.name}</div>
-      <div style="width:96px;height:6px;border-radius:9999px;background:#7147D1"></div>
+      <div style="width:96px;height:6px;border-radius:9999px;background:#4F86E8"></div>
     </div>
   </body></html>`;
 }
@@ -233,7 +233,7 @@ export async function generateBrandAssets({ log = console.log } = {}) {
       deviceScaleFactor: 1,
     });
     try {
-      await page.setContent(ogHtml(logoUri, brand), { waitUntil: 'load' });
+      await page.setContent(ogHtml(appIconUri, brand), { waitUntil: 'load' });
       const data = await page.screenshot({ clip: { x: 0, y: 0, width: 1200, height: 630 } });
       await writeFile(resolve(PUBLIC, 'og-image.png'), data);
       log('brand: og-image.png (1200×630)');

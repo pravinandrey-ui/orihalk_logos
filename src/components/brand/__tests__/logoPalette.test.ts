@@ -153,9 +153,8 @@ describe('палитра знака', () => {
       expect(value, `ink[${index}]`).toBe(tokenValue(DARK_DECLARATIONS, `logo-ink-${index + 1}`));
     }
     expect(DARK_FAVICON_TRIPLES.hi).toBe(tokenValue(DARK_DECLARATIONS, 'logo-hi'));
-    // Плашка — глубокая ступень рампы, а не светлый `--primary`: на светлой
-    // плашке светло-лиловая «Л» теряется.
-    expect(DARK_FAVICON_TRIPLES.plate).toBe(tokenValue(DARK_DECLARATIONS, 'logo-1'));
+    // Плашка favicon — тёмно-синяя плитка бренда, а не ступень рампы.
+    expect(DARK_FAVICON_TRIPLES.plate).toBe('218 66% 12%');
   });
 
   it('совпадает с константами светлого снимка: он снят с `:root`', () => {
@@ -168,19 +167,18 @@ describe('палитра знака', () => {
     expect(LIGHT_LOGO_TRIPLES.hi).toBe(ROOT_DECLARATIONS.get('logo-lhi'));
   });
 
-  it('держит контраст из docs/brand/README.md: буква к фону ≥ 4,5:1', () => {
-    // Светлая тема: буква глубокая, панель белая. Тёмная: буква светлая,
-    // панель — графит из `--background` (222 12% 10%).
-    const white = '0 0% 100%';
-    for (const index of [1, 2, 3]) {
-      expect(
-        contrast(tokenValue(ROOT_DECLARATIONS, `logo-ink-${index}`), white),
-        `светлая тема, ink-${index}`
-      ).toBeGreaterThanOrEqual(4.5);
-      expect(
-        contrast(tokenValue(DARK_DECLARATIONS, `logo-ink-${index}`), '222 12% 10%'),
-        `тёмная тема, ink-${index}`
-      ).toBeGreaterThanOrEqual(4.5);
+  it('держит контраст: светлая буква на тёмно-синей плитке ≥ 4,5:1 в обеих темах', () => {
+    const tile = '218 66% 12%';
+    for (const [label, block] of [
+      ['светлая тема', ROOT_DECLARATIONS],
+      ['тёмная тема', DARK_DECLARATIONS],
+    ] as const) {
+      for (const index of [1, 2, 3]) {
+        expect(
+          contrast(tokenValue(block, `logo-ink-${index}`), tile),
+          `${label}, ink-${index}`
+        ).toBeGreaterThanOrEqual(4.5);
+      }
     }
   });
 

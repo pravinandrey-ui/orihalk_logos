@@ -226,7 +226,14 @@ export const OrichalcLogosLogo: React.FC<OrichalcLogosLogoProps> = ({
           ))}
         </defs>
         {mark.letter.legs.map((leg, legIndex) => (
-          <path key={legIndex} d={leg.d} fill={`url(#${uid}-leg-${legIndex})`} />
+          <path
+            key={legIndex}
+            d={leg.d}
+            fill={`url(#${uid}-leg-${legIndex})`}
+            stroke="hsl(var(--logo-ink-2))"
+            strokeWidth={0.9}
+            strokeLinejoin="round"
+          />
         ))}
       </svg>
     </span>
