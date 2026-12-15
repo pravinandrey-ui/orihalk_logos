@@ -164,6 +164,12 @@ launcher\install.cmd                 # Windows: зависимости, сбор
 | `launcher/config.json` | последний выбранный порт и адрес | нет (`.gitignore`) |
 | `launcher/.state/launcher.log` | журнал запусков | нет (`.gitignore`) |
 
+Там же в `.gitignore` — `.env*`, ключи и бэкапы (`*.pem`, `*.key`, `*.bak`,
+`*.backup`, …), а также локальные рабочие файлы `HANDOFF.md`, `experiments/`,
+`scripts/opencode-bridge.mjs` и отчёты планирования. Это исключение из публичного
+снапшота, **не удаление с диска**: `pnpm run lint:secrets` проверяет только
+отслеживаемые файлы и входит в `verify`.
+
 ## Windows: путь, ссылки и длина
 
 - **Короткая папка установки.** Путь с пробелами и кириллицей поддерживается, но

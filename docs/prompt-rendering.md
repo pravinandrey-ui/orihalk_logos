@@ -225,6 +225,37 @@ user-блоке `[ЗАДАНИЕ]` — system статичен ради кэша
 выбранных идеях. Свой агент на этапе «План» получает тот же блок склейкой с
 планом (`runner/stagePrompts.ts`, `customAgentParts`).
 
+## Карточка сцены, акты и гейты
+
+`ScenePlan` (`types/scenePlan.ts`) — полный контракт сцены, а не короткая заметка:
+цель, препятствие, поворот, решение, цена, POV, место, **`time`** (когда),
+**`documents`** (какие бумаги нужны и что меняют), **`introduces`**, **`advances`**,
+**`resolves`**, обязательства **`mustAdvance`** / **`mustReveal`** и **`forbidden`**
+(чего быть не должно). `buildScenePlanBlock` (`utils/scenePlan.ts`) добавляет
+`[КАРТОЧКА СЦЕНЫ]` в задание планировщика и писателя (блок `scenePlan`, volatile);
+`validateScenePlan` даёт подсказки P0, но ничего не блокирует. Пустая карточка блока
+не создаёт. Новые сущности в `introduces` допустимы: это художественное введение,
+а не ошибка канона.
+
+**Карта актов.** `Book.acts` (2–4 акта с названием, диапазоном глав и `purpose`)
+приходит из архитектора книги и сохраняется в книге. Обязательства сюжетных линий
+(`PlotLine.mustAdvance` / `mustReveal`) и карточки глав сводит
+`utils/storyContract.ts`; `utils/storyContractCockpit.ts` отдаёт их в Editorial
+Cockpit — это чтение, а не второй план.
+
+**Гейты до и после прозы.** `utils/planGate.ts` проверяет план до вызова писателя
+(обещания и раскрытия, преждевременное закрытие линии, повтор бита три главы подряд,
+состояние персонажа); `utils/canonGate.ts` собирает блок канона (`buildCanonBlock`,
+блок `canon`, volatile) и ловит конфликт состояния персонажей. P0 останавливает
+прогон только на критическом противоречии, P1 — предупреждение. После прозы те же
+обязательства сверяет `utils/proseQuality`: к трём новым детекторам относятся
+`monotone-syntax`, `mechanical-contrast` и `retelling` (пересказ вместо сцены) —
+их симптомы уходят блоком `quality` критику и ревизору, а блок `antiRepeat`
+(`buildAntiRepeatBlock`) не даёт писателю повторить зачины, финалы и сенсорику
+предыдущей главы. Дефолтные промпты собраны в версии 60
+(`src/agents/prompts/version.ts`); реестр текстов и отпечатки — в
+[prompts/registry.md](prompts/registry.md).
+
 ## Блок словаря (`[ТЕРМИНЫ КНИГИ]`)
 
 `buildTermsBlock` (`utils/contextBuilder.ts`) собирает словарь книги — по строке
@@ -264,6 +295,9 @@ user-блоке `[ЗАДАНИЕ]` — system статичен ради кэша
 | `[СТИЛЕВОЙ ПРОФИЛЬ …]` | stable | `buildBookStyleBlock` (`data/styleInstruction.ts`) |
 | `[ЦЕЛЕВАЯ АУДИТОРИЯ]` | stable | `buildAudienceBlock` (у `betaReader`/`critic`) |
 | контекст книги (`[ХРОНИКА`, `[АКТУАЛЬНЫЕ ПЕРСОНАЖИ`) | volatile | `utils/contextBuilder.ts` |
+| `[КАРТОЧКА СЦЕНЫ]` | volatile | `buildScenePlanBlock` (`utils/scenePlan.ts`) |
+| канон и состояние персонажей (`canon`) | volatile | `buildCanonBlock` (`utils/canonGate.ts`) |
+| `[ГИГИЕНА ПРОЗЫ]` / `[НЕ ПОВТОРЯТЬ]` | volatile | `buildProseHygieneBlock` / `buildAntiRepeatBlock` (`promptBuilders.ts`) |
 | `[ДВИЖЕНИЕ К ФИНАЛУ]` | volatile | `utils/finalePromptBlocks.ts` |
 | `[ПЛАН ЗАВЕРШЕНИЯ]` | volatile | `utils/finalePromptBlocks.ts` |
 | `[ТЕРМИНЫ КНИГИ]` | volatile | `buildTermsBlock` (`utils/contextBuilder.ts`, есть не всегда) |

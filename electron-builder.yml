@@ -19,6 +19,17 @@ files:
   - LICENSE
   - NOTICE
 
+# Иконка окна (`desktop/main.ts`) читает `resources/icons/icon.*` и в
+# упакованной сборке, поэтому нативные файлы кладём рядом с asar, а не внутрь
+# него: `nativeImage`/Window icon надёжно работают с обычным путём.
+extraResources:
+  - from: public/icon.ico
+    to: icons/icon.ico
+  - from: public/icon.icns
+    to: icons/icon.icns
+  - from: public/icon-512.png
+    to: icons/icon-512.png
+
 asar: true
 npmRebuild: false
 
@@ -28,7 +39,7 @@ extraMetadata:
 win:
   target:
     - nsis
-  icon: icon-512.png
+  icon: icon.ico
   artifactName: orichalc-logos-${version}-win-${arch}.${ext}
 
 nsis:
@@ -37,12 +48,15 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
+  installerIcon: icon.ico
+  uninstallerIcon: icon.ico
+  installerHeaderIcon: icon.ico
 
 mac:
   target:
     - dmg
     - zip
-  icon: icon-512.png
+  icon: icon.icns
   category: public.app-category.productivity
   artifactName: orichalc-logos-${version}-mac-${arch}.${ext}
 
@@ -50,7 +64,10 @@ linux:
   target:
     - AppImage
     - deb
-  icon: icon-512.png
+  # Каталог `public/icons/` с PNG-набором `NxN.png`: electron-builder кладёт
+  # каждый размер в `hicolor/<N>x<N>/apps/`.
+  icon: icons
+  executableName: orichalc-logos
   category: Office
   maintainer: pravinandrey-ui
   syncDesktopName: true

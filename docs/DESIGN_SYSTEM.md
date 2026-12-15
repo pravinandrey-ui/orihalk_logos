@@ -43,7 +43,7 @@
 - **`primary` не бывает фоном больших областей.** Акцентная заливка — только у CTA и бейджа-статуса.
   Всё остальное — поверхности `white` / `zinc-900`.
 - **`primary` как статус разрешён в одном месте** — пилл текущего этапа в `PipelineStepper`
-  (`bg-primary text-white`, `aria-current="step"`). Выполнено — `success/10`, ожидает — `zinc-100`.
+  (`bg-primary text-primary-foreground`, `aria-current="step"`). Выполнено — `success/10`, ожидает — `zinc-100`.
   Выбранная строка/карточка/чип фиолетовой заливки не получает никогда (см. §4 «Состояние выбора»).
 - **Ошибки — `text-danger` в обеих темах.** Не нужны `dark:`-варианты: токен уже светлеет в тёмной
   теме. Блок ошибки = `border-danger/30 bg-danger/10 text-danger`.
@@ -52,7 +52,11 @@
   третьей темы «Глубина» (`--depth-app-bg`, §1a). Классов `bg-gradient-*` это не разрешает:
   оба исключения живут в `globals.css`/SVG, а не в разметке компонентов.
 - **Контраст.** Текст на `white`/`zinc-50` — `zinc-700` и темнее; на `zinc-900` — `zinc-100` и светлее.
-  `text-white` допустим только на `primary`/`danger`/`zinc-900`-заливках.
+  На сплошной заливке семантического токена (`primary`/`warning`/`danger`/`success`/`info`)
+  используется парный `text-*-foreground`, а не `text-white`: в тёмной теме токен светлеет,
+  и белый текст на нём перестаёт читаться. `text-white` допустим только на нейтральной
+  тёмной заливке (`zinc-900`, градиент знака). Стражи — `lint:design` (`white-on-token-fill`)
+  и юнит-тест `utils/__tests__/a11yContrast.test.ts`.
 
 ### 1a. Третья тема «Глубина»
 
@@ -948,6 +952,20 @@ node scripts/check-chrome-tokens.mjs --list   # правила геометри�
 Фон — `bg-white/80` / `dark:bg-zinc-900/80` с `backdrop-blur`; пауза меняет рамку
 и фон на `warning`-тон, а не добавляет вторую плашку.
 
+**Editorial Cockpit (`components/analytics/EditorialCockpitCard.tsx`).** Карточка
+«Аналитики» читает `utils/storyContractCockpit.ts` и показывает акты, обязательства
+`mustAdvance`/`mustReveal` и невыполненные обещания сцены. Слой только читает книгу:
+переход ведёт к проблемной главе, а правка остаётся в диалоге плана. Как и карточка
+«Клише и повторы», она не вызывает модель и не добавляет ключ хранения; тона —
+`note`/`attention`/`problem` из §8, а не новые цвета.
+
+**Доступность — проверяемый инвариант.** Контраст в обеих темах держит юнит-тест
+`utils/__tests__/a11yContrast.test.ts`, раскладку экранов — e2e `accessibility.spec.ts`
+и `mobile-layout.spec.ts` (390×844, 360×640, 768×1024). Реальный телефон с
+виртуальной клавиатурой и перенос Web → Electron → Web остаются ручными сценариями:
+эмуляция их не заменяет (см. [WEB_DESKTOP.md](WEB_DESKTOP.md),
+[MOBILE.md](MOBILE.md)).
+
 ---
 
 ## 9. Телефонный слой: плотность, safe-area, листы
@@ -1000,6 +1018,7 @@ API лист не закрывает.
 (`MobileFormatPill`, `EditorFormatRails.tsx`), а строки дерева глав получают
 постоянное «⋯» с перемещением (`reorderChapters`) и тап-таргет не ниже 44px.
 
-Страж слоя — `e2e-tests/mobile-layout.spec.ts` (390×844, 360×640, 768×1024) и
-юнит-стражи `uiDensity.test.ts`, `storageKeysCoverage.test.ts`,
-`backupCompleteness.test.ts`.
+Страж слоя — `e2e-tests/mobile-layout.spec.ts` (390×844, 360×640, 768×1024),
+`e2e-tests/accessibility.spec.ts` и юнит-стражи `uiDensity.test.ts`,
+`a11yContrast.test.ts`, `storageKeysCoverage.test.ts`, `backupCompleteness.test.ts`.
+Реальное устройство и виртуальная клавиатура проверяются вручную.

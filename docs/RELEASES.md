@@ -22,9 +22,14 @@
 «открыть в браузере» — это всегда **ваша** веб-сборка или локальный запуск.
 
 Установщики `.exe`/`.dmg`/AppImage/`.deb` собирает Electron-оболочка
-(`electron-builder.yml`). Подписи не используются: Windows SmartScreen и macOS
-Gatekeeper могут предупредить. Автообновление не подменяет файлы; проверка
-обновлений ходит только в официальный репозиторий и предлагает страницу релиза.
+(`electron-builder.yml`). У каждого установщика свой нативный ресурс иконки:
+Windows `public/icon.ico`, macOS `public/icon.icns`, Linux-набор
+`public/icons/NxN.png` (hicolor 16–512) и `.desktop` с `StartupWMClass`,
+совпадающим с app_id Electron; на Windows main-процесс выставляет тот же
+AppUserModelId. Подписи не используются: Windows SmartScreen и macOS Gatekeeper
+могут предупредить. Автообновление не подменяет файлы; проверка обновлений
+ходит только в официальный репозиторий и предлагает страницу релиза.
+Подробности и честный статус проверки по платформам — в [`DESKTOP.md`](DESKTOP.md).
 
 Кнопка установки живёт в интерфейсе: «Настройки → О приложении → Приложение на
 этом устройстве». Если браузер не умеет установку (Firefox, часть мобильных), там
@@ -117,13 +122,20 @@ service worker'ом, а service worker существует лишь там, г�
 - [ ] `package.json.version` = `APP_VERSION` = тег `vX.Y.Z`.
 - [ ] `APP_RELEASES` содержит дату и 2–5 пунктов; `CHANGELOG.md` пересобран.
 - [ ] `pnpm run verify` и `pnpm run build` зелёные; `pnpm run launcher:check` — один старт.
+- [ ] `pnpm run lint:icons` зелёный: нативные `icon.ico`/`icon.icns`, Linux-набор
+  `public/icons/`, `favicon.ico` и ссылки `electron-builder.yml` на месте.
 - [ ] CI `verify` прошёл; `web`, `desktop`, `publish` собрали черновик.
 - [ ] В черновике есть веб-архив, установщики Linux/Windows/macOS, `SHA256SUMS`.
 - [ ] `SHA256SUMS` сверен: `sha256sum -c SHA256SUMS` в папке артефактов.
 - [ ] Матрица архитектур совпадает: Linux x64, Windows x64, macOS — архитектура
   runner (`macos-latest`, сейчас одна); отдельный arm64-установщик не обещается.
+- [ ] Иконки проверены на реальных ОС: установленное приложение выглядит как
+  «Орихалк Логос» в Windows (установщик, `.exe`, ярлыки, панель задач), Linux
+  (меню, док, `.desktop`) и macOS (Finder, Dock, переключатель приложений), без
+  значка Electron и дублей. Проверка одного `--dir` или распаковка `.deb`
+  установкой не считается; текущий статус — в [`DESKTOP.md`](DESKTOP.md).
 - [ ] Известные ограничения названы: установщики не подписаны, автообновления нет.
-- [ ] После публикации проверить установку с нуля хотя бы на одной ОС из матрицы.
+- [ ] После публикации проверить установку с нуля на всех трёх ОС из матрицы.
 
 **Проверка контрольных сумм вручную.** Скачайте `SHA256SUMS` и нужный файл в
 одну папку, затем `sha256sum -c SHA256SUMS --ignore-missing`. Сумма `SHA256SUMS`
@@ -161,13 +173,15 @@ Authenticode и Developer ID + notarization.
 | `CHANGELOG.md` | генерируется локально (`pnpm run release:notes -- --changelog`), в git не входит |
 | локальный запуск (порты, сборка, служба) | `launcher/ports.json`, `launcher/orichalc.mjs`, `launcher/service.mjs` |
 | Electron-оболочка (main, сервер, установщики) | `desktop/`, `scripts/build-desktop.mjs`, `electron-builder.yml` |
-| иконки установки и манифест | `scripts/gen-brand-assets.mjs`, `public/site.webmanifest` |
+| иконки установки и манифест | `public/icon.ico`, `public/icon.icns`, `public/icons/NxN.png`, веб-набор `scripts/gen-brand-assets.mjs`, `public/site.webmanifest` |
 | релизный конвейер | `.github/workflows/release.yml` |
 | генератор service worker'а | `vite-plugins/serviceWorker.ts` |
 | заголовки `sw.js` и CSP | `vercel.json` (веб), `vite-plugins/llmProxy.ts` (dev и локальный запуск) |
 | модель доверия и что считается уязвимостью | `SECURITY.md`, `docs/DESKTOP.md` |
 
-Стражи: `data/__tests__/appReleases.test.ts` (версия = `package.json.version`),
+Стражи: `scripts/check-icons.mjs` (`lint:icons` — реестр глифов и нативные
+иконки установки), `desktop/__tests__/appIcons.test.ts` (appId = AppUserModelId,
+пути иконки окна, форматы ICO/ICNS/PNG), `data/__tests__/appReleases.test.ts` (версия = `package.json.version`),
 `data/__tests__/changelogSync.test.ts` (голова локального `CHANGELOG.md` =
 `APP_VERSION`; в чистом клоне пропускается),
 `utils/__tests__/serviceWorker.test.ts` (precache без `/api/`),

@@ -1,6 +1,8 @@
 # Реестр промптов и служебных агентов
 
-Актуально на: итерация 144 (сенсорная деталь — критерий, а не квота; проверка ответа адаптера).
+Актуально на: версия 0.6.22; дефолтные промпты — `DEFAULT_PROMPTS_VERSION = 60`
+(карта актов и полный контракт сцены). Метки `vNN`/«итерация NN» ниже —
+историческая точка, в которой появилось правило, а не текущая версия.
 
 Единственное место, где перечислены **все** промпты приложения: встроенные агенты,
 служебные (мета) агенты и шаблоны «Промпт-мастерской».
@@ -286,6 +288,27 @@ JSON-объект» — прозой и не может объявить `respon
 попадает в интерфейс без сверки с фактом книги. System-промпт не менялся —
 `DEFAULT_PROMPTS_VERSION` и отпечатки промптов не двигались.
 
+### Карта актов и полный контракт сцены (v58–60)
+
+`bookArchitect` возвращает не только структуру и планы, но и **карту актов**
+`acts` (2–4 акта: название, `fromChapter`/`toChapter` включительно, без
+пересечений и пробелов, `purpose` — что акт делает с историей) и полную карточку
+сцены каждой главы: `time`, `documents`, `introduces`, `advances`, `resolves`,
+`mustAdvance`/`mustReveal`, `forbidden`. Планировщик главы (`outliner`) обязан
+вернуть ту же карточку: уникальное действие, причинно-следственную связь, смену
+положения героя и запреты. Новые сущности в `introduces` допустимы, если названы
+явно; закрывать линию можно только когда её обязательства отражены в событиях.
+
+`utils/storyContract.ts` и `utils/storyContractCockpit.ts` сводят акты,
+обязательства линий (`PlotLine.mustAdvance` / `mustReveal`) и карточки в
+**Editorial Cockpit** (read-only). Проверки живут до и после прозы: `planGate`
+(обещания/раскрытия, повтор бита, преждевременное закрытие линии, состояние
+персонажа) и `canonGate` (блок канона). К детекторам прозы добавились
+`monotone-syntax`, `mechanical-contrast` и `retelling` — они приходят блоком
+качества критику и ревизору; итог виден в карточке «Клише и повторы» и в
+журнале прогона. Все три правила — часть версии 60: правка текста дефолтов
+обязана сопровождаться бампом и пересчётом отпечатков.
+
 ## Входные данные агента
 
 Каждый этап получает system-промпт (`getEffectiveAgentConfig` +
@@ -338,7 +361,7 @@ JSON-объект» — прозой и не может объявить `respon
 
 | id | Зачем | Где вызывается | Файл |
 |---|---|---|---|
-| `bookArchitect` | Структура книги целиком (главы + планы) | `runBookArchitect` (+ `buildBookArchitectExternalPrompt` / `buildCollectionArchitectExternalPrompt` для чата, разбор — `parseBookStructureText` / `parseCollectionStructureText`) | `src/agents/prompts/meta/bookArchitect.ts` |
+| `bookArchitect` | Структура книги целиком (главы + планы + карта актов `acts` и контракты сцен) | `runBookArchitect` (+ `buildBookArchitectExternalPrompt` / `buildCollectionArchitectExternalPrompt` для чата, разбор — `parseBookStructureText` / `parseCollectionStructureText`) | `src/agents/prompts/meta/bookArchitect.ts` |
 | `promptAdapter` | Адаптация промптов агентов под книгу. По умолчанию отвечает **правками по якорям** (`edits: [{ find, replace }]`), режим полного текста — по галочке диалога; итог короче 80% исходного не принимается. Не применяется к набору `collection` (`canAdaptPrompts`) и к агентам со строгой JSON-схемой (`ADAPTATION_BLOCKED_AGENTS`). Адаптация не возвращает квоту сенсорных деталей: ответ проверяет код (`utils/sensoryPolicy.ts`), отказ виден в строке «Пропущено» с причиной | `runPromptAdapter` | `src/agents/prompts/meta/promptAdapter.ts` |
 | `bibleCompactor` | Сжатие лора сущности: сводка + инварианты | `runBibleCompactor` | `src/agents/prompts/meta/bibleCompactor.ts` |
 | `briefSeeder` | Структура книги из разобранного брифа | `runBriefSeeder` | `src/agents/prompts/meta/briefSeeder.ts` |
@@ -346,14 +369,13 @@ JSON-объект» — прозой и не может объявить `respon
 | `ideaDeveloper` | Проработка замысла через API (те же метки, что разбирает `parseCreativeBrief`) | `runIdeaDeveloper` | `src/agents/prompts/meta/ideaDeveloper.ts` |
 | `finalizer` | План завершения книги | `runFinalizer` | `src/agents/prompts/meta/finalizer.ts` |
 | `finaleAuditor` | Аудит финала (ИИ + детерминированный) | `runFinaleAudit` | `src/agents/prompts/meta/finaleAuditor.ts` |
-| `proofreader` | Вычитка механики: орфография, пунктуация, согласование, опечатки. Только то, что автор точно не имел в виду; спорное не трогает. Ответ — исправленный текст главы целиком, без списка правок | `runProofreader` (запуск из палитры; канал и модель — как у книги) | `src/agents/prompts/meta/proofreader.ts` |
 | `workSummarizer` | Саммари произведения (полировка драфта) | `runWorkSummarizer` | `src/agents/prompts/meta/workSummarizer.ts` |
 | `bookIdeaInventor` | Идея книги для мастера настройки: название, тип, логлайн, жанры, аудитория, тон, объём и **профиль стиля v5** (`[СТИЛЬ]`, ключ `style`). JSON проверяется `normalizeBookIdea` (`utils/bookIdea.ts`): идея нормализуется терпимо, стиль — строгой `AuthorStyleV5Schema`, битый отбрасывается с пометкой | `runBookIdeaInventor` (+ `buildBookIdeaExternalPrompt` для чата) | `src/agents/prompts/meta/bookIdeaInventor.ts` |
 | `importAnalyst` | Набор глав импортированной книги: саммари по каждой главе, замечания с цитатой и предлагаемой правкой (`issues`, раздел `[ЗАМЕЧАНИЯ]`) + дифф мира (та же форма, что у Хранителя мира) | `runImportAnalyst` | `src/agents/prompts/meta/importAnalyst.ts` |
 | `importMetaAnalyst` | Метаданные импорта: название, жанр, синопсис из саммари наборов глав | `runImportBookMeta` | `src/agents/prompts/meta/importMetaAnalyst.ts` |
 | `styleSecretary` | Обобщение меток «Хорошо/Плохо» и заметок главы в правила стиля книги и «избегать» (JSON `rules` / `avoid`). Возвращает операторы, а не пересказ фрагмента; нормализация (лимиты, дедуп, отброс пересказов) — в `runner/styleAgents.ts`, запись в книгу — только после подтверждения в `StyleRulesDialog` | `runStyleSecretary` | `src/agents/prompts/meta/styleSecretary.ts` |
 | `chapterMeta` | Паспорт главы по готовому тексту: название (3–6 слов), итог в 2–3 предложениях и идеи продолжения — **столько, сколько сказано в задании (3–9)**, число приходит user-блоком `[ЗАДАНИЕ]` из `generationPrefs` (system остаётся статичным). Заменяет служебный блок `---МЕТАДАННЫЕ_ГЛАВЫ---`, который раньше писала сама проза; применяется через `updateChapterSummaryAndSuggestions` (название — только к главе с заглушкой), сбой не ломает главу | `runChapterMeta` (канал — `chapterMetaChannel`, настройка «Собирать название и итог главы после текста») | `src/agents/prompts/meta/chapterMeta.ts` |
-| `proofreader` | Корректор: только механика — орфография, пунктуация, согласование. Возвращает полный текст главы с минимальными правками; стиль, ритм, факты, голос и авторская разметка неприкосновенны, при сомнении — не трогает. Запускается по кнопке в редакторе и перед выгрузкой; канал и модель — те же, что у книги | `runProofreader` (кнопка «Вычитать» в редакторе, проверка перед экспортом) | `src/agents/prompts/meta/proofreader.ts` |
+| `proofreader` | Корректор: только механика — орфография, пунктуация, согласование. Возвращает полный текст главы с минимальными правками; стиль, ритм, факты, голос и авторская разметка неприкосновенны, при сомнении — не трогает. Запускается из палитры, по кнопке в редакторе и перед выгрузкой; канал и модель — те же, что у книги | `runProofreader` (палитра, кнопка «Вычитать» в редакторе, проверка перед экспортом) | `src/agents/prompts/meta/proofreader.ts` |
 | `illustrationArtist` | Заказ на иллюстрацию главы, персонажа, локации или предмета: JSON `{ prompt, negativePrompt, styleNotes }` (`IllustrationArtistSchema`). Кадр без текста, один главный объект; `prompt`/`negativePrompt` — по-английски. Картинку рисует локальный FLUX или внешний сервис, агент только собирает заказ | `runIllustrationArtist` (+ `buildIllustrationArtistUserPrompt`, внешний чат — `buildIllustrationExternalPrompt`; UI — «Изображение…» в рабочей зоне) | `src/agents/prompts/meta/illustrationArtist.ts` |
 | `coverArtist` | Заказ на обложку: JSON `{ imagePrompt, negativePrompt, title, author, tagline, styleNotes }` (`CoverArtistSchema` в `agents/schemas.ts`) по метаданным книги, стилю, сущностям Библии и тону финала. `imagePrompt` и `negativePrompt` — по-английски (так их понимают генераторы изображений), остальное — по-русски; картинку приложение **не рисует**, автор загружает её сам | `runCoverArtist` (+ `buildCoverPromptFallback` — тот же заказ без модели, кнопка «Собрать промпт» работает без ключа и сети; разбор — `parseCoverArtistAnswer`, канал — `coverArtistChannel`; UI — «Обложка книги») | `src/agents/prompts/meta/coverArtist.ts` |
 

@@ -48,10 +48,10 @@ pnpm run build      # продакшн-сборка (если правили с�
 | `pnpm run lint` | eslint, включая границы слоёв (`no-restricted-imports`) |
 | `pnpm run lint:design` | палитра, кегли, тени, градиенты |
 | `pnpm run lint:chrome` | геометрия оболочки: литералы `h-12`/`w-72` вместо токенов |
-| `pnpm run lint:docs` | ссылки, список документов в README, бюджеты, реестр промптов |
+| `pnpm run lint:docs` | ссылки, список документов в README, штампы версий, реестр промптов, числа тестов/жанров |
 | `pnpm run lint:prompts` | литеральные объёмы в промптах |
 | `pnpm run lint:tests` | запрещённые практики в тестах (`waitForTimeout`, `.only`, `clear()`) |
-| `pnpm run lint:icons` | один смысл — один глиф: `lucide-react` только в реестре |
+| `pnpm run lint:icons` | один смысл — один глиф и нативные иконки установщиков |
 | `pnpm run lint:license` | Apache-2.0, правовые файлы, уведомления, отсутствие копилефта |
 | `pnpm run lint:repo-links` | один адрес репозитория (`BRAND.links`), ни старого пути, ни домена-призрака |
 | `pnpm run lint:lock` | один пакетный менеджер: `pnpm-lock.yaml` есть, чужих локов нет |
@@ -79,7 +79,24 @@ E2E живут в `e2e-tests/*.spec.ts` и запускаются панелью
 | `docs/PROCESS.md` | формат коммита и что смотреть при падении |
 | `docs/RELEASES.md` | установка, обновления и релиз |
 | `docs/LAUNCHER.md` | локальный запуск: порты, сборка, автозапуск |
+| `docs/DESKTOP.md` | Electron, установщики, иконки, проверка обновлений |
 | `docs/prompts/registry.md` | где живёт каждый промпт |
+
+Пользовательская документация — `docs/QUICK_START.md`, `docs/USER_GUIDE.md`,
+`docs/WRITING_WORKFLOW.md`, `docs/AI_GUIDE.md`, `docs/PIPELINES.md`,
+`docs/AGENTS.md`, `docs/IMPORT_EXPORT.md`, `docs/BACKUP_RESTORE.md`,
+`docs/WEB_DESKTOP.md`, `docs/MOBILE.md`, `docs/PRIVACY.md`,
+`docs/TROUBLESHOOTING.md`, `docs/FAQ.md`, `docs/COMPATIBILITY.md` и
+`docs/RELEASE_CHECKLIST.md`. Она описывает фактическое поведение, а не планы:
+каждый новый документ в `docs/**` обязан быть упомянут в `README.md` и иметь
+строку «Актуально на:» — это проверяет `lint:docs`. `CHANGELOG.md` собирается из
+`src/data/appReleases.ts` командой `pnpm run release:notes -- --changelog`;
+руками его пункты не правятся, кроме честной фиксации изменений текущей версии,
+если версия ещё не выпущена.
+
+Установщики собираются `pnpm run desktop:dist:linux` / `:win` / `:mac`;
+нативные иконки и их ссылки в `electron-builder.yml` проверяет
+`pnpm run lint:icons`.
 
 ## Коммиты
 

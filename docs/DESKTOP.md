@@ -21,8 +21,44 @@ dev, `vite preview`, лаунчер и нативную оболочку — в�
 (`scripts/build-desktop.mjs` → `dist-desktop/main.cjs`, `preload.cjs`) и
 запускает `electron-builder` с `electron-builder.yml`.
 
-Иконки берутся из `public/icon-512.png`; установщики складываются в
-`release-desktop/` (в `.gitignore`).
+Иконки установки нативные, а не один общий `icon-512.png`:
+
+| Платформа | Ресурс в `public/` | Что кладёт electron-builder |
+|---|---|---|
+| Windows / NSIS | `icon.ico` | иконка `.exe`, установщика, деинсталлятора и ярлыков; PNG-in-ICO 16/24/32/48/64/128/256 |
+| macOS | `icon.icns` | `Contents/Resources/icon.icns` и `CFBundleIconFile`; 16/32/64/128/256/512/1024 |
+| Linux | `icons/NxN.png` | `hicolor/<N>x<N>/apps/orichalc-logos.png` для 16/24/32/48/64/128/256/512 |
+
+Веб-иконки и `favicon.ico` остаются отдельным набором (`public/favicon.svg`,
+`favicon.ico`, `icon-*.png`, `icon-maskable-*.png`, `apple-touch-icon.png`).
+Нативные файлы собраны из того же знака (`src/assets/logo.svg` /
+`public/favicon.svg`, исходник — `docs/brand/logo-source.jpeg`). Полноту
+размеров, сигнатуры ICO/ICNS/PNG и ссылки `electron-builder.yml` проверяет
+`pnpm run lint:icons` (`scripts/check-icons.mjs`). `pnpm run brand:assets`
+пересобирает только веб-набор и `favicon.ico`; при замене знака
+`icon.ico`, `icon.icns` и `icons/` нужно пересобрать тем же способом и прогнать
+страж.
+
+Установщики складываются в `release-desktop/` (в `.gitignore`). В
+`extraResources` electron-builder копирует `public/icon.ico`,
+`public/icon.icns` и `public/icon-512.png` в `resources/icons/` — оттуда их
+читает иконка окна в упакованной сборке.
+
+## Иконка окна и системная привязка
+
+- `desktop/main.ts` явно передаёт `BrowserWindow` иконку через
+  `resolveWindowIconPath` (`desktop/appIdentity.ts`): в разработке — из
+  `public/` (`icon.ico` / `icon.icns` / `icon-512.png` по платформе), в
+  упакованной сборке — из `process.resourcesPath/icons/`. Если файла нет, окно
+  откроется со штатной иконкой Electron, но не упадёт.
+- На Windows до готовности приложения вызывается
+  `app.setAppUserModelId('dev.pravinandrey.orichalclogos')` — тот же `appId`,
+  что у NSIS-ярлыков. Без этого панель задач показывает второй значок.
+- В `package.json` задан `desktopName: orichalc-logos.desktop`, в
+  `electron-builder.yml` — `linux.syncDesktopName: true` и
+  `linux.executableName: orichalc-logos`. Поэтому `.desktop` называется
+  `orichalc-logos.desktop`, `Icon=orichalc-logos`, а `StartupWMClass` совпадает
+  с app_id Electron и группирует окна под одним значком.
 
 ## Почему Electron
 
@@ -185,6 +221,40 @@ view, поэтому меню профиля и селект чата видны
 следующий шаг — Authenticode (Windows) и Developer ID + notarization (macOS),
 затем можно включить автообновление.
 
+## Проверка иконок и установки
+
+Состояние на 15.12.2026 (версия 0.6.22):
+
+| Проверка | Статус |
+|---|---|
+| `pnpm run lint:icons` — форматы и наборы размеров `favicon.ico`, `icon.ico`, `icon.icns`, `icons/*`, ссылки конфига и `desktop/main.ts` | Проверено локально, зелёное |
+| Linux: `.deb` и AppImage содержат 8 размеров hicolor, `.desktop` с `Icon=orichalc-logos` и `StartupWMClass=orichalc-logos`; AppImage `.DirIcon` ведёт на 512×512 | Проверено распаковкой артефактов, собранных 15.12.2026 |
+| Linux: визуальное отображение в меню приложений, доке и переключателе окон на реальном рабочем столе | **НЕ ПРОВЕРЕНО** (нужен графический сеанс) |
+| Windows: `electron-builder --win --dir` собирает `win-unpacked`; в ресурсах `.exe` один icon group с 16/24/32/48/64/128/256 | Проверено на Linux через `resedit` |
+| Windows: NSIS-установщик, чистая установка, ярлыки, панель задач, «Пуск», обновление поверх | **НЕ ПРОВЕРЕНО**; на Linux NSIS упирается в отсутствие `wine` — собирать на Windows (или в Windows CI) и проверять глазами |
+| macOS: `--mac --dir` собирает `.app`, `--mac zip` — `orichalc-logos-0.6.22-mac-x64.zip`; `Contents/Resources/icon.icns` совпадает с `public/icon.icns`, `Info.plist` содержит `CFBundleIconFile=icon.icns` и `CFBundleIdentifier=dev.pravinandrey.orichalclogos` | Проверено на Linux (включая содержимое zip) |
+| macOS: DMG, установка в Applications, Dock/Finder/переключатель приложений, обновление | **НЕ ПРОВЕРЕНО**; DMG требует macOS (`hdiutil`), запуск и Dock — только в реальной macOS |
+
+Как проверить на реальной Windows:
+
+1. `pnpm run desktop:dist:win` → `orichalc-logos-<версия>-win-x64.exe`.
+2. Проверить значок установщика, установить, затем — значок `.exe` в
+   `%LOCALAPPDATA%\Programs\...`, ярлык рабочего стола, меню «Пуск», панель задач,
+   заголовок окна и переключатель окон; убедиться, что нет значка Electron и
+   второго значка на панели задач.
+3. Установить новую версию поверх старой и проверить, что закреплённый ярлык
+   сохранил значок.
+
+Как проверить на реальной macOS:
+
+1. `pnpm run desktop:dist:mac` → `.dmg` и `.zip`.
+2. Открыть `.app`, перетащить в Applications, проверить значок в Finder, Dock и
+   переключателе приложений; при необходимости —
+   `plutil -p "Орихалк Логос.app/Contents/Info.plist"` (должно быть
+   `CFBundleIconFile = icon.icns`) и `file
+   "Орихалк Логос.app/Contents/Resources/icon.icns"`.
+3. Повторно запустить и проверить обновление поверх предыдущей версии.
+
 ## Ограничения
 
 - macOS без подписи: первый запуск может требовать «Открыть» через контекстное
@@ -194,3 +264,5 @@ view, поэтому меню профиля и селект чата видны
 - `desktop:dist:mac` собирается только на macOS (нужен `hdiutil`/`iconutil`);
   `desktop:dist:win` — на Windows (NSIS); Linux — на Ubuntu. Эти три job'а уже
   есть в `.github/workflows/release.yml` и кладут артефакты в черновик релиза.
+  Кросс-сборка `--win --dir` и `--mac --dir` на Linux годится только для
+  проверки содержимого пакета, но не заменяет установку на целевой ОС.
