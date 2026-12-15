@@ -389,11 +389,10 @@ describe('executeProviderCall: idle-таймаут потока', () => {
 });
 
 describe('retryDelayMs: пауза перед повтором', () => {
-  it('для 429 ждёт минутами, для обычной сетевой ошибки — доли секунды', async () => {
+  it('уважает Retry-After и растёт по степени двойки для остальных сбоев', async () => {
     const { retryDelayMs } = await import('../llmClient');
-    expect(retryDelayMs({ status: 429, message: 'rate' }, 0)).toBe(5000);
-    expect(retryDelayMs({ status: 429, message: 'rate' }, 2)).toBe(20_000);
     expect(retryDelayMs({ status: 429, retryAfterMs: 90_000, message: 'rate' }, 0)).toBe(90_000);
+    expect(retryDelayMs({ status: 429, message: 'rate' }, 2)).toBe(2_800);
     expect(retryDelayMs({ message: 'network' }, 0)).toBe(700);
     expect(retryDelayMs({ status: 400, message: 'bad request' }, 0)).toBeNull();
   });
