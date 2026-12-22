@@ -76,11 +76,11 @@ describe('resolvePromptVariables', () => {
     expect(resolvePromptVariables(book).chaptersToFinale).toBe('0');
   });
 
-  it('без книги отдаёт дефолт 800–1600', () => {
+  it('без явного ориентира не подставляет скрытый объём главы', () => {
     expect(resolvePromptVariables(null)).toEqual({
-      chapterWords: '800–1600',
-      chapterWordMin: '800',
-      chapterWordMax: '1600',
+      chapterWords: 'не задан',
+      chapterWordMin: '',
+      chapterWordMax: '',
       chapterCount: '5',
       chaptersToFinale: '5',
       finaleChapter: '5',
@@ -180,9 +180,12 @@ describe('formatting and estimation', () => {
 });
 
 describe('presets', () => {
-  it('contains the default novel range and an epic preset', () => {
-    const novel = CHAPTER_VOLUME_PRESETS.find(p => p.min === 800 && p.max === 1600);
-    expect(novel).toBeDefined();
-    expect(CHAPTER_VOLUME_PRESETS.some(p => p.label === 'Эпопея')).toBe(true);
+  it('описывает размер главы, а не формат произведения', () => {
+    expect(CHAPTER_VOLUME_PRESETS.map(p => p.label)).toEqual([
+      'Короткая',
+      'Средняя',
+      'Длинная',
+    ]);
+    expect(CHAPTER_VOLUME_PRESETS.some(p => ['Роман', 'Повесть', 'Рассказ'].includes(p.label))).toBe(false);
   });
 });

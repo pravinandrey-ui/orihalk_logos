@@ -18,8 +18,7 @@ import type { BookTerm, BookTermKind } from '../types/glossary';
 import type { BookState } from './useBookStore';
 import { normalizeBookTerms, normalizeEpigraph } from '../data/bookSchema';
 import { generateId } from '../utils/ids';
-import { invalidateContextCache } from '../utils/contextBuilder';
-import { saveBookToStorage } from '../utils/storage';
+import { commitBook } from './commitBook';
 
 type TermActionKey =
   | 'setChapterEpigraph'
@@ -40,13 +39,11 @@ export function createTermActions(
   set: StoreApi<BookState>['setState'],
   get: StoreApi<BookState>['getState']
 ): TermActions {
-  /** Общая запись: кэш контекста инвалидируется, книга уходит в хранилище. */
+  /** Общая запись через единый путь сохранения и обработки ошибок. */
   const write = (updated: Book) => {
     const current = get().currentBook;
     if (!current) return;
-    invalidateContextCache(current.id);
-    saveBookToStorage(updated);
-    set({ currentBook: updated });
+    commitBook(set, get, updated);
   };
 
   const withTerms = (updater: (terms: BookTerm[]) => BookTerm[]): void => {

@@ -9,7 +9,7 @@
  * Модуль листовой: зависит только от `markupBlocks`, `editorMarkupImages` и
  * `footnotes`, поэтому баррель может его реэкспортировать без цикла.
  */
-import type { Footnote } from './footnotes';
+import { removeFootnotes, type Footnote } from './footnotes';
 import { IMAGE_LOST_NOTE, type ImageMarker } from './editorMarkupImages';
 import { parseMarkupBlocks, parseInlineRuns, type InlineRun, type MarkupBlock } from './markupBlocks';
 
@@ -70,7 +70,7 @@ export function footnotesAsideHtml(footnotes: Footnote[], footnoteOffset = 0): s
   return `<aside class="footnotes"><ol>${items}</ol></aside>`;
 }
 
-/** Контекст HTML-сборки: чем рисовать иллюстрации. */
+/** Контекст HTML-сборки: чем рисовать иллюстрации и показывать ли сноски. */
 export interface HtmlMarkupContext {
   /**
    * Резолвер картинки: id вложения → `data:`-URI. Без него (или если файл
@@ -78,6 +78,8 @@ export interface HtmlMarkupContext {
    * пустая дырка в тексте.
    */
   resolveImage?: (assetId: string) => string | undefined;
+  /** `false` — выгрузка без сносок (выбор автора при печати/PDF). */
+  includeFootnotes?: boolean;
 }
 
 /** `figure` с картинкой (или пометкой о потере) и подписью. */
@@ -135,6 +137,11 @@ export function editorMarkupToHtml(
   footnoteOffset = 0
 ): string {
   if (!text) return '';
+  if (ctx?.includeFootnotes === false) {
+    const plain = removeFootnotes(text);
+    const parsed = parseMarkupBlocks(plain);
+    return parsed.blocks.map(block => blockToHtml(block, ctx, 0)).join('\n');
+  }
   const parsed = parseMarkupBlocks(text);
   const out = parsed.blocks.map(block => blockToHtml(block, ctx, footnoteOffset));
   const aside = footnotesAsideHtml(parsed.footnotes, footnoteOffset);

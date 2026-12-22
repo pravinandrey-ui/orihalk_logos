@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ADD, BIBLE, CLOSE, PANEL_LEFT, STRUCTURE } from '../icons/semantics';
 import { cn } from '@/lib/utils';
 import { useBookStore } from '../../stores/useBookStore';
@@ -8,7 +8,6 @@ import { useContextBadges } from '../../hooks/useContextBadges';
 import { CONTEXT_SECTION_ICONS } from './context/sectionIcons';
 import { RAIL_IDLE_BORDER, RAIL_SELECTED_CLASS } from '../ui/selection';
 import {
-  PANEL_COLUMN,
   PANEL_HEADER_BTN,
   PANEL_HEADER_PADDING,
   PANEL_RAIL,
@@ -21,6 +20,14 @@ import { ChapterTreeSidebar } from './ChapterTreeSidebar';
 import { ContextPanel } from './ContextPanel';
 import { ContextSectionHeading } from './context/ContextSectionHeading';
 import { emitAppCommand } from '../../utils/commandBus';
+import { useInterfaceMode } from '../../hooks/useInterfaceMode';
+import {
+  clampWorkspaceSidebarWidth,
+  getWorkspacePanelWidths,
+  setWorkspaceSidebarWidth,
+  WORKSPACE_SIDEBAR_WIDTH_MAX,
+  WORKSPACE_SIDEBAR_WIDTH_MIN,
+} from '../../utils/uiPrefs';
 
 /** Что открыто в общей левой панели: дерево глав или раздел контекста. */
 export type WorkspaceSidebarView = 'chapters' | ContextSectionId;
@@ -76,11 +83,68 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
     );
   }, [currentBook, activeChapterId]);
 
+  const [columnWidth, setColumnWidth] = useState(() => getWorkspacePanelWidths().sidebar);
+  const resizeRef = useRef<{ startX: number; startWidth: number } | null>(null);
+  const canResize = !onClose && !collapsed;
+
+  const commitWidth = (next: number) => {
+    const clamped = clampWorkspaceSidebarWidth(next);
+    setColumnWidth(clamped);
+    setWorkspaceSidebarWidth(clamped);
+    return clamped;
+  };
+
+  const onResizePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    resizeRef.current = { startX: event.clientX, startWidth: columnWidth };
+  };
+
+  const onResizePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = resizeRef.current;
+    if (!drag) return;
+    setColumnWidth(clampWorkspaceSidebarWidth(drag.startWidth + event.clientX - drag.startX));
+  };
+
+  const onResizePointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = resizeRef.current;
+    if (!drag) return;
+    resizeRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    commitWidth(drag.startWidth + event.clientX - drag.startX);
+  };
+
+  const onResizeKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const step = event.shiftKey ? 48 : 16;
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      commitWidth(columnWidth - step);
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      commitWidth(columnWidth + step);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      commitWidth(WORKSPACE_SIDEBAR_WIDTH_MIN);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      commitWidth(WORKSPACE_SIDEBAR_WIDTH_MAX);
+    }
+  };
+
+  const { showAi } = useInterfaceMode();
   const contextSections = useMemo(
-    () => (currentBook && activeChapter ? visibleContextSections(currentBook, activeChapter) : []),
-    [currentBook, activeChapter]
+    () =>
+      currentBook && activeChapter
+        ? visibleContextSections(currentBook, activeChapter, { showAi, includeNotes: false })
+        : [],
+    [currentBook, activeChapter, showAi]
   );
   const activeContext = view === 'chapters' ? null : view;
+  // Свёрнутая панель не показывает раздел: подсветка в рейле снимается, а клик
+  // по значку разворачивает панель на этом же разделе.
+  const panelOpen = !collapsed;
   const { badges, snapshots } = useContextBadges(currentBook, activeChapter, activeContext);
 
   // Раздел мог исчезнуть (например, замысел после применения структуры) —
@@ -109,15 +173,21 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   const chapterIndex = activeChapter.number;
 
   const selectView = (next: WorkspaceSidebarView) => {
-    // Повторное нажатие на активный раздел закрывает его до глав — то же
-    // правило, что было у значка правой полосы. В свёрнутом виде клик сначала
-    // раскрывает панель: иначе значок выглядел бы «мёртвым».
-    if (!collapsed && view === next && next !== 'chapters') {
-      onViewChange('chapters');
+    // В свёрнутом виде клик по значку разворачивает панель на этом разделе.
+    // Клик по уже активному разделу (включая «Главы») сворачивает колонку до
+    // рейла — одно правило для всех значков, без отдельного исключения. В
+    // мобильном листе сворачивать некуда, поэтому тот же клик закрывает лист.
+    if (collapsed) {
+      onViewChange(next);
+      onToggleCollapse?.();
+      return;
+    }
+    if (view === next) {
+      if (onToggleCollapse) onToggleCollapse();
+      else onClose?.();
       return;
     }
     onViewChange(next);
-    if (collapsed) onToggleCollapse?.();
   };
 
   const rail = (
@@ -150,12 +220,12 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
         </button>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto py-2 scrollbar-soft">
+      <div className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto py-2 scrollbar-none">
         <button
           type="button"
           onClick={() => selectView('chapters')}
           aria-label="Главы"
-          aria-pressed={isChapters}
+          aria-pressed={isChapters && panelOpen}
           title="Главы"
           data-testid="workspace-rail-chapters"
           className={cn(
@@ -177,7 +247,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
         <div data-testid="context-rail-sections" className="flex w-full flex-col items-center gap-1">
         {contextSections.map(section => {
           const Icon = CONTEXT_SECTION_ICONS[section.id];
-          const isActive = activeContext === section.id;
+          const isActive = panelOpen && activeContext === section.id;
           const badge = badges[section.id] ?? 0;
           const note = snapshots?.[section.id]?.note;
           const title = note ? `${section.label} · ${note}` : section.label;
@@ -236,10 +306,14 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   );
 
   return (
-    <aside data-testid="workspace-sidebar" className="flex h-full min-w-0 shrink-0">
+    <aside data-testid="workspace-sidebar" className="relative flex h-full min-w-0 shrink-0">
       {rail}
       {!collapsed && (
-        <div className={cn('flex min-h-0 min-w-0 flex-col bg-white dark:bg-zinc-950', PANEL_COLUMN)}>
+        <div
+          data-testid="workspace-sidebar-column"
+          style={{ width: columnWidth }}
+          className="flex min-h-0 min-w-0 shrink-0 flex-col bg-white dark:bg-zinc-950"
+        >
           <div
             data-testid={isChapters ? 'chapter-tree-header' : 'context-section-header'}
             className={cn(
@@ -324,6 +398,24 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
             )}
           </div>
         </div>
+      )}
+      {canResize && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Изменить ширину левой панели"
+          aria-valuemin={WORKSPACE_SIDEBAR_WIDTH_MIN}
+          aria-valuemax={WORKSPACE_SIDEBAR_WIDTH_MAX}
+          aria-valuenow={columnWidth}
+          tabIndex={0}
+          data-testid="workspace-sidebar-resizer"
+          className="absolute inset-y-0 -right-1.5 z-20 w-3 cursor-col-resize touch-none bg-transparent transition-colors hover:bg-primary/20 focus:outline-none focus-visible:bg-primary/25"
+          onPointerDown={onResizePointerDown}
+          onPointerMove={onResizePointerMove}
+          onPointerUp={onResizePointerUp}
+          onPointerCancel={onResizePointerUp}
+          onKeyDown={onResizeKeyDown}
+        />
       )}
     </aside>
   );

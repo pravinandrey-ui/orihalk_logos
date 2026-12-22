@@ -16,8 +16,10 @@ import type { ImportedBookPayload, ImportEntityDiff } from '../../types/bookImpo
 import { generateId } from '../ids';
 import { countWords } from '../words';
 import { mergeEntities } from '../entityDiffMerge';
+import { buildCharacterHistoryEntries } from '../characterHistory';
+import type { CharacterHistoryEntry } from '../../types/characterHistory';
 import { normalizeChapterTitle } from '../chapterTitle';
-import { normalizeBookKind } from '../../data/workTypes';
+import { bookForm, normalizeBookKind } from '../../data/workTypes';
 import { BOOK_SCHEMA_VERSION } from '../../data/bookSchema';
 import { styleNotesFromIssues } from './issuesToNotes';
 
@@ -30,6 +32,8 @@ interface MergedImport {
   entities: EntitiesState;
   /** Журнал изменений по номеру главы: уходит в `Chapter.entitiesChanged`. */
   logsByChapter: Map<number, EntityChangeLog[]>;
+  /** История изменений персонажей по ходу импортируемых глав. */
+  characterHistory: CharacterHistoryEntry[];
   /** До какой главы текст учтён в Библии. */
   actualizedThrough: number;
 }
@@ -48,12 +52,20 @@ export function mergeImportedDiffs(
 ): MergedImport {
   let entities = emptyEntities();
   const logsByChapter = new Map<number, EntityChangeLog[]>();
+  const characterHistory: CharacterHistoryEntry[] = [];
   let actualizedThrough = 0;
 
   const sorted = [...diffs].sort((a, b) => a.chapterNumber - b.chapterNumber);
   for (const entry of sorted) {
     const chapterNumber = Math.min(Math.max(1, entry.chapterNumber), Math.max(1, chapterCount));
     const merged = mergeEntities(entities, entry.diff, { chapterNumber, now });
+    characterHistory.push(
+      ...buildCharacterHistoryEntries(entities.characters, merged.entities.characters, {
+        source: 'import',
+        chapterNumber,
+        timestamp: now,
+      })
+    );
     entities = merged.entities;
     actualizedThrough = Math.max(actualizedThrough, chapterNumber);
     if (merged.logs.length > 0) {
@@ -64,7 +76,7 @@ export function mergeImportedDiffs(
     }
   }
 
-  return { entities, logsByChapter, actualizedThrough };
+  return { entities, logsByChapter, characterHistory, actualizedThrough };
 }
 
 /**
@@ -156,8 +168,12 @@ export function buildImportedBook(payload: ImportedBookPayload, now = Date.now()
     genre: payload.meta.genre,
     synopsis: payload.meta.synopsis,
     kind: normalizeBookKind(payload.meta.kind),
+    form: bookForm({ form: payload.meta.form, kind: payload.meta.kind }),
     ...(payload.meta.targetAudience ? { targetAudience: payload.meta.targetAudience } : {}),
     entities: merged.entities,
+    ...(merged.characterHistory.length > 0
+      ? { characterHistory: merged.characterHistory }
+      : {}),
     chapters,
     importSource: payload.importSource,
     // Стиль, объём и набор промптов — из шага «Стиль». Это снимок в книге:

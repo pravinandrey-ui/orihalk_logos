@@ -93,7 +93,69 @@
   --radius-3xl: calc(var(--radius) + 0.375rem);
 }
 
+/*
+ * Типографика рукописи: одна переменная-источник на редактор, слой подсветки
+ * и предпросмотр прозы. Значения приходят из `EditorPrefs` (`applyEditorTypography`).
+ * Интерфейс при этом остаётся на Inter и масштабе `--ui-scale`.
+ */
+.manuscript-text {
+  font-family: var(--editor-font-family, var(--font-serif));
+  font-size: var(--editor-font-size, 1rem);
+  line-height: var(--editor-line-height, 1.85);
+}
+
+/* Миниатюры тем в «Настройки → Вид и чтение»: образец показывает характер
+   поверхности, текста и акцента, не перекрашивая сам интерфейс. */
+.theme-swatch {
+  background: var(--sw-bg);
+  color: var(--sw-fg);
+  border-color: var(--sw-border);
+}
+.theme-swatch-accent {
+  background: var(--sw-accent);
+}
+.theme-swatch[data-swatch='light'] {
+  --sw-bg: #ffffff;
+  --sw-fg: #27272a;
+  --sw-accent: #6d5bd0;
+  --sw-border: #e4e4e7;
+}
+.theme-swatch[data-swatch='paper'] {
+  --sw-bg: #fbf7ef;
+  --sw-fg: #403a32;
+  --sw-accent: #9a6b3f;
+  --sw-border: #e8dfd1;
+}
+.theme-swatch[data-swatch='contrast'] {
+  --sw-bg: #ffffff;
+  --sw-fg: #09090b;
+  --sw-accent: #1d4ed8;
+  --sw-border: #d4d4d8;
+}
+.theme-swatch[data-swatch='dark'] {
+  --sw-bg: #18181b;
+  --sw-fg: #f4f4f5;
+  --sw-accent: #a996ff;
+  --sw-border: #3f3f46;
+}
+.theme-swatch[data-swatch='slate'] {
+  --sw-bg: #1b2430;
+  --sw-fg: #e8edf5;
+  --sw-accent: #7dd3fc;
+  --sw-border: #334155;
+}
+.theme-swatch[data-swatch='depth'] {
+  --sw-bg: #0b1220;
+  --sw-fg: #e2ecff;
+  --sw-accent: #7c9cff;
+  --sw-border: #22304a;
+}
+
 @layer base {
+  html {
+    font-size: calc(100% * var(--ui-scale, 1));
+  }
+
   :root {
     /* Нейтральная палитра: мягкий белый, светло-серый, графит */
     --background: 40 15% 99%;
@@ -253,7 +315,9 @@
     --popover: 222 12% 13%;
     --popover-foreground: 210 18% 95%;
 
-    --primary: 258 62% 65%;
+    /* 79% вместо 65%: активный сегмент, бейдж версии и «Открыта» — текст 11px
+       на primary/10–15; на 65% контраст был 3,5–4,2:1 (ниже AA 4,5:1). */
+    --primary: 258 62% 79%;
     --primary-foreground: 222 20% 10%;
 
     --secondary: 222 10% 18%;
@@ -288,7 +352,7 @@
      * (было ~1,2:1). WCAG для границ UI-компонентов требует ≥3:1.
      */
     --input: 222 10% 32%;
-    --ring: 258 62% 65%;
+    --ring: 258 62% 79%;
 
     /* Материал «Глубины»: в классике это обычные поверхности. */
     --depth-app-bg: none;
@@ -831,4 +895,88 @@ html[data-interface-variant="depth"] [data-testid="context-rail"] {
 
 html[data-interface-variant="depth"] [data-testid="workspace-sidebar"] {
   border-color: var(--depth-hairline);
+}
+
+
+/*
+ * Темы «Бумага», «Контраст» и «Графит»: дополнительные курируемые палитры.
+ * Это по-прежнему токены дизайн-системы, а не отдельная вёрстка; «Глубина»
+ * остаётся единственным вариантом с собственным материалом.
+ */
+html[data-theme="paper"] {
+  --background: 40 27% 96%;
+  --foreground: 30 14% 17%;
+  --card: 42 35% 99%;
+  --card-foreground: 30 14% 17%;
+  --popover: 42 35% 99%;
+  --popover-foreground: 30 14% 17%;
+  --primary: 20 48% 38%;
+  --primary-foreground: 40 33% 99%;
+  --secondary: 38 20% 92%;
+  --secondary-foreground: 30 14% 20%;
+  --muted: 38 20% 92%;
+  --muted-foreground: 32 10% 37%;
+  --accent: 38 20% 92%;
+  --accent-foreground: 30 14% 20%;
+  --border: 36 18% 83%;
+  --input: 36 18% 83%;
+  --ring: 20 48% 39%;
+}
+
+html[data-theme="paper"] .bg-white {
+  background-color: hsl(var(--card));
+}
+
+html[data-theme="contrast"] {
+  --background: 0 0% 100%;
+  --foreground: 0 0% 4%;
+  --card: 0 0% 100%;
+  --card-foreground: 0 0% 4%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 0 0% 4%;
+  --primary: 230 80% 36%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 0 0% 92%;
+  --secondary-foreground: 0 0% 6%;
+  --muted: 0 0% 93%;
+  --muted-foreground: 0 0% 22%;
+  --accent: 0 0% 92%;
+  --accent-foreground: 0 0% 6%;
+  --border: 0 0% 24%;
+  --input: 0 0% 28%;
+  --ring: 230 80% 36%;
+}
+
+html[data-theme="slate"] {
+  --background: 215 19% 12%;
+  --foreground: 210 18% 93%;
+  --card: 215 17% 16%;
+  --card-foreground: 210 18% 93%;
+  --popover: 215 17% 16%;
+  --popover-foreground: 210 18% 93%;
+  /* 79% вместо 64%: активный сегмент и бейджи — текст 11px на primary/10–15,
+     на 64% контраст был 3,5:1 (ниже AA 4,5:1). */
+  --primary: 210 56% 79%;
+  --primary-foreground: 215 25% 10%;
+  --secondary: 215 14% 23%;
+  --secondary-foreground: 210 18% 93%;
+  --muted: 215 14% 22%;
+  --muted-foreground: 214 12% 71%;
+  --accent: 215 14% 23%;
+  --accent-foreground: 210 18% 93%;
+  --border: 215 13% 31%;
+  --input: 215 13% 34%;
+  --ring: 210 56% 79%;
+}
+
+html[data-theme="slate"] [class~="dark:bg-zinc-950"],
+html[data-theme="slate"] [class~="dark:bg-zinc-900"],
+html[data-theme="slate"] [class~="dark:bg-zinc-900/60"] {
+  background-color: hsl(var(--card));
+}
+
+html[data-theme="slate"] [class~="dark:bg-zinc-800"],
+html[data-theme="slate"] [class~="dark:bg-zinc-800/60"],
+html[data-theme="slate"] [class~="dark:bg-zinc-800/40"] {
+  background-color: hsl(var(--secondary));
 }

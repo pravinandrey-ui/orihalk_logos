@@ -47,9 +47,10 @@ const REVISION_STAGE = {
 
 /** Открыть «Детали» → «Пайплайны»: единственный вход в пресеты и здоровье. */
 async function openPipelinesTab(page: Page): Promise<void> {
-  await page.getByRole('navigation').getByRole('button', { name: 'Детали', exact: true }).click();
-  await page.getByRole('tab', { name: 'Пайплайны' }).click();
-  await expect(page.getByRole('tab', { name: 'Пайплайны' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByTestId('app-tab-settings').click();
+  await page.getByTestId('settings-nav-advanced').click();
+  await page.getByRole('tab', { name: 'Сценарии работы' }).click();
+  await expect(page.getByRole('tab', { name: 'Сценарии работы' })).toHaveAttribute('aria-selected', 'true');
 }
 
 /** POST к провайдеру/прокси — это и есть расход ключа. */
@@ -191,7 +192,7 @@ test('параллельный анализ — настройка эконом�
   await seedBook(page, BOOK);
   await gotoApp(page);
 
-  await page.getByRole('navigation').getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
   // «Ключи и модели» живут в «Подключении»: раздел выбирается явно.
   await page
     .getByRole('navigation', { name: 'Разделы настроек' })

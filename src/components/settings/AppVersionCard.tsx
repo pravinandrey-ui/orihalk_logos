@@ -3,10 +3,10 @@ import { Package } from 'lucide-react';
 import { CollapsibleSection } from '../ui/collapsible-section';
 import { Badge } from '../ui/badge';
 import {
-  APP_RELEASES,
   APP_RELEASE_HISTORY_SUMMARY,
   APP_STAGE_LABEL,
   APP_VERSION,
+  CURRENT_RELEASE,
 } from '../../data/appReleases';
 import { BRAND } from '../../utils/brand';
 import { formatIsoDate } from '../../utils/time';
@@ -21,7 +21,8 @@ import { formatIsoDate } from '../../utils/time';
  *
  * «Что нового» — текущий релиз полностью и одна сводка предыдущей истории.
  * Девяносто восемь строк не читают: автору нужен один абзац «что уже есть», а
- * полный журнал остаётся в `CHANGELOG.md` и `APP_RELEASES` для стража версий.
+ * полный журнал остаётся в `CHANGELOG.md` и `appReleaseHistory.ts` для стража
+ * версий и не попадает в бандл карточки.
  */
 export const AppVersionCard: React.FC = () => (
   <section
@@ -107,7 +108,7 @@ export const AppVersionCard: React.FC = () => (
           className="overflow-hidden rounded-xl border border-zinc-200/60 bg-zinc-50/70 dark:border-zinc-800 dark:bg-zinc-900/40 [&>*+*]:border-t [&>*+*]:border-zinc-200/60 dark:[&>*+*]:border-zinc-800"
           data-testid="app-releases"
         >
-          {APP_RELEASES.slice(0, 1).map(release => {
+          {[CURRENT_RELEASE].map(release => {
             const current = release.version === APP_VERSION;
             return (
               <CollapsibleSection

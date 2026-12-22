@@ -18,6 +18,7 @@ files:
   - package.json
   - LICENSE
   - NOTICE
+  - THIRD_PARTY_NOTICES.md
 
 # Иконка окна (`desktop/main.ts`) читает `resources/icons/icon.*` и в
 # упакованной сборке, поэтому нативные файлы кладём рядом с asar, а не внутрь

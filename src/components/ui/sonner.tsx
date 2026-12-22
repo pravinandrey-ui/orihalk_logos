@@ -24,6 +24,11 @@ const Toaster = ({ ...props }: ToasterProps) => {
   const chatWidth = useSettingsStore(state => state.chatDockWidth);
   const { docked } = useChatDockLayout();
   const rightOffset = chatOpen && docked ? chatWidth + 16 : 16;
+  // Sonner на ширине ≤600px читает `mobileOffset`, а не `offset`: без него
+  // тост остаётся на 16px и перекрывает нижнюю панель вкладок 48px. На
+  // телефоне поднимаем тост над панелью, чтобы навигация оставалась доступной.
+  const bottomOffset = activityActive ? 260 : 16;
+  const mobileBottomOffset = activityActive ? 160 : 64;
   return (
     <div
       {...{ [DIALOG_GUARD_ATTR]: '' }}
@@ -32,7 +37,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
       <Sonner
         className="toaster group"
         position="bottom-right"
-        offset={{ bottom: activityActive ? 260 : 16, right: rightOffset }}
+        offset={{ bottom: bottomOffset, right: rightOffset }}
+        mobileOffset={{ bottom: mobileBottomOffset, right: 16 }}
         toastOptions={{
           classNames: {
             toast:

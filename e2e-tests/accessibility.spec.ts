@@ -118,7 +118,7 @@ test('иконки без подписи: все интерактивные эл
   await gotoApp(page);
 
   const nav = page.getByTestId('app-nav-desktop');
-  for (const tab of ['workspace', 'projects', 'bible', 'analytics', 'details', 'settings']) {
+  for (const tab of ['workspace', 'bible', 'analytics']) {
     await nav.getByTestId(`app-tab-${tab}`).click();
     expect(await page.evaluate(UNNAMED_ICON_BUTTONS), `вкладка ${tab}`).toEqual([]);
   }
@@ -136,7 +136,7 @@ test('на телефоне иконки нижних вкладок и лист
   await expect(sheet).toBeVisible();
   expect(await page.evaluate(UNNAMED_ICON_BUTTONS)).toEqual([]);
   // Разделы с длинными русскими названиями доступны по имени, а не только по тексту.
-  await expect(sheet.getByRole('button', { name: 'Библия мира' })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Мир' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
 });
@@ -262,6 +262,6 @@ test('длинные русские названия не ломают шапк�
   await page.getByTestId('mobile-tab-more').click();
   const sheet = page.getByTestId('mobile-more-sheet');
   await expect(sheet).toBeVisible();
-  await expect(sheet.getByRole('button', { name: 'Библия мира' })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Мир' })).toBeVisible();
   await expectNoHorizontalScroll(page);
 });

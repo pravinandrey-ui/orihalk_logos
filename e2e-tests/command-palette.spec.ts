@@ -28,7 +28,7 @@ async function openPalette(page: Page): Promise<void> {
   await expect(page.getByPlaceholder(/Поиск глав, агентов/)).toBeVisible();
 }
 
-test('палитра открывает мастер новой книги, и строка «Создать книгу» одна', async ({ page }) => {
+test('палитра открывает создание книги, и строка «Создать книгу» одна', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedBook(page, BOOK);
   await gotoApp(page);
@@ -43,8 +43,11 @@ test('палитра открывает мастер новой книги, и �
   await expect(createBook).toHaveCount(1);
   await createBook.click();
 
-  // Раздел «Книги» и мастер создания книги: команда дошла до списка книг.
-  await expect(page.getByRole('heading', { name: 'Мастер настройки книги' })).toBeVisible();
+  // Раздел «Книги» и выбор способа создания: команда дошла до списка книг.
+  await expect(page.getByTestId('create-book-dialog')).toBeVisible();
+  await page.getByTestId('create-book-mode-wizard').click();
+  await page.getByTestId('create-book-open-wizard').click();
+  await expect(page.getByRole('heading', { name: 'Мастер настройки романа' })).toBeVisible();
 });
 
 test('тема из палитры применяется, а подпись показывает текущее состояние', async ({ page }) => {
@@ -54,27 +57,27 @@ test('тема из палитры применяется, а подпись п�
 
   await expect(page.locator('html')).not.toHaveClass(/dark/);
 
-  await openPalette(page);
-  const lightTheme = page.getByRole('option', { name: /Тема: светлая/ });
-  await expect(lightTheme).toBeVisible();
-  await lightTheme.click();
-  await expect(page.locator('html')).toHaveClass(/dark/);
-
-  // Второй вход показывает уже тёмную тему — подпись читается как состояние.
-  await openPalette(page);
-  const darkTheme = page.getByRole('option', { name: /Тема: тёмная/ });
-  await expect(darkTheme).toBeVisible();
-  await darkTheme.click();
-  await expect(page.locator('html')).toHaveClass(/dark/);
-  await expect(page.locator('html')).toHaveAttribute('data-interface-variant', 'depth');
-
-  // Третий вход — «Глубина»: цикл возвращает светлую тему.
-  await openPalette(page);
-  const depthTheme = page.getByRole('option', { name: /Тема: глубина/ });
-  await expect(depthTheme).toBeVisible();
-  await depthTheme.click();
-  await expect(page.locator('html')).not.toHaveClass(/dark/);
-  await expect(page.locator('html')).toHaveAttribute('data-interface-variant', 'classic');
+  // Быстрый цикл палитры проходит все шесть тем; подпись показывает текущую.
+  const steps: Array<{ label: string; theme: string; dark: boolean; variant?: string }> = [
+    { label: 'светлая', theme: 'paper', dark: false },
+    { label: 'бумага', theme: 'contrast', dark: false },
+    { label: 'контраст', theme: 'dark', dark: true },
+    { label: 'тёмная', theme: 'slate', dark: true },
+    { label: 'графит', theme: 'depth', dark: true, variant: 'depth' },
+    { label: 'глубина', theme: 'light', dark: false, variant: 'classic' },
+  ];
+  for (const step of steps) {
+    await openPalette(page);
+    const option = page.getByRole('option', { name: new RegExp(`Тема: ${step.label}`) });
+    await expect(option).toBeVisible();
+    await option.click();
+    if (step.dark) await expect(page.locator('html')).toHaveClass(/dark/);
+    else await expect(page.locator('html')).not.toHaveClass(/dark/);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', step.theme);
+    if (step.variant) {
+      await expect(page.locator('html')).toHaveAttribute('data-interface-variant', step.variant);
+    }
+  }
 });
 
 test('«Журнал ошибок» из палитры ведёт в «Настройки» к самой секции', async ({ page }) => {

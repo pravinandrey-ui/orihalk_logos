@@ -25,7 +25,7 @@ import type {
 import type { TargetAudience, TargetAudienceAge } from '../../types/book';
 import { canonicalizeGenre } from '../../data/genreAliases';
 import { EXPECTATION_MAX } from '../../data/fieldLimits';
-import { normalizeBookKind } from '../../data/workTypes';
+import { normalizeBookForm, normalizeBookKind } from '../../data/workTypes';
 import { normalizeMetaText } from '../proseCleaner';
 import { BookImportError } from './limits';
 import { clampText } from './text';
@@ -252,6 +252,7 @@ interface MetaInput {
   genre?: string;
   synopsis?: string;
   kind?: string;
+  form?: string;
   targetAge?: TargetAudienceAge;
   readerExpectation?: string;
   targetAudience?: TargetAudience;
@@ -287,11 +288,16 @@ export function normalizeImportedMeta(
         }
       : undefined;
 
+  const form = input.form
+    ? normalizeBookForm(input.form)
+    : fallback.form ?? (kind === 'story' ? 'story' : kind === 'collection' ? 'collection' : 'novel');
+
   return {
     title,
     genre,
     synopsis: synopsis || fallback.synopsis,
     kind,
+    form,
     ...(targetAudience ? { targetAudience } : {}),
   };
 }

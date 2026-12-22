@@ -24,37 +24,43 @@ export interface TabDef {
 }
 
 /**
- * Шесть вкладок. На узком десктопе ряд прокручивается по горизонтали, на
- * мобиле — отдельная полоса под шапкой; правый кластер кнопок при этом не
- * сжимается.
+ * Реестр разделов приложения. В шапке из него показываются только книжные
+ * вкладки (`bookTabs()`), глобальные «Книги» и «Настройки» — отдельными
+ * кнопками, а «Для опытных» — внутри «Настроек».
  *
- * «Настройки» — общий раздел приложения (интерфейс, журнал ошибок, сервисные
- * входы), поэтому он в шапке, а не внутри «Деталей».
- *
- * «Книги» (бывшие «Проекты») — список книг и рассказов: страница называется «Мои
- * книги и рассказы», бренд-кнопка ведёт «К списку книг». Кодовое имя вкладки
- * (`projects`) и `data-testid="app-tab-projects"` остались — это контракты e2e и
- * deep-link'ов.
+ * Кодовые имена вкладок (`workspace`, `projects`, `bible`, `analytics`,
+ * `settings`, `details`) и `data-testid="app-tab-…"` остались прежними — это
+ * контракты сессии, палитры команд и e2e.
  */
 export const TABS: TabDef[] = [
-  { id: 'workspace', label: 'Написание', icon: WRITING },
+  { id: 'workspace', label: 'Текст', icon: WRITING },
   { id: 'projects', label: 'Книги', icon: LIBRARY },
-  { id: 'bible', label: 'Библия мира', icon: BIBLE },
-  { id: 'analytics', label: 'Аналитика', icon: ANALYTICS },
-  { id: 'details', label: 'Детали', icon: DETAILS },
+  { id: 'bible', label: 'Мир', icon: BIBLE },
+  { id: 'analytics', label: 'Разбор', icon: ANALYTICS },
   { id: 'settings', label: 'Настройки', icon: SETTINGS },
+  { id: 'details', label: 'Для опытных', icon: DETAILS },
 ];
 
 /**
- * Все разделы всегда доступны: деления на «Простой / Экспертный» больше нет,
- * поэтому фильтровать нечего. Функция остаётся именованной точкой входа, чтобы
- * шапка, мобильный лист и палитра команд читали один реестр.
+ * Разделы открытой книги — единственные вкладки в центре шапки. Глобальные
+ * «Книги» и «Настройки» стоят по краям и читаются как выход из книги, а
+ * «Для опытных» живёт внутри настроек.
  */
-export function visibleTabs(): TabDef[] {
-  return TABS;
+export function bookTabs(): TabDef[] {
+  return TABS.filter(tab => tab.id === 'workspace' || tab.id === 'bible' || tab.id === 'analytics');
 }
 
-/** Доступен ли раздел: любой из реестра. */
-export function isTabVisible(tab: AppTab): boolean {
-  return TABS.some(item => item.id === tab);
+/**
+ * Разделы с учётом сложности интерфейса. «Для опытных» — только в расширенном
+ * режиме; остальные разделы остаются на месте (ИИ-содержимое внутри них
+ * фильтруется по подключению ИИ).
+ */
+export function visibleTabs(options: { showExpert?: boolean } = {}): TabDef[] {
+  const { showExpert = true } = options;
+  return TABS.filter(tab => showExpert || tab.id !== 'details');
+}
+
+/** Доступен ли раздел с учётом сложности интерфейса. */
+export function isTabVisible(tab: AppTab, options: { showExpert?: boolean } = {}): boolean {
+  return visibleTabs(options).some(item => item.id === tab);
 }

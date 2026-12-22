@@ -25,6 +25,12 @@ interface WorkspaceSession {
   chapterId: string | null;
   /** Активный раздел левой панели: «Главы», «Замысел», «План» и т. д. */
   sidebarView?: string;
+  /** Открыт ли режим сравнения двух глав. */
+  compareOpen?: boolean;
+  /** Вторая глава пары (первая — общий `chapterId`). */
+  compareChapterId?: string | null;
+  /** Книга, к которой относится пара глав. */
+  compareBookId?: string | null;
 }
 
 /**
@@ -44,12 +50,32 @@ export function readWorkspaceSession(): WorkspaceSession | null {
   if (!record) return null;
   const tab = typeof record.tab === 'string' ? record.tab : '';
   if (!tab) return null;
+  const compareOpen =
+    typeof record.compareOpen === 'boolean' ? { compareOpen: record.compareOpen } : {};
+  const compareChapterId =
+    typeof record.compareChapterId === 'string' || record.compareChapterId === null
+      ? { compareChapterId: record.compareChapterId }
+      : {};
+  const compareBookId =
+    typeof record.compareBookId === 'string' || record.compareBookId === null
+      ? { compareBookId: record.compareBookId }
+      : {};
   return {
     tab,
     bookId: typeof record.bookId === 'string' ? record.bookId : null,
     chapterId: typeof record.chapterId === 'string' ? record.chapterId : null,
     ...(typeof record.sidebarView === 'string' ? { sidebarView: record.sidebarView } : {}),
+    ...compareOpen,
+    ...compareChapterId,
+    ...compareBookId,
   };
+}
+
+/** Дописать поля в уже существующую сессию, не теряя адрес вкладки. */
+export function patchWorkspaceSession(patch: Partial<WorkspaceSession>): void {
+  const current = readWorkspaceSession();
+  if (!current) return;
+  rememberWorkspaceSession({ ...current, ...patch });
 }
 
 /**

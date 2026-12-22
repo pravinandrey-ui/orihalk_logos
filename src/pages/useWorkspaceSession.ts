@@ -97,6 +97,23 @@ export function useWorkspaceSession(
 
   useEffect(() => {
     if (!restoredRef.current) return;
-    rememberWorkspaceSession({ tab: activeTab, bookId, chapterId, sidebarView });
+    // Режим двух глав пишет `WritingWorkspace`: сохраняем пару, только пока
+    // сессия всё ещё про ту же книгу, иначе чужая глава уедет в новую книгу.
+    const previous = readWorkspaceSession();
+    const comparison =
+      previous?.compareOpen && previous.compareBookId === bookId
+        ? {
+            compareOpen: true,
+            compareChapterId: previous.compareChapterId ?? null,
+            compareBookId: previous.compareBookId ?? bookId,
+          }
+        : {};
+    rememberWorkspaceSession({
+      tab: activeTab,
+      bookId,
+      chapterId,
+      sidebarView,
+      ...comparison,
+    });
   }, [activeTab, bookId, chapterId, sidebarView]);
 }

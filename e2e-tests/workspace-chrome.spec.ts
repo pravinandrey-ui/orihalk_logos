@@ -192,10 +192,10 @@ test('левая панель сворачивается до рейла и ра
 });
 
 /**
- * Общая панель — рейл 56px плюс колонка 288px (`PANEL_RAIL` + `PANEL_COLUMN`).
+ * Общая панель — рейл 56px плюс колонка 256px (`PANEL_RAIL` + `PANEL_COLUMN`).
  * Ширина не зависит от раздела: «Главы» и «План» занимают одну и ту же колонку.
  */
-test('слева рейл 56px и колонка 288px на любом разделе', async ({ page }) => {
+test('слева рейл 56px и колонка 256px на любом разделе', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedBook(page, BOOK);
   await gotoApp(page);
@@ -203,13 +203,13 @@ test('слева рейл 56px и колонка 288px на любом разд�
   const rail = await boxOf(page, 'context-rail');
   const tree = await boxOf(page, 'chapter-tree-column');
   expect(Math.round(rail.width)).toBe(56);
-  expect(Math.round(tree.width)).toBe(288);
+  expect(Math.round(tree.width)).toBe(256);
 
   await page.getByTestId('context-rail-plan').click();
   await expect(page.getByTestId('context-section-column')).toBeVisible();
   const context = await page.getByTestId('context-column').boundingBox();
   expect(context, 'колонка раздела должна быть видна').not.toBeNull();
-  expect(Math.round(context!.width)).toBe(288);
+  expect(Math.round(context!.width)).toBe(256);
 });
 
 /**

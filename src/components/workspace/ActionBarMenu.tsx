@@ -74,6 +74,13 @@ interface ActionBarMenuProps {
   onOpenStyleSelector?: () => void;
   /** Контур «Я пишу сам»: пункт прогона недоступен с честной подписью. */
   assistantOnly?: boolean;
+  /** Минимальная строка автора: только авторские действия и вход к помощникам. */
+  soloAuthor?: boolean;
+  /** ИИ скрыт режимом сложности/отсутствием подключения. */
+  aiHidden?: boolean;
+  onRevealHelpers?: () => void;
+  compareOpen?: boolean;
+  onToggleCompare?: () => void;
 }
 
 /**
@@ -121,6 +128,11 @@ export const ActionBarMenu: React.FC<ActionBarMenuProps> = ({
   onOpenGenSettings,
   onOpenStyleSelector,
   assistantOnly = false,
+  soloAuthor = false,
+  aiHidden = false,
+  onRevealHelpers,
+  compareOpen = false,
+  onToggleCompare,
 }) => {
   // Меню перечисляет агентов по именам/ролям: они одинаковы во всех наборах
   // (набор меняет текст промпта, а не состав агентов), поэтому берём базовый.
@@ -227,6 +239,59 @@ export const ActionBarMenu: React.FC<ActionBarMenuProps> = ({
           // меню оставляет все действия достижимыми, а не только верхние.
           className="max-h-[calc(100vh-4rem)] w-72 overflow-y-auto rounded-2xl p-1.5"
         >
+          {soloAuthor ? (
+            <>
+              <MenuItem
+                icon={<SEARCH className="h-4 w-4" />}
+                title="Найти в книге"
+                description="Поиск по тексту всех глав с переходом к цитате"
+                testId="action-bar-book-search"
+                onSelect={() => setSearchOpen(true)}
+              />
+              <MenuItem
+                icon={<PLAN className="h-4 w-4" />}
+                title="Доска сцен…"
+                description="Карточки сцен: цель, поворот, решение и цена"
+                testId="action-bar-scene-board"
+                onSelect={() => setSceneBoardOpen(true)}
+              />
+              <MenuItem
+                icon={<History className="h-4 w-4" />}
+                title="История версий"
+                description="Срезы текста главы: сравнить и откатить"
+                testId="action-bar-chapter-history"
+                onSelect={() => emitAppCommand({ type: 'open-chapter-history' })}
+              />
+              <MenuItem
+                icon={<Save className="h-4 w-4" />}
+                title="Сохранить сейчас"
+                description="Записать текст главы сразу, не дожидаясь автосохранения"
+                testId="action-bar-save-now"
+                onSelect={() => emitAppCommand({ type: 'save-chapter-now' })}
+              />
+              <MenuItem
+                icon={<STYLE className="h-4 w-4" />}
+                title="Параметры главы и объёма…"
+                description="Целевой объём, число глав и цель книги"
+                testId="action-bar-volume-params"
+                onSelect={() => setVolumeOpen(true)}
+              />
+              {!aiHidden && (
+                <>
+                  <DropdownMenuSeparator />
+                  <MenuItem
+                    icon={<Bot className="h-4 w-4 text-primary" />}
+                    title="Помощники…"
+                    description="Показать этапы ИИ: план, проверки, критику и мир"
+                    testId="action-bar-reveal-helpers"
+                    onSelect={() => onRevealHelpers?.()}
+                  />
+                </>
+              )}
+            </>
+          ) : (
+            <>
+
           <DropdownMenuSub>
             <SubTrigger icon={<AI_GENERATE className="h-4 w-4 text-primary" />} label="Генерация" />
             <DropdownMenuSubContent className="w-72 rounded-2xl p-1.5">
@@ -273,7 +338,7 @@ export const ActionBarMenu: React.FC<ActionBarMenuProps> = ({
                   <MenuItem
                     icon={<STRUCTURE className="h-4 w-4" />}
                     title="Сценарий книги…"
-                    description="Охват и режим: статичный контур или зависимая цепочка глав"
+                    description="Какие главы входят в книгу и как они связаны друг с другом"
                     disabled={isBusy}
                     onSelect={onOpenBookScenario}
                   />
@@ -306,7 +371,7 @@ export const ActionBarMenu: React.FC<ActionBarMenuProps> = ({
           <MenuItem
             icon={<GitBranch className="h-4 w-4" />}
             title="Граф сюжета…"
-            description="Форма книги: развилки, вариантные главы и слияния линий"
+            description="Развилки, вариантные главы и слияния линий — откроется в «Мир → Сюжет»"
             testId="action-bar-narrative-graph"
             onSelect={onOpenNarrativeGraph}
           />
@@ -455,6 +520,13 @@ export const ActionBarMenu: React.FC<ActionBarMenuProps> = ({
             onSelect={() => setSceneBoardOpen(true)}
           />
           <MenuItem
+            icon={<STRUCTURE className="h-4 w-4" />}
+            title={compareOpen ? 'Выйти из сравнения глав' : 'Две главы'}
+            description="Две главы рядом: редактирование, подсветка различий и синхронная прокрутка"
+            testId="action-bar-compare-chapters"
+            onSelect={() => onToggleCompare?.()}
+          />
+          <MenuItem
             icon={<History className="h-4 w-4" />}
             title="История версий"
             description="Последние срезы текста: сравнить и откатить"
@@ -479,6 +551,8 @@ export const ActionBarMenu: React.FC<ActionBarMenuProps> = ({
           >
             Не уведомлять о предупреждениях этой главы
           </DropdownMenuCheckboxItem>
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
 

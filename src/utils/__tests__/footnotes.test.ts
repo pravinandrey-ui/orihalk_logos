@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
+  removeFootnotes,
+  removeFootnote,
+  updateFootnoteText,
   attachFootnoteAt,
   countFootnotes,
   formatFootnoteLine,
@@ -125,5 +128,27 @@ describe('attachFootnoteAt', () => {
 describe('stripFootnoteRefs', () => {
   it('снимает метки и префиксы, оставляя прозу', () => {
     expect(stripFootnoteRefs('Он[^1] сказал.\n\n[^1]: пояснение')).toBe('Он сказал.\n\nпояснение');
+  });
+});
+
+describe('управление сносками из панели', () => {
+  it('меняет текст одной сноски и не трогает остальные строки', () => {
+    const text = 'Раз[^1] и два[^2].\n\n[^1]: первая\n[^2]: вторая';
+    expect(updateFootnoteText(text, 1, 'новое пояснение')).toBe(
+      'Раз[^1] и два[^2].\n\n[^1]: новое пояснение\n[^2]: вторая'
+    );
+    expect(updateFootnoteText(text, 9, 'нет такой')).toBe(text);
+  });
+
+  it('удаляет сноску целиком: метки и определение', () => {
+    expect(removeFootnote('Раз[^1] и два[^2].\n\n[^1]: первая\n[^2]: вторая', 1)).toBe(
+      'Раз и два[^2].\n\n[^2]: вторая'
+    );
+  });
+
+  it('removeFootnotes убирает все сноски для печати без них', () => {
+    expect(removeFootnotes('Раз[^1] и два[^2].\n\n[^1]: первая\n[^2]: вторая')).toBe(
+      'Раз и два.'
+    );
   });
 });

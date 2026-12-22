@@ -17,11 +17,13 @@ import {
   BarChart3,
   BookOpen,
   Bot,
+  Contrast,
   Download,
   FilePlus,
   GitBranch,
   Info,
   KeyRound,
+  Layers,
   Library,
   Maximize2,
   MessageSquare,
@@ -82,11 +84,17 @@ export interface PaletteNavigationOptions {
   /** Забыть ключи API — с тем же подтверждением, что в «Настройках». */
   onForgetKeys: () => void;
   /** Текущая тема: подпись показывает состояние, а не действие. */
-  theme: 'light' | 'dark' | 'depth';
+  theme: 'light' | 'paper' | 'contrast' | 'dark' | 'slate' | 'depth';
   onToggleTheme: () => void;
   /** Текущий режим редактора: подпись показывает состояние. */
   editorMode: 'rich' | 'markup';
   onToggleEditorMode: () => void;
+  /** Скрывать ИИ-разделы/настройки, когда ИИ не подключён. */
+  showAi?: boolean;
+  /** Разрешён ли вход «Подключение ИИ» (не в лёгком режиме). */
+  allowAiConfig?: boolean;
+  /** Показывать экспертные разделы и настройки. */
+  showExpert?: boolean;
 }
 
 /** Под-вкладки раздела «Детали»: в шапке их не видно, в палитре — да. */
@@ -104,9 +112,9 @@ const DETAIL_TABS: Array<{ tab: DetailsTab; label: string; icon: LucideIcon; key
 
 /** Разделы шапки (из `TABS`) и под-вкладки «Деталей». */
 export function buildSectionItems(options: PaletteNavigationOptions): PaletteItem[] {
-  const { activeTab, onSelectTab } = options;
+  const { activeTab, onSelectTab, showExpert = true } = options;
 
-  const items: PaletteItem[] = visibleTabs().map(section => ({
+  const items: PaletteItem[] = visibleTabs({ showExpert }).map(section => ({
     id: `section:${section.id}`,
     group: 'sections',
     label: section.label,
@@ -116,12 +124,12 @@ export function buildSectionItems(options: PaletteNavigationOptions): PaletteIte
     run: () => onSelectTab(section.id),
   }));
 
-  for (const item of DETAIL_TABS) {
+  if (showExpert) for (const item of DETAIL_TABS) {
     items.push({
       id: `section:details:${item.tab}`,
       group: 'sections',
       label: item.label,
-      detail: 'Детали → под-вкладка',
+      detail: 'Настройки → Для опытных',
       icon: item.icon,
       keywords: `раздел детали ${item.keywords}`,
       run: () => emitAppCommand({ type: 'open-agent-tab', tab: item.tab }),
@@ -176,7 +184,7 @@ export function buildActionItems(options: PaletteNavigationOptions): PaletteItem
     {
       id: 'action:export-book',
       group: 'actions',
-      label: 'Экспорт книги целиком…',
+      label: 'Сохранить книгу в файл…',
       detail: noBook ?? 'Рукопись в выбранном формате',
       icon: Download,
       keywords: 'экспорт выгрузка рукопись книга целиком docx fb2 epub',
@@ -187,7 +195,7 @@ export function buildActionItems(options: PaletteNavigationOptions): PaletteItem
     {
       id: 'action:book-import',
       group: 'actions',
-      label: 'Импорт книги из файла…',
+      label: 'Загрузить рукопись…',
       detail: 'Сторонняя рукопись: главы, анализ и новая книга',
       icon: BookOpen,
       keywords: 'импорт книга файл рукопись fb2 epub docx',
@@ -196,7 +204,7 @@ export function buildActionItems(options: PaletteNavigationOptions): PaletteItem
     {
       id: 'action:transfer-export',
       group: 'actions',
-      label: 'Экспорт и бэкапы…',
+      label: 'Сохранить копию…',
       detail: 'Рукопись, JSON книги и резервная копия рабочего пространства',
       icon: Download,
       keywords: 'экспорт выгрузка бэкап резервная копия рукопись',
@@ -205,7 +213,7 @@ export function buildActionItems(options: PaletteNavigationOptions): PaletteItem
     {
       id: 'action:transfer-import',
       group: 'actions',
-      label: 'Импорт бэкапа…',
+      label: 'Загрузить копию…',
       detail: 'Восстановить книги и настройки из файла',
       icon: Upload,
       keywords: 'импорт бэкап восстановить json',
@@ -239,10 +247,26 @@ const ENTRIES_WITH_OWN_ROW = new Set(['api-stats', 'errors', 'about']);
  * у палитры уже есть собственные строки (под-вкладки и сервисные входы).
  * Показываем все якорные записи реестра: режимов больше нет.
  */
-function buildSettingCardItems(): PaletteItem[] {
-  return SETTINGS_ENTRIES.filter(
-    entry => entry.route.kind === 'anchor' && !ENTRIES_WITH_OWN_ROW.has(entry.id)
-  ).map(entry => {
+function buildSettingCardItems(options: PaletteNavigationOptions): PaletteItem[] {
+  const showAi = options.showAi ?? true;
+  const allowAiConfig = options.allowAiConfig ?? true;
+  const showExpert = options.showExpert ?? true;
+  return SETTINGS_ENTRIES.filter(entry => {
+    if (entry.route.kind !== 'anchor' || ENTRIES_WITH_OWN_ROW.has(entry.id)) return false;
+    if (entry.section === 'service' && !allowAiConfig) return false;
+    if ((entry.section === 'advanced' || entry.section === 'errors') && !showExpert) return false;
+    if (entry.id === 'api-stats' && !showAi) return false;
+    if (entry.section === 'interface' && ['chats', 'chat-browser'].includes(entry.id)) {
+      return showExpert && showAi;
+    }
+    if (
+      entry.section === 'service' &&
+      ['image-provider', 'local-models', 'model-debug'].includes(entry.id)
+    ) {
+      return showExpert;
+    }
+    return true;
+  }).map(entry => {
     const sectionTitle =
       SETTINGS_SECTIONS.find(section => section.id === entry.section)?.title ?? 'Настройки';
     return {
@@ -275,51 +299,103 @@ export function buildSettingsItems(options: PaletteNavigationOptions): PaletteIt
     editorMode,
     onToggleEditorMode,
   } = options;
+  const showAi = options.showAi ?? true;
+  const allowAiConfig = options.allowAiConfig ?? true;
+  const showExpert = options.showExpert ?? true;
 
-  const themeLabel = theme === 'dark' ? 'тёмная' : theme === 'depth' ? 'глубина' : 'светлая';
-  const nextTheme = theme === 'light' ? 'тёмную' : theme === 'dark' ? '«Глубину»' : 'светлую';
-  const themeIcon = theme === 'dark' ? Moon : theme === 'depth' ? Palette : Sun;
+  const themeLabel =
+    theme === 'dark'
+      ? 'тёмная'
+      : theme === 'depth'
+        ? 'глубина'
+        : theme === 'paper'
+          ? 'бумага'
+          : theme === 'contrast'
+            ? 'контраст'
+            : theme === 'slate'
+              ? 'графит'
+              : 'светлая';
+  const nextTheme =
+    theme === 'light'
+      ? '«Бумагу»'
+      : theme === 'paper'
+        ? '«Контраст»'
+        : theme === 'contrast'
+          ? 'тёмную'
+          : theme === 'dark'
+            ? '«Графит»'
+            : theme === 'slate'
+              ? '«Глубину»'
+              : 'светлую';
+  const themeIcon =
+    theme === 'dark'
+      ? Moon
+      : theme === 'depth'
+        ? Palette
+        : theme === 'paper'
+          ? BookOpen
+          : theme === 'contrast'
+            ? Contrast
+            : theme === 'slate'
+              ? Layers
+              : Sun;
   const editorLabel = editorMode === 'rich' ? 'стили' : 'разметка';
 
   return [
-    {
-      id: 'settings:api',
-      group: 'settings',
-      label: 'Ключи и модели API…',
-      detail: hasKey ? 'Провайдер настроен' : 'Ключ не задан',
-      icon: KeyRound,
-      keywords: 'настройки ключ провайдер api модель',
-      run: onOpenApiSettings,
-    },
-    {
-      id: 'settings:stats',
-      group: 'settings',
-      label: 'Статистика токенов…',
-      detail: 'Токены, запросы и экономия',
-      icon: BarChart3,
-      keywords: 'расходы статистика токены экономия журнал',
-      run: onOpenApiStats,
-    },
-    {
-      id: 'settings:forget-keys',
-      group: 'settings',
-      label: 'Забыть ключи API…',
-      detail: hasKey ? 'Удалить сохранённые ключи с устройства' : 'Нет сохранённого ключа',
-      icon: Trash2,
-      keywords: 'забыть удалить ключи сброс очистить',
-      disabled: !hasKey,
-      disabledReason: hasKey ? undefined : 'Нет сохранённого ключа',
-      run: onForgetKeys,
-    },
-    {
-      id: 'settings:errors',
-      group: 'settings',
-      label: 'Журнал ошибок',
-      detail: 'Сбои и деградации за сессию',
-      icon: AlertTriangle,
-      keywords: 'журнал ошибки сбои лог диагностика',
-      run: () => emitAppCommand({ type: 'open-settings', section: 'errors' }),
-    },
+    ...(allowAiConfig
+      ? [
+          {
+            id: 'settings:api',
+            group: 'settings' as const,
+            label: 'Ключи и модели API…',
+            detail: hasKey ? 'Провайдер настроен' : 'Ключ не задан',
+            icon: KeyRound,
+            keywords: 'настройки ключ провайдер api модель',
+            run: onOpenApiSettings,
+          },
+        ]
+      : []),
+    ...(showAi
+      ? [
+          {
+            id: 'settings:stats',
+            group: 'settings' as const,
+            label: 'Расход ИИ…',
+            detail: 'Токены, запросы и экономия',
+            icon: BarChart3,
+            keywords: 'расходы статистика токены экономия журнал',
+            run: onOpenApiStats,
+          },
+        ]
+      : []),
+    ...(allowAiConfig
+      ? [
+          {
+            id: 'settings:forget-keys',
+            group: 'settings' as const,
+            label: 'Забыть ключи API…',
+            detail: hasKey ? 'Удалить сохранённые ключи с устройства' : 'Нет сохранённого ключа',
+            icon: Trash2,
+            keywords: 'забыть удалить ключи сброс очистить',
+            disabled: !hasKey,
+            disabledReason: hasKey ? undefined : 'Нет сохранённого ключа',
+            run: onForgetKeys,
+          },
+        ]
+      : []),
+    ...(showExpert
+      ? [
+          {
+            id: 'settings:errors',
+            group: 'settings' as const,
+            label: 'Журнал ошибок',
+            detail: 'Сбои и деградации за сессию',
+            icon: AlertTriangle,
+            keywords: 'журнал ошибки сбои лог диагностика',
+            run: () => emitAppCommand({ type: 'open-settings', section: 'errors' }),
+          },
+        ]
+      : []),
     {
       id: 'settings:version',
       group: 'settings',
@@ -362,6 +438,6 @@ export function buildSettingsItems(options: PaletteNavigationOptions): PaletteIt
       keywords: 'редактор режим стили разметка wysiwyg',
       run: onToggleEditorMode,
     },
-    ...buildSettingCardItems(),
+    ...buildSettingCardItems(options),
   ];
 }

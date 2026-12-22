@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { useBookStore } from '../../stores/useBookStore';
 import { focusRingClass, selectableRowClass } from '../ui/selection';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
-import { chapterVolume, formatVolume } from '../../utils/volumeCounters';
 import { useVolumePrefsStore } from '../../stores/useVolumePrefsStore';
 import { cn } from '@/lib/utils';
 import { askConfirm } from '../../utils/confirmAction';
@@ -16,26 +15,21 @@ import { ChapterTreeRail } from './ChapterTreeRail';
 import { BookTargetChapters } from './BookTargetChapters';
 import { ChapterTreeStories } from './ChapterTreeStories';
 import { ChapterRowActions } from './chapterTreeRowActions';
+import { ChapterTreeScenes } from './ChapterTreeScenes';
 import { chapterBranchMarks, countBranchChapters } from './chapterTreeBranches';
 import { BranchPill } from './narrative/BranchPill';
 import { isStoriesStructure } from '../../data/workTypes';
 import { StatusBadge } from './chapterTreeStatus';
 import { RunMark } from './chapterTreeRunMarks';
 import { getChapterStatus } from './chapterTreeStatusUtils';
+import { useInterfaceMode } from '../../hooks/useInterfaceMode';
 import { Button } from '../ui/button';
-import { formatAbsoluteDateTime, formatRelativeTime } from '../../utils/time';
-import { changesLabel, versionsLabel } from '../../utils/pluralize';
 import {
   Plus,
   Trash2,
-  FileText,
   ChevronRight,
   GripVertical,
   BookOpen,
-  Globe2,
-  Clock,
-  History,
-  AlertTriangle,
   PanelLeftClose,
   X,
 } from 'lucide-react';
@@ -76,6 +70,7 @@ const ChapterTreeSidebarComponent: React.FC<ChapterTreeSidebarProps> = ({
 }) => {
   const currentBook = useBookStore(state => state.currentBook);
   const activeChapterId = useBookStore(state => state.activeChapterId);
+  const { showAi } = useInterfaceMode();
   const setActiveChapter = useBookStore(state => state.setActiveChapter);
   const addChapter = useBookStore(state => state.addChapter);
   const deleteChapter = useBookStore(state => state.deleteChapter);
@@ -291,8 +286,7 @@ const ChapterTreeSidebarComponent: React.FC<ChapterTreeSidebarProps> = ({
               const isActive = ch.id === activeChapterId;
               const isExpanded = expandedIds.has(ch.id);
               const { status, worldPending } = getChapterStatus(ch, currentBook);
-              const worldChanges = ch.entitiesChanged?.length || 0;
-              const worldRejected = ch.worldRejected?.length || 0;
+              const showWorldPending = showAi && worldPending;
               const branchMark = branchMarks.get(ch.id);
 
               return (
@@ -314,6 +308,9 @@ const ChapterTreeSidebarComponent: React.FC<ChapterTreeSidebarProps> = ({
                     draggable
                     role="button"
                     tabIndex={0}
+                    // Цель переноса сцены: обработчик живёт в ChapterTreeScenes
+                    // (перехватывает дроп до перестановки самих глав).
+                    data-scene-drop-chapter={ch.id}
                     aria-current={isActive ? 'true' : undefined}
                     // Явное имя строки: иначе в него попадают подписи дочерних
                     // кнопок («Детали главы», «Удалить главу») и локаторы по роли
@@ -399,7 +396,7 @@ const ChapterTreeSidebarComponent: React.FC<ChapterTreeSidebarProps> = ({
                     {/* Пульс у пишущейся главы и точка паузы: дерево читает
                         прогон, но не дублирует его карту. */}
                     <RunMark chapterNumber={ch.number} />
-                    <StatusBadge status={status} worldPending={worldPending} />
+                    <StatusBadge status={status} worldPending={showWorldPending} />
 
                     {chapters.length > 1 && (
                       <button
@@ -429,47 +426,7 @@ const ChapterTreeSidebarComponent: React.FC<ChapterTreeSidebarProps> = ({
                   </div>
 
                   {isExpanded && (
-                    <div className="ml-5 mr-1 mt-1 space-y-1.5 rounded-xl bg-zinc-50 px-3 py-2 text-2xs text-muted-foreground dark:bg-zinc-900/60 dark:text-muted-foreground">
-                      <div className="flex items-center gap-1.5">
-                        <FileText className="h-3.5 w-3.5 text-muted-foreground" />
-                        <span className="tabular-nums">{formatVolume(chapterVolume(ch), formats)}</span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <Globe2
-                          className={cn(
-                            'h-3.5 w-3.5',
-                            worldChanges > 0 ? 'text-success' : 'text-muted-foreground'
-                          )}
-                        />
-                        <span>{changesLabel(worldChanges)}</span>
-                      </div>
-                      {worldRejected > 0 && (
-                        <div
-                          className="flex items-center gap-1.5 text-warning"
-                          title="Записи «Мира» без дословной цитаты: они сохранены, но не применены. Запустите «Мир» ещё раз или подтвердите вручную."
-                        >
-                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                          <span className="tabular-nums">{worldRejected} не применено</span>
-                        </div>
-                      )}
-                      {/* План из дерева убран: он живёт в правой панели, где его
-                          читают и правят. Здесь — след текста: когда правился и
-                          сколько у него версий. */}
-                      <div className="flex items-center gap-1.5">
-                        <Clock className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                        <span title={ch.contentUpdatedAt ? formatAbsoluteDateTime(ch.contentUpdatedAt) : undefined}>
-                          {ch.contentUpdatedAt
-                            ? formatRelativeTime(ch.contentUpdatedAt)
-                            : 'Дата правки неизвестна'}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <History className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                        <span className="tabular-nums">
-                          {versionsLabel(ch.historyCount ?? ch.contentHistory?.length ?? 0)}
-                        </span>
-                      </div>
-                    </div>
+                    <ChapterTreeScenes chapter={ch} onSelectChapter={selectChapter} />
                   )}
                 </div>
               );

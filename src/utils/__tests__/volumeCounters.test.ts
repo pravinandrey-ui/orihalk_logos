@@ -95,23 +95,29 @@ describe('форматирование', () => {
   it('собирает строку в выбранной комбинации и в каноническом порядке', () => {
     const volume = { words: 1234, chars: 7210 };
 
-    expect(formatVolume(volume)).toBe('1 234 слова');
-    expect(formatVolume(volume, ['authorSheets', 'words', 'charsWithSpaces'])).toBe(
-      '1 234 слова · 7 210 знаков · 0,18 а.л.'
+    expect(formatVolume(volume)).toBe('0,18 а.л.');
+    expect(formatVolume(volume, ['authorSheets', 'charsWithSpaces', 'words'])).toBe(
+      '0,18 а.л. · 7 210 знаков · 1 234 слова'
+    );
+    expect(formatVolume(volume, ['words', 'authorSheets'])).toBe(
+      '0,18 а.л. · 1 234 слова'
     );
   });
 
   it('согласует форму слова', () => {
-    expect(formatVolume({ words: 1, chars: 1 })).toBe('1 слово');
-    expect(formatVolume({ words: 5, chars: 5 })).toBe('5 слов');
+    expect(formatVolume({ words: 1, chars: 1 }, ['words'])).toBe('1 слово');
+    expect(formatVolume({ words: 5, chars: 5 }, ['words'])).toBe('5 слов');
   });
 });
 
 describe('normalizeCounterFormats', () => {
-  it('всегда добавляет слова и сохраняет порядок', () => {
-    expect(normalizeCounterFormats(['authorSheets'])).toEqual(['words', 'authorSheets']);
-    expect(normalizeCounterFormats([])).toEqual(['words']);
-    expect(normalizeCounterFormats(null)).toEqual(['words']);
+  it('сохраняет канонический порядок и не оставляет пустой набор', () => {
+    expect(normalizeCounterFormats(['words', 'authorSheets'])).toEqual([
+      'authorSheets',
+      'words',
+    ]);
+    expect(normalizeCounterFormats([])).toEqual(['authorSheets']);
+    expect(normalizeCounterFormats(null)).toEqual(['authorSheets']);
   });
 });
 
@@ -125,6 +131,6 @@ describe('formatMetadataVolume', () => {
   it('с totalChars показывает всю выбранную комбинацию', () => {
     expect(
       formatMetadataVolume({ totalWords: 900, totalChars: 40000 }, ['words', 'authorSheets'])
-    ).toBe('900 слов · 1,00 а.л.');
+    ).toBe('1,00 а.л. · 900 слов');
   });
 });

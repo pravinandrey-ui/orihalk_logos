@@ -46,7 +46,7 @@ const BOOKS_ENVELOPE = JSON.stringify({
   ],
 });
 
-const wizard = (page: Page) => page.getByRole('dialog', { name: 'Импорт и экспорт' });
+const wizard = (page: Page) => page.getByRole('dialog', { name: 'Загрузить или сохранить' });
 
 test('импорт набора книг показывает совпадение и применяет выбранную стратегию', async ({
   page,
@@ -55,8 +55,8 @@ test('импорт набора книг показывает совпадени
   await gotoApp(page);
 
   await page.getByRole('button', { name: 'Меню книги и настроек' }).click();
-  await page.getByRole('menuitem', { name: 'Импорт и экспорт…' }).click();
-  await wizard(page).getByRole('button', { name: 'Импорт', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Загрузить или сохранить…' }).click();
+  await wizard(page).getByRole('button', { name: 'Загрузить рукопись', exact: true }).click();
 
   await wizard(page).getByRole('textbox').fill(BOOKS_ENVELOPE);
   await wizard(page).getByRole('button', { name: 'Проверить' }).click();

@@ -297,8 +297,8 @@ export const PipelinesPanel: React.FC = () => {
     <div className="space-y-5">
       <SubTabHeader
         icon={GitBranch}
-        title="Пайплайны"
-        hint="Последовательность этапов главы: пресеты и пайплайн книги"
+        title="Сценарии работы"
+        hint="Порядок помощников ИИ для главы: готовые сценарии и сценарий этой книги"
         testId="pipelines-header"
         badge={
           worldChannel === 'external' ? (

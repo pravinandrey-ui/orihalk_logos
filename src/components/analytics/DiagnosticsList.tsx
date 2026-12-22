@@ -139,7 +139,7 @@ const Group: React.FC<{
  * приходят из данных и ведут в лечение.
  *
  * `bare` — тот же список без карточки и заголовка: его показывает диалог
- * «Причины» (`BookIssuesDialog`), где заголовок уже даёт шапка модала.
+ * «Причины уведомлений» (`BookIssuesDialog`), где заголовок уже даёт шапка модала.
  */
 export const DiagnosticsList: React.FC<{
   groups: IssueGroup[];
@@ -194,7 +194,7 @@ export const DiagnosticsList: React.FC<{
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         {!bare && (
           <h2 id="analytics-diagnostics-title" className={CARD_TITLE}>
-            Причины
+            Причины уведомлений
           </h2>
         )}
         <span className={CARD_HINT}>

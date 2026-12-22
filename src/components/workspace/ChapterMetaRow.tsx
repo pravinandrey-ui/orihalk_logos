@@ -13,7 +13,10 @@ import type { Volume } from '../../utils/volumeCounters';
  * телефоне строка по умолчанию не рендерится целиком вместе с границей: это
  * шум, а не данные (Настройки → Интерфейс → Редактор).
  */
-export const ChapterMetaRow: React.FC<{ volume: Volume }> = ({ volume }) => {
+export const ChapterMetaRow: React.FC<{ volume: Volume; todayText?: string }> = ({
+  volume,
+  todayText,
+}) => {
   const readTimeMinutes = Math.max(1, Math.round(volume.words / 200));
 
   return (
@@ -24,7 +27,18 @@ export const ChapterMetaRow: React.FC<{ volume: Volume }> = ({ volume }) => {
         WORKSPACE_BOTTOM_ROW
       )}
     >
-      <CounterPicker volume={volume} className="min-w-0" />
+      <div className="flex min-w-0 items-center gap-3">
+        <CounterPicker volume={volume} className="min-w-0" />
+        {todayText && (
+          <span
+            data-testid="today-written-meta"
+            className="shrink-0 tabular-nums text-muted-foreground"
+            title="Чистый прирост объёма книги за сегодня"
+          >
+            сегодня {todayText}
+          </span>
+        )}
+      </div>
       <span className="flex shrink-0 items-center gap-1.5">
         <Clock className="h-3.5 w-3.5" />~{readTimeMinutes} мин. чтения
       </span>

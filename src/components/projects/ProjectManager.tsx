@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useBookStore } from '../../stores/useBookStore';
 import { SetupWizard } from './SetupWizard';
+import { CreateBookDialog } from './CreateBookDialog';
 import { WorkSummaryDialog } from './WorkSummaryDialog';
 import { ContinuationDialog } from './ContinuationDialog';
 import { CreateSeriesDialog } from './CreateSeriesDialog';
@@ -9,9 +10,10 @@ import { ContinueBookDialog } from './ContinueBookDialog';
 import { ProjectCard } from './ProjectCard';
 import { BriefDialog } from './BriefDialog';
 import { requestContinuousAutoStart } from '../../hooks/continuousRunMode';
-import { Book, BookKind, BookMetadata } from '../../types/book';
+import { Book, BookForm, BookKind, BookMetadata } from '../../types/book';
 import { readBookById, refreshStorageStatus } from '../../utils/storage';
-import { showSuccess } from '../../utils/toast';
+import { readOnboardingSurvey } from '../../utils/onboardingSurvey';
+import { showError, showSuccess } from '../../utils/toast';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import {
   readBackupSnapshot,
@@ -25,12 +27,22 @@ import { ProjectsActionsMenu } from './ProjectsActionsMenu';
 import { BackupReminderBanner, StorageHealthBanner } from './ProjectHealthBanners';
 import { StorageStatusBar } from './StorageStatusBar';
 import { BookOpen, Plus } from 'lucide-react';
-import { ProjectsEmptyState } from './ProjectsEmptyState';
-import { normalizeBookKind } from '../../data/workTypes';
+import { ProjectsEmptyState, type LibraryFilter } from './ProjectsEmptyState';
+import { bookForm, formToBookKind, normalizeBookKind } from '../../data/workTypes';
 import { useVolumePrefsStore } from '../../stores/useVolumePrefsStore';
 import { confirmDeleteProject, duplicateBook, quickExportBook } from './projectCardActions';
 import { isEmptyWizardDraftMeta } from './wizard/wizardDraft';
 import { askConfirm } from '../../utils/confirmAction';
+import { ReviewCopyExportDialog } from './ReviewCopyExportDialog';
+import { ReviewMergeDialog } from './ReviewMergeDialog';
+import {
+  MAX_REVIEW_COPY_CHARS,
+  parseReviewCopyPackage,
+  prepareReviewerCopy,
+  type ReviewCopyPackage,
+} from '../../utils/reviewCopy';
+import { generateId } from '../../utils/ids';
+import { parseManuscriptFile } from '../../utils/manuscriptImport';
 import { cn } from '@/lib/utils';
 import { SectionHeader } from '../layout/SectionHeader';
 import { SECTION_CONTAINER, SECTION_STACK } from '../layout/sectionChrome';
@@ -52,10 +64,7 @@ interface ProjectManagerProps {
   onNewBookHandled?: () => void;
 }
 
-/** Сегменты списка проектов (PR-2). */
-type KindFilter = BookKind | 'all';
-
-/** Тип проекта: у старых записей поля нет — считаем книгой. */
+/** Технический профиль структуры: у старых записей поля нет — считаем книгой. */
 function kindOf(meta: BookMetadata): BookKind {
   return normalizeBookKind(meta.kind);
 }
@@ -74,6 +83,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
   const lastQuotaError = useBookStore(state => state.lastQuotaError);
   const lastStorageError = useBookStore(state => state.lastStorageError);
   const selectBook = useBookStore(state => state.selectBook);
+  const createQuickBook = useBookStore(state => state.createQuickBook);
   const deleteBook = useBookStore(state => state.deleteBook);
   const markBookCompleted = useBookStore(state => state.markBookCompleted);
   const clearBookCompleted = useBookStore(state => state.clearBookCompleted);
@@ -88,11 +98,14 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
   // Чтение закрытой книги (продолжение, быстрый экспорт) — тот же контракт.
   const readClosedBookAction = useAsyncAction({ scope: 'projects.read-closed-book' });
 
+  const [isCreateChoiceOpen, setIsCreateChoiceOpen] = useState(false);
+  const [createChoiceForm, setCreateChoiceForm] = useState<BookForm>('novel');
   const [isNewDialogOpen, setIsNewDialogOpen] = useState(false);
   const [wizardKind, setWizardKind] = useState<BookKind>('book');
+  const [wizardForm, setWizardForm] = useState<BookForm>('novel');
   // Книга-черновик, в которую возвращается мастер: «Продолжить настройку».
   const [resumeBookId, setResumeBookId] = useState<string | null>(null);
-  const [kindFilter, setKindFilter] = useState<KindFilter>('all');
+  const [formFilter, setFormFilter] = useState<LibraryFilter>('all');
   // Диалоги саммари и продолжения: цель держим и при закрытии — иначе Radix
   // перерисовывает контент во время анимации выхода.
   const [summaryTarget, setSummaryTarget] = useState<string | null>(null);
@@ -112,8 +125,26 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
 
   const bookCount = bookList.filter(m => kindOf(m) === 'book').length;
   const storyCount = bookList.filter(m => kindOf(m) === 'story').length;
-  const collectionCount = bookList.filter(m => kindOf(m) === 'collection').length;
-  const visibleBooks = bookList.filter(m => kindFilter === 'all' || kindOf(m) === kindFilter);
+  const formCounts: Record<LibraryFilter, number> = {
+    all: bookList.length,
+    novel: 0,
+    novella: 0,
+    story: 0,
+    cycle: 0,
+    collection: 0,
+    other: 0,
+  };
+  for (const meta of bookList) {
+    formCounts[bookForm(meta)] += 1;
+    if (meta.seriesId) formCounts.cycle += 1;
+  }
+  const visibleBooks = bookList.filter(meta =>
+    formFilter === 'all'
+      ? true
+      : formFilter === 'cycle'
+        ? Boolean(meta.seriesId)
+        : bookForm(meta) === formFilter
+  );
   // Мусор прежних сборок: книги-черновики без названия, жанра и текста. Строка
   // уборки видна только когда такие есть — иначе она сама становится шумом.
   const emptyDraftCount = bookList.filter(
@@ -139,6 +170,12 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
 
   const [continueTarget, setContinueTarget] = useState<Book | null>(null);
   const [isContinueOpen, setIsContinueOpen] = useState(false);
+  const [reviewExportBook, setReviewExportBook] = useState<Book | null>(null);
+  const [reviewMerge, setReviewMerge] = useState<{
+    pkg: ReviewCopyPackage;
+    baseBook: Book;
+  } | null>(null);
+  const reviewInputRef = useRef<HTMLInputElement>(null);
 
   const openContinueBook = async (id: string) => {
     const full =
@@ -180,16 +217,25 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
     setIsSeriesOpen(true);
   };
 
-  /** Новый проект: мастер открывается с чистой формой, не с черновика. */
-  const openWizard = (kind: BookKind) => {
+  /** Новый проект: сначала выбор «Быстрый старт / Мастер настройки». */
+  const openCreateChoice = (form?: BookForm) => {
+    setCreateChoiceForm(form ?? readOnboardingSurvey().form ?? 'novel');
+    setIsCreateChoiceOpen(true);
+  };
+
+  /** Мастер открывается с чистой формой, не с черновика. */
+  const openWizard = (form: BookForm = 'novel') => {
     setResumeBookId(null);
-    setWizardKind(kind);
+    setWizardForm(form);
+    setWizardKind(formToBookKind(form));
+    setIsCreateChoiceOpen(false);
     setIsNewDialogOpen(true);
   };
 
   /** Возврат в незавершённую настройку: поля и шаг придут из книги-черновика. */
   const resumeDraft = (meta: BookMetadata) => {
     setResumeBookId(meta.id);
+    setWizardForm(bookForm(meta));
     setWizardKind(kindOf(meta));
     setIsNewDialogOpen(true);
   };
@@ -199,8 +245,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
   // сбрасывается — повторный вход в раздел мастер не открывает.
   useEffect(() => {
     if (!openNewBook) return;
-    setWizardKind('book');
-    setIsNewDialogOpen(true);
+    openCreateChoice();
     onNewBookHandled?.();
   }, [openNewBook, onNewBookHandled]);
 
@@ -288,6 +333,93 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
     );
   };
 
+  const handleQuickCreate = (title: string, form: BookForm) => {
+    createQuickBook(title, form);
+    onBookSelected?.();
+  };
+
+  const openReviewExport = async (id: string) => {
+    const full =
+      useBookStore.getState().currentBook?.id === id
+        ? useBookStore.getState().currentBook
+        : await readBookById(id);
+    if (full) setReviewExportBook(full);
+  };
+
+  const importReviewCopyFile = async (file: File) => {
+    if (file.size > MAX_REVIEW_COPY_CHARS) {
+      showError('Файл рецензионной копии слишком большой (максимум 64 МиБ).');
+      return;
+    }
+    const isDocx = file.name.toLowerCase().endsWith('.docx');
+    if (isDocx) {
+      // DOCX-фолбэк: сравниваем текст документа с открытой книгой по порядку
+      // глав. Точные привязки комментариев и сносок DOCX не гарантирует.
+      const base = useBookStore.getState().currentBook;
+      if (!base) {
+        showError('Сначала откройте книгу-оригинал, затем загрузите DOCX с правками');
+        return;
+      }
+      const manuscript = await parseManuscriptFile(file).catch(() => null);
+      if (!manuscript || manuscript.chapters.length === 0) {
+        showError('Не удалось прочитать DOCX или в нём нет текста');
+        return;
+      }
+      if (manuscript.chapters.length !== base.chapters.length) {
+        showError(
+          `В DOCX ${manuscript.chapters.length} глав, а в книге ${base.chapters.length}. Автоматическое сопоставление по порядку небезопасно — выровняйте число глав и повторите.`
+        );
+        return;
+      }
+      const incomingBook = JSON.parse(JSON.stringify(base)) as Book;
+      incomingBook.chapters = base.chapters.map((chapter, index) => ({
+        ...chapter,
+        content: manuscript.chapters[index]?.text ?? '',
+      }));
+      setReviewMerge({
+        pkg: {
+          format: 'orihalc-review-copy',
+          version: 1,
+          baseBookId: base.id,
+          baseTitle: base.title,
+          exportedAt: Date.now(),
+          includeBible: false,
+          book: incomingBook,
+        },
+        baseBook: base,
+      });
+      return;
+    }
+    try {
+      const text = await file.text();
+      const pkg = parseReviewCopyPackage(text);
+      if (!pkg) {
+        showError('Файл не похож на рецензионную копию Орихалка');
+        return;
+      }
+      const base = await readBookById(pkg.baseBookId);
+      if (base) {
+        const opened = await selectBook(base.id);
+        if (!opened) return;
+        setReviewMerge({ pkg, baseBook: base });
+        return;
+      }
+      // Локальной книги-базы нет — значит это компьютер рецензента: создаём копию,
+      // в которой он будет работать и которую потом вернёт автору.
+      const reviewerBook = prepareReviewerCopy(pkg, generateId());
+      const result = useBookStore.getState().importBookFromJson(JSON.stringify(reviewerBook));
+      if (result.success) {
+        showSuccess('Рецензионная копия добавлена в библиотеку — можно править и вернуть');
+      } else {
+        showError(result.error || 'Не удалось открыть рецензионную копию');
+      }
+    } catch (error) {
+      showError(
+        `Не удалось открыть рецензионную копию: ${(error as { message?: string })?.message || 'ошибка чтения'}`
+      );
+    }
+  };
+
   const handleSelect = (id: string) => {
     void openBookAction.run(() =>
       selectBook(id).then(() => {
@@ -336,22 +468,28 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
       <SectionHeader
         icon={BookOpen}
         title="Мои книги и рассказы"
-        hint="Локальные литературные проекты, создаваемые с помощью циклов ИИ-агентов"
+        hint="Локальные литературные проекты на вашем устройстве"
         actions={
           <>
             {/* Импорт/экспорт вынесены в единый мастер: пункт меню открывает его на
                 «Экспорте», а ⌘I — сразу на «Импорте». Второй пункт — импорт чужой
                 рукописи через `open-book-import`. */}
-            <ProjectsActionsMenu onOpenTransfer={onOpenTransfer} />
+            <ProjectsActionsMenu
+              onOpenTransfer={onOpenTransfer}
+              onOpenReviewCopy={() => reviewInputRef.current?.click()}
+            />
 
-            {/* Пустой список = одна primary-кнопка живёт в заглушке, шапка — outline. */}
-            <Button
-              onClick={() => openWizard('book')}
-              variant={bookList.length === 0 ? 'outline' : 'default'}
-              className="gap-1.5 text-xs"
-            >
-              <Plus className="w-4 h-4" /> Создать книгу
-            </Button>
+            {/* Один вход в создание: способ выбирается в окне — быстрый старт
+                или мастер под текущий режим письма. */}
+            {bookList.length > 0 && (
+              <Button
+                onClick={() => openCreateChoice()}
+                data-testid="create-book-button"
+                className="gap-1.5 text-xs"
+              >
+                <Plus className="w-4 h-4" /> Создать книгу
+              </Button>
+            )}
           </>
         }
       />
@@ -362,35 +500,82 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
             <BookOpen className="w-8 h-8" />
           </div>
           <h3 className="text-lg font-bold text-zinc-800 dark:text-zinc-200 mb-1">
-            У вас пока нет ни одной книги
+            Начните писать — остальное можно настроить позже
           </h3>
           <p className="text-xs text-muted-foreground max-w-md mx-auto mb-6">
-            Создайте свою первую историю! Задайте жанр и синопсис, а ИИ-агенты помогут разработать Библию мира, структуру глав и захватывающий текст.
+            Укажите название и тип для быстрого старта или откройте мастер настройки.
+            Книга создаётся сразу на вашем устройстве.
           </p>
-          <Button onClick={() => openWizard('book')} className="gap-2 px-6">
-            <Plus className="w-4 h-4" /> Создать первую книгу
+          <Button
+            onClick={() => openCreateChoice()}
+            data-testid="create-book-empty"
+            className="gap-2 px-6"
+          >
+            <Plus className="w-4 h-4" /> Создать книгу
           </Button>
         </div>
       ) : (
         <div className={SECTION_STACK}>
-          {/* PR-2: сегмент «Книги | Рассказы | Все» — единственный способ рисовать таб. */}
+          {/* Верхние фильтры — по авторской форме произведения, а не по
+              техническому профилю структуры: роман, повесть, рассказ, цикл… */}
           <SegmentedControl
-            value={kindFilter}
-            onChange={setKindFilter}
+            value={formFilter}
+            onChange={setFormFilter}
             options={[
-              { id: 'book' as KindFilter, label: 'Книги', count: bookCount, countTestId: 'projects-count-books' },
-              { id: 'story' as KindFilter, label: 'Рассказы', count: storyCount, countTestId: 'projects-count-stories' },
               {
-                id: 'collection' as KindFilter,
+                id: 'all' as LibraryFilter,
+                label: 'Все',
+                count: formCounts.all,
+                countTestId: 'projects-count-all',
+                testId: 'projects-filter-all',
+              },
+              {
+                id: 'novel' as LibraryFilter,
+                label: 'Романы',
+                count: formCounts.novel,
+                countTestId: 'projects-count-novels',
+                testId: 'projects-filter-novels',
+              },
+              {
+                id: 'novella' as LibraryFilter,
+                label: 'Повести',
+                count: formCounts.novella,
+                countTestId: 'projects-count-novellas',
+                testId: 'projects-filter-novellas',
+              },
+              {
+                id: 'story' as LibraryFilter,
+                label: 'Рассказы',
+                count: formCounts.story,
+                countTestId: 'projects-count-stories',
+                testId: 'projects-filter-stories',
+              },
+              {
+                id: 'cycle' as LibraryFilter,
+                label: 'Циклы',
+                count: formCounts.cycle,
+                countTestId: 'projects-count-cycles',
+                testId: 'projects-filter-cycles',
+                title: 'Книги, объединённые в цикл общей историей и героями',
+              },
+              {
+                id: 'collection' as LibraryFilter,
                 label: 'Сборники',
-                count: collectionCount,
+                count: formCounts.collection,
                 countTestId: 'projects-count-collections',
                 testId: 'projects-filter-collections',
               },
-              { id: 'all' as KindFilter, label: 'Все', count: bookList.length, countTestId: 'projects-count-all' },
+              {
+                id: 'other' as LibraryFilter,
+                label: 'Другое',
+                count: formCounts.other,
+                countTestId: 'projects-count-other',
+                testId: 'projects-filter-other',
+              },
             ]}
-            ariaLabel="Тип проекта"
-            className="w-fit"
+            ariaLabel="Форма произведения"
+            scroll
+            className="w-fit max-w-full"
           />
 
           {emptyDraftCount > 0 && (
@@ -405,7 +590,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
           )}
 
           {visibleBooks.length === 0 ? (
-            <ProjectsEmptyState kind={kindFilter} onCreate={openWizard} />
+            <ProjectsEmptyState filter={formFilter} onCreate={form => openCreateChoice(form)} />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {visibleBooks.map(bookMeta => {
@@ -442,6 +627,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                     onQuickExport={format =>
                       void readClosedBookAction.run(() => quickExportBook(bookMeta.id, format))
                     }
+                    onSendForReview={() => void openReviewExport(bookMeta.id)}
                     onDelete={() => {
                       void confirmDeleteBook(bookMeta);
                     }}
@@ -466,6 +652,46 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
         bookId={currentBook?.id ?? bookList[0]?.id ?? null}
       />
 
+      <input
+        ref={reviewInputRef}
+        type="file"
+        accept=".json,.docx,application/json,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        className="hidden"
+        data-testid="review-copy-file-input"
+        onChange={event => {
+          const file = event.target.files?.[0];
+          event.target.value = '';
+          if (file) void importReviewCopyFile(file);
+        }}
+      />
+
+      <ReviewCopyExportDialog
+        open={!!reviewExportBook}
+        onOpenChange={next => {
+          if (!next) setReviewExportBook(null);
+        }}
+        book={reviewExportBook}
+      />
+
+      <ReviewMergeDialog
+        open={!!reviewMerge}
+        onOpenChange={next => {
+          if (!next) setReviewMerge(null);
+        }}
+        baseBook={reviewMerge?.baseBook ?? null}
+        pkg={reviewMerge?.pkg ?? null}
+      />
+
+      {isCreateChoiceOpen && (
+        <CreateBookDialog
+          open={isCreateChoiceOpen}
+          onOpenChange={setIsCreateChoiceOpen}
+          defaultForm={createChoiceForm}
+          onQuickCreate={handleQuickCreate}
+          onOpenWizard={form => openWizard(form)}
+        />
+      )}
+
       <SetupWizard
         open={isNewDialogOpen}
         onOpenChange={next => {
@@ -474,6 +700,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
         }}
         onComplete={handleWizardComplete}
         bookKind={wizardKind}
+        initialForm={wizardForm}
         resumeBookId={resumeBookId}
         onResumeDraft={setResumeBookId}
       />

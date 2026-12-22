@@ -4,6 +4,7 @@ import { Button } from '../ui/button';
 import { CopyButton } from '../ui/copy-button';
 import { cn } from '@/lib/utils';
 import { reportError } from '../../utils/errorReporter';
+import { isDynamicImportError } from '../../utils/lazyWithRetry';
 
 interface AppErrorBoundaryProps {
   children: React.ReactNode;
@@ -69,9 +70,11 @@ export class AppErrorBoundary extends React.Component<
     if (!error) return this.props.children;
 
     const isPanel = this.props.variant === 'panel';
+    const chunkError = isDynamicImportError(error);
 
     return (
       <div
+        data-testid="app-error-boundary"
         className={cn(
           'flex h-full w-full items-center justify-center p-4',
           isPanel ? 'min-h-[240px]' : 'min-h-screen bg-background'
@@ -97,9 +100,11 @@ export class AppErrorBoundary extends React.Component<
                 Что-то пошло не так
               </h1>
               <p className="mt-1 text-xs leading-snug text-muted-foreground dark:text-muted-foreground">
-                {isPanel
-                  ? 'Этот раздел не удалось отрисовать. Остальное приложение продолжает работать.'
-                  : 'Приложение столкнулось с непредвиденной ошибкой. Данные книг сохранены — можно перезагрузить страницу или вернуться к списку книг.'}
+                {chunkError
+                  ? 'Не удалось загрузить раздел — возможно, приложение обновилось, пока вкладка была открыта. Перезагрузите страницу, книги сохранены.'
+                  : isPanel
+                    ? 'Этот раздел не удалось отрисовать. Остальное приложение продолжает работать.'
+                    : 'Приложение столкнулось с непредвиденной ошибкой. Данные книг сохранены — можно перезагрузить страницу или вернуться к списку книг.'}
               </p>
             </div>
           </div>

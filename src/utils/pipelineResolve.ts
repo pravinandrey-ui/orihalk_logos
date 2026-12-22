@@ -288,10 +288,35 @@ export function isAssistantOnlyPipeline(stages: PipelineStage[]): boolean {
   return stages.length > 0 && !stages.some(stage => stage.kind === 'prose');
 }
 
-/** Контур помощников для книги: считается по её эффективному пайплайну. */
+/**
+ * Контур помощников для книги.
+ *
+ * Помимо явного пайплайна без прозы (`Book.pipeline`), авторский контур
+ * задаётся и набором шагов книги без «Текста»: так устроены быстрый старт
+ * (`generationConfig.steps: ['world']`) и книги, созданные до per-book
+ * пайплайна. Если же «Текст» выключен в обычном контуре (`enabled: false` или
+ * шаг есть в списке, но этап отключён), это ошибка настройки, а не режим
+ * «Я пишу сам».
+ */
+/**
+ * «Я пишу сам» в чистом виде: включён только «Мир» (может быть, служебный
+ * world-этап), без плана, критики и ревизии. В отличие от «Мне помогает ИИ»
+ * (там есть план/критика/ревизия), этому автору технические чипсы и запуск ИИ
+ * в строке действий не нужны.
+ */
+export function isSelfWritingBook(book: Book | null | undefined): boolean {
+  if (!book || !isAssistantBook(book)) return false;
+  const stages = resolveRunStages(book);
+  return stages.length > 0 && stages.every(stage => stage.kind === 'world');
+}
+
 export function isAssistantBook(book: Book | null | undefined): boolean {
   if (!book) return false;
-  return isAssistantOnlyPipeline(resolveEffectivePipeline(book).stages);
+  if (isAssistantOnlyPipeline(resolveEffectivePipeline(book).stages)) return true;
+  if (book.pipeline) return false;
+  const steps = book.generationConfig?.steps;
+  if (!Array.isArray(steps) || steps.length === 0 || steps.includes('text')) return false;
+  return isAssistantOnlyPipeline(resolveRunStages(book));
 }
 
 /**

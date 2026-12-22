@@ -29,8 +29,8 @@ describe('chatUaProfiles', () => {
       expect(parsed.browser, env.id).toBe(env.browser);
       for (const version of [env.chromeVersion, ...(env.edgeVersion ? [env.edgeVersion] : [])]) {
         const major = Number(version.split('.')[0]);
-        expect(major, env.id).toBeGreaterThanOrEqual(153);
-        expect(major, env.id).toBeLessThanOrEqual(155);
+        expect(major, env.id).toBeGreaterThanOrEqual(131);
+        expect(major, env.id).toBeLessThanOrEqual(131);
         expect(CHAT_UA_ENVIRONMENTS.some(item => item.chromeVersion === version || item.edgeVersion === version), env.id).toBe(true);
       }
 
@@ -80,15 +80,15 @@ describe('chatUaProfiles', () => {
 
     const chrome = generateChatUserAgent({ platform: 'windows' });
     const chromeHints = chatUserAgentMetadata(chrome);
-    expect(chromeHints.brands).toContainEqual({ brand: 'Google Chrome', version: '155' });
+    expect(chromeHints.brands).toContainEqual({ brand: 'Google Chrome', version: '131' });
     expect(chromeHints.fullVersion).toBe(parseChatUserAgent(chrome).version);
 
     const edge = generateChatUserAgent({ platform: 'mac', browser: 'edge' });
     expect(edge).toContain('Edg/');
     expect(edge).toContain('Macintosh; Intel Mac OS X 10_15_7');
     const edgeHints = chatUserAgentMetadata(edge, 'mac');
-    expect(edgeHints.brands).toContainEqual({ brand: 'Microsoft Edge', version: '153' });
-    expect(edgeHints.brands).not.toContainEqual({ brand: 'Google Chrome', version: '153' });
+    expect(edgeHints.brands).toContainEqual({ brand: 'Microsoft Edge', version: '131' });
+    expect(edgeHints.brands).not.toContainEqual({ brand: 'Google Chrome', version: '131' });
     expect(edgeHints.platform).toBe('macOS');
   });
 

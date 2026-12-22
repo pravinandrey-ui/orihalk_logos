@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   STAGE_MODE_PRESETS,
+  WIZARD_SELF_STEPS,
   WIZARD_STEPS,
   WIZARD_STEP_ORDER,
+  wizardFlowSteps,
   applyStageModePreset,
   canFinishWizard,
   insertBeforeWorld,
@@ -19,6 +21,23 @@ import type { PipelineStageKind } from '../../../types/pipeline';
 describe('шаги мастера', () => {
   it('четыре шага и никакого шага «Токены»', () => {
     expect(WIZARD_STEPS.map(step => step.id)).toEqual(['idea-style', 'scope', 'agents', 'launch']);
+  });
+
+  it('авторский режим — один короткий шаг «О книге»', () => {
+    expect(WIZARD_SELF_STEPS.map(step => step.id)).toEqual(['about']);
+    expect(wizardFlowSteps('self').map(step => step.id)).toEqual(['about']);
+    expect(wizardFlowSteps('assist').map(step => step.id)).toEqual([
+      'idea-style',
+      'scope',
+      'agents',
+      'launch',
+    ]);
+    expect(wizardFlowSteps('ai').map(step => step.id)).toEqual([
+      'idea-style',
+      'scope',
+      'agents',
+      'launch',
+    ]);
   });
 
   it('порядок этапов заканчивается «Миром»', () => {
@@ -219,9 +238,9 @@ describe('matchStageModePreset', () => {
 });
 
 describe('canFinishWizard', () => {
-  it('нужны название и хотя бы один этап', () => {
+  it('настройку можно завершить без названия и без выбранных этапов', () => {
     expect(canFinishWizard('Тихий город', ['text'])).toBe(true);
-    expect(canFinishWizard('   ', ['text'])).toBe(false);
-    expect(canFinishWizard('Тихий город', [])).toBe(false);
+    expect(canFinishWizard('   ', ['text'])).toBe(true);
+    expect(canFinishWizard('Тихий город', [])).toBe(true);
   });
 });

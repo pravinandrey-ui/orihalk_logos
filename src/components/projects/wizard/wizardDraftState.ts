@@ -10,6 +10,7 @@
 import type { Dispatch, SetStateAction } from 'react';
 import type {
   AuthorStyleSelection,
+  BookForm,
   BookKind,
   ChapterWordRange,
   GenerationStepId,
@@ -27,12 +28,14 @@ import type {
   WizardTempPreset,
 } from '../../../types/wizardDraft';
 import { DEFAULT_WIZARD_MODE, stepsToMode, type WizardMode } from './wizardMode';
+import { formFromBookKind } from '../../../data/workTypes';
 
 /** Значения мастера, из которых собирается черновик. */
 export interface WizardDraftSource {
   title: string;
   synopsis: string;
   kind: BookKind;
+  form: BookForm;
   audience: TargetAudience;
   selectedGenres: string[];
   selectedAuthors: AuthorStyleSelection[];
@@ -44,6 +47,7 @@ export interface WizardDraftSource {
   storyCount: number;
   chaptersPerStory: number;
   chapterWordRange: ChapterWordRange;
+  limitChapterVolume: boolean;
   defaultProvider: LLMProvider;
   fallbackProvider: LLMProvider | 'none';
   tempPreset: WizardTempPreset;
@@ -68,6 +72,7 @@ export function toDraftFields(source: WizardDraftSource): WizardDraftFields {
     title: source.title,
     synopsis: source.synopsis,
     kind: source.kind,
+    form: source.form,
     audience: source.audience,
     style: {
       selectedGenres: source.selectedGenres,
@@ -81,6 +86,7 @@ export function toDraftFields(source: WizardDraftSource): WizardDraftFields {
     storyCount: source.storyCount,
     chaptersPerStory: source.chaptersPerStory,
     chapterWordRange: source.chapterWordRange,
+    limitChapterVolume: source.limitChapterVolume,
     defaultProvider: source.defaultProvider,
     fallbackProvider: source.fallbackProvider,
     tempPreset: source.tempPreset,
@@ -103,6 +109,7 @@ interface WizardDraftSetters {
   setTitle: Dispatch<SetStateAction<string>>;
   setSynopsis: Dispatch<SetStateAction<string>>;
   setKind: Dispatch<SetStateAction<BookKind>>;
+  setForm: Dispatch<SetStateAction<BookForm>>;
   setAudience: Dispatch<SetStateAction<TargetAudience>>;
   /** Стиль приходит целиком: жанры, авторы и тон — одна комбинация. */
   setStyle: (value: {
@@ -117,6 +124,7 @@ interface WizardDraftSetters {
   setStoryCount: Dispatch<SetStateAction<number>>;
   setChaptersPerStory: Dispatch<SetStateAction<number>>;
   setChapterWordRange: Dispatch<SetStateAction<ChapterWordRange>>;
+  setLimitChapterVolume: Dispatch<SetStateAction<boolean>>;
   setDefaultProvider: (provider: LLMProvider) => void;
   setFallbackProvider: (provider: LLMProvider | 'none') => void;
   setTempPreset: (preset: WizardTempPreset) => void;
@@ -143,6 +151,7 @@ export function applyDraftFields(fields: WizardDraftFields, setters: WizardDraft
   setters.setTitle(fields.title);
   setters.setSynopsis(fields.synopsis);
   setters.setKind(fields.kind);
+  setters.setForm(fields.form ?? formFromBookKind(fields.kind));
   setters.setAudience(fields.audience ?? {});
   setters.setStyle({
     selectedGenres: fields.style.selectedGenres,
@@ -156,6 +165,7 @@ export function applyDraftFields(fields: WizardDraftFields, setters: WizardDraft
   setters.setStoryCount(fields.storyCount);
   setters.setChaptersPerStory(fields.chaptersPerStory);
   setters.setChapterWordRange(fields.chapterWordRange);
+  setters.setLimitChapterVolume(fields.limitChapterVolume ?? false);
   setters.setDefaultProvider(fields.defaultProvider);
   setters.setFallbackProvider(fields.fallbackProvider);
   setters.setTempPreset(fields.tempPreset);

@@ -2,11 +2,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { saveBookToStorage } from '../../storage';
 import {
   attachDriver,
+  cacheSet,
   clearPersistError,
   detachDriver,
   flushMemoryCache,
   getCacheWriteState,
   recordSet,
+  reportCacheWriteError,
 } from '../../storage/memoryCache';
 import { chapterRecordKey } from '../../storage/recordKeys';
 import { createEmulatedRecordStore } from '../../storage/recordEmulation';
@@ -56,5 +58,41 @@ describe('синхронная ошибка записи книги', () => {
 
     expect(getCacheWriteState().error).toBeNull();
     expect(resolveChapterSaveState('saved', getCacheWriteState())).toBe('saved');
+  });
+
+  it('пустой flush не снимает ошибку записи книги', async () => {
+    reportCacheWriteError(new Error('failed'));
+    await flushMemoryCache();
+
+    expect(getCacheWriteState().error).toBeTruthy();
+    expect(resolveChapterSaveState('saved', getCacheWriteState())).toBe('error');
+  });
+
+  it('запись настроек и другой книги не снимает ошибку этой книги', async () => {
+    reportCacheWriteError(new Error('failed'), { bookId: BOOK.id });
+
+    cacheSet('setting', '1');
+    await flushMemoryCache();
+
+    expect(getCacheWriteState(BOOK.id).error).toBeTruthy();
+    expect(resolveChapterSaveState('saved', getCacheWriteState(BOOK.id))).toBe('error');
+
+    const other = makeBook({ id: 'other-save-error-book' });
+    expect(saveBookToStorage(other).success).toBe(true);
+    await flushMemoryCache();
+
+    expect(getCacheWriteState(BOOK.id).error).toBeTruthy();
+    expect(getCacheWriteState(other.id).error).toBeNull();
+  });
+
+  it('успешный повтор той же книги снимает её ошибку', async () => {
+    reportCacheWriteError(new Error('failed'), { bookId: BOOK.id });
+    expect(getCacheWriteState(BOOK.id).error).toBeTruthy();
+
+    expect(saveBookToStorage(BOOK).success).toBe(true);
+    await flushMemoryCache();
+
+    expect(getCacheWriteState(BOOK.id).error).toBeNull();
+    expect(resolveChapterSaveState('saved', getCacheWriteState(BOOK.id))).toBe('saved');
   });
 });

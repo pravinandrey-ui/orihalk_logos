@@ -201,7 +201,7 @@ function computeEntitiesHash(
     .filter(ch => !renderedChapterIds || renderedChapterIds.has(ch.id))
     .map(
       ch =>
-        `${ch.number}\u0002${ch.title}\u0002${ch.plan || ''}\u0002${ch.summary || ''}\u0002${(ch.content || '').slice(0, 300)}`
+        `${ch.number}\u0002${ch.title}\u0002${ch.planStale ? '' : ch.plan || ''}\u0002${ch.summaryStale ? '' : ch.summary || ''}\u0002${(ch.content || '').slice(0, 300)}`
     )
     .join('\u0003');
 
@@ -380,7 +380,8 @@ export function getRelevantContext(
         previousChapters
           .map(ch => {
             const excerpt = chapterExcerpt(ch);
-            return `Глава ${ch.number} («${ch.title}»):\nПлан: ${ch.plan || 'Не указан'}\nФрагмент/Итог: ${excerpt}`;
+            const plan = ch.planStale ? '' : ch.plan || '';
+            return `Глава ${ch.number} («${ch.title}»):\nПлан: ${plan || 'Не указан'}\nФрагмент/Итог: ${excerpt}`;
           })
           .join('\n\n')
       : depth === 0
@@ -437,8 +438,14 @@ function buildTermsBlock(terms?: BookTerm[]): string {
  * Итог предыдущей главы для хроники: саммари (если оно есть) точнее обрезка
  * первых 300 символов — обрезок почти всегда обрывается внутри сцены.
  */
-function chapterExcerpt(ch: { summary?: string; content?: string }): string {
-  const summary = (ch.summary || '').trim();
+function chapterExcerpt(ch: {
+  summary?: string;
+  summaryStale?: boolean;
+  content?: string;
+}): string {
+  // Устаревший после разделения итог описывает всю старую главу и содержит
+  // события следующей части: в контекст он не попадает до обновления.
+  const summary = ch.summaryStale ? '' : (ch.summary || '').trim();
   if (summary) {
     return summary.length > CHAPTER_SUMMARY_CAP
       ? `${summary.slice(0, CHAPTER_SUMMARY_CAP).trim()}…`

@@ -1,7 +1,6 @@
 import React from 'react';
 import { useBookStore } from '../../stores/useBookStore';
-import { useSettingsStore } from '../../stores/useSettingsStore';
-import { useApiStatsStore } from '../../stores/useApiStatsStore';
+import { useVolumePrefsStore } from '../../stores/useVolumePrefsStore';
 import { Button } from '../ui/button';
 import {
   Tooltip,
@@ -19,24 +18,30 @@ import {
 import { cn } from '@/lib/utils';
 import { BRAND } from '../../utils/brand';
 import { BrandMark } from './BrandMark';
-import { formatTokens, sourceLabel, tokenTitle } from '../../utils/tokenFormat';
-import { countLabel } from '../../utils/pluralize';
 import { emitAppCommand } from '../../utils/commandBus';
+import { dailyProgress } from '../../utils/dailyProgress';
+import { bookVolume, formatCounterValue } from '../../utils/volumeCounters';
 import {
-  ANALYTICS,
   BIBLE,
-  COST,
-  ENERGY,
-  KEY,
+  CALENDAR,
+  COLLAPSE,
+  CONFIRM,
+  DETAILS,
   PANEL_LEFT,
   SEARCH,
+  SETTINGS,
+  STYLE,
   TRANSFER,
   ZOOM_IN,
   ZOOM_OUT,
 } from '../icons/semantics';
 import { AppHeaderTabs, type AppTab } from './AppHeaderTabs';
-import { AppearanceMenuSection } from './AppearanceMenuSection';
+import { bookTabs } from './appHeaderTabsConstants';
 import { BackgroundTasksChip } from './BackgroundTasksChip';
+import { AppearanceMenuSection } from './AppearanceMenuSection';
+import { CalendarGoalsDialog } from '../analytics/CalendarGoalsDialog';
+import { useErrorLogEntries } from '../../hooks/useErrorLogEntries';
+import { useInterfaceMode } from '../../hooks/useInterfaceMode';
 
 export type { AppTab };
 
@@ -45,8 +50,6 @@ interface AppHeaderProps {
   onTabChange: (tab: AppTab) => void;
   /** Открыть мастер «Импорт и экспорт». */
   onOpenTransfer: () => void;
-  onOpenApiSettings: () => void;
-  onOpenApiStats?: () => void;
   zenMode: boolean;
   onToggleZen: () => void;
   onOpenChapterNav: () => void;
@@ -58,6 +61,8 @@ interface AppHeaderProps {
   showChaptersButton: boolean;
   /** Открыть палитру команд («Поиск и команды»). */
   onOpenPalette: () => void;
+  /** Левая панель показана колонкой: бренд выравнивается по оси её рейла. */
+  railAligned?: boolean;
 }
 
 const IconButton: React.FC<{
@@ -87,52 +92,161 @@ const IconButton: React.FC<{
   </Tooltip>
 );
 
+/**
+ * Краткая сводка книги: название, жанр и сегодняшний результат в основном
+ * счётчике. Живёт внутри выпадающего меню, поэтому подписка на книгу не
+ * перерисовывает шапку на каждом нажатии клавиши в редакторе.
+ */
+const ProfileBookSummary: React.FC = () => {
+  const book = useBookStore(state => state.currentBook);
+  const primaryFormat = useVolumePrefsStore(state => state.formats[0] ?? 'authorSheets');
+  if (!book) {
+    return <div className="px-2 pb-2 text-xs text-muted-foreground">Книга не выбрана</div>;
+  }
+  const volume = bookVolume(book.chapters);
+  const delta = dailyProgress(book).delta;
+  const formatChars = (chars: number) =>
+    formatCounterValue({ words: Math.round(chars / 6.2), chars }, primaryFormat);
+  const deltaSign = delta > 0 ? '+' : delta < 0 ? '−' : '';
+  return (
+    <div className="px-2 pb-2">
+      <span className="block truncate text-sm font-semibold text-foreground">{book.title}</span>
+      <span className="block truncate text-xs font-normal text-muted-foreground">
+        {book.genre || 'жанр не задан'}
+      </span>
+      <span
+        data-testid="header-today-progress"
+        className="mt-1 block text-2xs tabular-nums text-muted-foreground"
+        title="Чистый прирост объёма книги за сегодня"
+      >
+        Сегодня: {deltaSign}
+        {formatChars(Math.abs(delta))} · всего {formatChars(volume.chars)}
+      </span>
+    </div>
+  );
+};
+
+/**
+ * Выпадающий выбор книги в левой части шапки: текущая книга, быстрый переход
+ * между книгами, «Все книги» и «Создать книгу…». Единственное выпадающее меню
+ * основной навигации: разделы книги остаются видимыми вкладками.
+ */
+const BookSwitcher: React.FC<{
+  onTabChange: (tab: AppTab) => void;
+}> = ({ onTabChange }) => {
+  const currentBook = useBookStore(state => state.currentBook);
+  const bookList = useBookStore(state => state.bookList);
+  const selectBook = useBookStore(state => state.selectBook);
+  const sorted = React.useMemo(
+    () => [...bookList].sort((left, right) => right.updatedAt - left.updatedAt),
+    [bookList]
+  );
+  const title = currentBook?.title ?? 'Книга не выбрана';
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          data-testid="header-book-switcher"
+          aria-label="Выбрать книгу"
+          title="Выбрать книгу"
+          className="flex min-w-0 items-center gap-1 rounded-xl border border-border/70 bg-card/60 px-2 py-1.5 text-left transition-colors hover:border-primary/25 hover:bg-accent/50"
+        >
+          <span
+            data-testid="header-book-title"
+            className="line-clamp-2 min-w-0 max-w-[min(18rem,28vw)] text-xs font-medium leading-snug text-muted-foreground"
+          >
+            {title}
+          </span>
+          <COLLAPSE className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="max-h-[70vh] w-80 overflow-y-auto rounded-2xl p-2">
+        <DropdownMenuLabel className="px-2 pb-1 pt-1.5 text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
+          Книги
+        </DropdownMenuLabel>
+        {sorted.length === 0 ? (
+          <div className="px-2 pb-2 text-xs text-muted-foreground">В библиотеке пока пусто</div>
+        ) : (
+          sorted.map(meta => {
+            const active = meta.id === currentBook?.id;
+            return (
+              <DropdownMenuItem
+                key={meta.id}
+                data-testid={`book-switcher-item-${meta.id}`}
+                onSelect={() => {
+                  if (active) return;
+                  void selectBook(meta.id).then(ok => {
+                    if (ok) onTabChange('workspace');
+                  });
+                }}
+                className="gap-2 rounded-xl py-2 text-xs"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-semibold text-foreground">{meta.title}</span>
+                  <span className="block truncate text-2xs text-muted-foreground">
+                    {meta.genre || 'жанр не задан'}
+                  </span>
+                </span>
+                {active && <CONFIRM className="h-3.5 w-3.5 shrink-0 text-primary" />}
+              </DropdownMenuItem>
+            );
+          })
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onClick={() => onTabChange('projects')}
+          data-testid="book-switcher-all"
+          className="gap-2 rounded-xl py-2 text-xs"
+        >
+          Все книги
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() => emitAppCommand({ type: 'open-new-book' })}
+          data-testid="book-switcher-create"
+          className="gap-2 rounded-xl py-2 text-xs"
+        >
+          Создать книгу…
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
+
 const AppHeaderComponent: React.FC<AppHeaderProps> = ({
   activeTab,
   onTabChange,
   onOpenTransfer,
-  onOpenApiSettings,
-  onOpenApiStats,
   zenMode,
   onToggleZen,
   onOpenChapterNav,
   showChaptersButton,
   onOpenPalette,
+  railAligned = false,
 }) => {
-  // Точечные подписки: шапке нужны только название и жанр книги, а не вся книга.
+  const { showAi } = useInterfaceMode();
+  const [progressOpen, setProgressOpen] = React.useState(false);
   const bookTitle = useBookStore(state => state.currentBook?.title ?? null);
-  const bookGenre = useBookStore(state => state.currentBook?.genre ?? null);
-  const getActiveConfig = useSettingsStore(state => state.getActiveConfig);
-  const hasKeyForProvider = useSettingsStore(state => state.hasKeyForProvider);
-  const totalTokens = useApiStatsStore(state => state.totalTokens);
-  const promptTokens = useApiStatsStore(state => state.promptTokens);
-  const completionTokens = useApiStatsStore(state => state.completionTokens);
-  const totalRequests = useApiStatsStore(state => state.totalRequests);
-
-  const primary = getActiveConfig();
-  const isKeyReady = hasKeyForProvider(primary.provider);
+  const errorCount = useErrorLogEntries().length;
+  const settingsActive = activeTab === 'settings' || activeTab === 'details';
 
   return (
+    <>
     <header
       data-testid="app-header"
       className="sticky top-0 z-40 border-b border-border/80 bg-background/85 backdrop-blur-md"
     >
-      {/*
-       * Три колонки `1fr auto 1fr`: вкладки стоят по центру окна, а не «по
-       * остатку» после левой группы. `minmax(0, 1fr)` (а не голый `1fr`) держит
-       * боковые полосы равными даже при длинном названии книги: его `min-content`
-       * не раздвигает сетку и не сбивает центр. Симметричные `gap-2` с обеих
-       * сторон центральной колонки взаимо компенсируются — центр вкладок
-       * совпадает с центром viewport.
-       */}
       <div className="grid h-12 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-3 sm:px-5">
-        {/* Левая часть: меню глав, логотип, книга. Кнопка «Главы» видна всегда,
-            когда дерево глав не отрисовано колонкой (решает слот панели, а не
-            ширина класса — иначе на 900px вход в главы пропадал). */}
-        {/* Левой группе не нужен `overflow-hidden`: при наведении знак
-            увеличивается, и обрезка шапки сверху и снизу срезала бы его.
-            Название книги и подпись бренда сами сжимаются через `min-w-0`. */}
-        <div className="col-start-1 flex min-w-0 items-center gap-2">
+        {/* Левая часть: главы, бренд → Книги, выбор текущей книги. */}
+        <div
+          className={cn(
+            'col-start-1 flex min-w-0 items-center gap-1.5',
+            // Симметрия шапки важнее поля: бренд сдвигается к оси рейла
+            // отрицательным полем, сама трёхколоночная сетка не смещается.
+            railAligned && '-ml-0.5 sm:-ml-2.5'
+          )}
+        >
           {showChaptersButton && (
             <Button
               variant="ghost"
@@ -142,61 +256,55 @@ const AppHeaderComponent: React.FC<AppHeaderProps> = ({
               data-testid="header-chapters"
               className="flex h-9 w-9 shrink-0 rounded-xl text-muted-foreground hover:bg-accent hover:text-foreground"
             >
-              {/* Пара к иконке правой панели (`PANEL_RIGHT`): вход в панели читается
-                  как «левая/правая», а не «меню/правая». */}
               <PANEL_LEFT className="h-5 w-5" />
             </Button>
           )}
 
           <button
+            type="button"
             onClick={() => onTabChange('projects')}
-            className="group flex shrink-0 select-none items-center gap-2.5"
+            className="group flex shrink-0 select-none items-center gap-2"
             aria-label="К списку книг"
           >
             <BrandMark className="group-hover:scale-[1.04]" />
             <span
               data-testid="brand-name"
-              className="hidden sm:block lg:hidden xl:block text-sm font-bold tracking-tight text-foreground"
+              className="hidden text-sm font-bold tracking-tight text-foreground xl:block"
             >
               {BRAND.name}
             </span>
           </button>
 
-          {bookTitle && (
-            // На телефоне название книги — единственное, что объясняет контекст:
-            // шапка остаётся одной строкой 48px, подпись бренда скрыта. На
-            // 1024–1279px подпись и название убираются, чтобы не наезжать на
-            // центр вкладок: там для них нет места при равных колонках сетки.
-            <div className="hidden phone:flex xl:flex items-center gap-2 pl-3 ml-1 border-l border-border min-w-0">
-              {/* Только чтение: правка названия живёт в карточке списка «Книги»
-                  (`projects/CardTitleEditor.tsx`) — в шапке на 768–1279 px её не
-                  видно, а вход один. Название целиком, если влезает; длинное —
-                  максимум две строки (прежняя обрезка по 220px/8rem резала даже
-                  короткие названия). */}
-              <span
-                data-testid="header-book-title"
-                className="line-clamp-2 max-w-[min(22rem,45vw)] min-w-0 text-xs font-medium leading-snug text-muted-foreground"
-              >
-                {bookTitle}
-              </span>
-            </div>
-          )}
+          <button
+            type="button"
+            data-testid="app-tab-projects"
+            aria-current={activeTab === 'projects' ? 'page' : undefined}
+            onClick={() => onTabChange('projects')}
+            className={cn(
+              'hidden h-8 shrink-0 items-center rounded-lg px-2 text-xs font-medium transition-colors lg:inline-flex',
+              activeTab === 'projects'
+                ? 'bg-muted text-foreground'
+                : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+            )}
+          >
+            Книги
+          </button>
+
+          <BookSwitcher onTabChange={onTabChange} />
         </div>
 
-        {/* Центр: десктопные вкладки. На узком десктопе (lg–xl) ряд сжимается и
-            прокручивается — правый кластер кнопок при этом остаётся видимым. */}
+        {/* Центр: только разделы открытой книги — Текст · Мир · Разбор. */}
         <AppHeaderTabs
           activeTab={activeTab}
           onTabChange={onTabChange}
+          tabs={bookTabs()}
           navTestId="app-nav-desktop"
-          className="col-start-2 hidden min-w-0 lg:flex"
+          className="col-start-2 hidden min-w-0 md:flex"
         />
 
-        {/* Правая часть: не сжимается и не уезжает за край. */}
+        {/* Правая часть: поиск, фокус, настройки и меню профиля. */}
         <div className="col-start-3 flex min-w-0 shrink-0 items-center justify-end gap-1.5">
-          {/* Фоновые операции: видно, что работа идёт, даже когда модалка закрыта. */}
-          <BackgroundTasksChip />
-          {/* Триггер палитры команд: нужен там, где нет хоткея Ctrl/Cmd+K (тач). */}
+          {showAi && <BackgroundTasksChip />}
           <button
             onClick={onOpenPalette}
             aria-label="Поиск и команды"
@@ -207,7 +315,6 @@ const AppHeaderComponent: React.FC<AppHeaderProps> = ({
             <span className="hidden 2xl:inline">Поиск и команды</span>
           </button>
 
-          {/* Единственная точка входа в Zen-режим: иконка в шапке (плюс Esc и плавающий выход). */}
           <IconButton
             label={zenMode ? 'Выйти из фокуса' : 'Режим фокусировки'}
             onClick={onToggleZen}
@@ -215,138 +322,70 @@ const AppHeaderComponent: React.FC<AppHeaderProps> = ({
             {zenMode ? <ZOOM_OUT className="h-5 w-5" /> : <ZOOM_IN className="h-5 w-5" />}
           </IconButton>
 
-          {/* Профиль */}
+          <button
+            type="button"
+            data-testid="app-tab-settings"
+            aria-label="Настройки"
+            title="Настройки"
+            aria-current={settingsActive ? 'page' : undefined}
+            onClick={() => onTabChange('settings')}
+            className={cn(
+              'relative flex h-8 items-center gap-1.5 rounded-xl px-2 text-xs font-medium transition-colors',
+              settingsActive
+                ? 'bg-muted text-foreground'
+                : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+            )}
+          >
+            <SETTINGS className="h-4 w-4" />
+            <span className="hidden xl:inline">Настройки</span>
+            {errorCount > 0 && (
+              <span
+                aria-hidden="true"
+                title={`В журнале ошибок ${errorCount} записей за сессию`}
+                data-testid="settings-tab-error-dot"
+                className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-warning"
+              />
+            )}
+          </button>
+
+          {/* Профиль: книга, календарь и цели, сохранение/загрузка, ссылка на оформление. */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
                 aria-label="Меню книги и настроек"
                 data-testid="header-profile-menu"
                 className={cn(
-                  'relative h-9 w-9 rounded-full flex items-center justify-center text-xs font-semibold shadow-sm transition-transform hover:scale-[1.03]',
-                  isKeyReady
-                    ? 'bg-primary text-primary-foreground' // design-allow: аватар — индикатор ключа, не состояние выбора
-                    : // Буква названия — текст, а не декорация: полупрозрачная
-                      // заливка давала ~2.4:1 на светлом фоне (ниже AA 4.5:1).
-                      'bg-muted-foreground text-background dark:bg-muted-foreground/30 dark:text-foreground'
+                  'relative flex h-9 w-9 items-center justify-center rounded-full text-xs font-semibold shadow-sm transition-transform hover:scale-[1.03]',
+                  'bg-muted-foreground text-background dark:bg-muted-foreground/30 dark:text-foreground'
                 )}
               >
                 {(bookTitle?.[0] || 'A').toUpperCase()}
-                {/* Точка статуса ключа. Раньше «нет ключа» было `bg-warning/10` —
-                    на тёмном фоне 10 % прозрачности просто не видно. Теперь
-                    сплошной цвет и кольцо под цвет фона, чтобы точка читалась и
-                    отделялась от аватара в обеих темах. */}
-                <span
-                  role="img"
-                  aria-label={isKeyReady ? 'Ключ API на месте' : 'Ключ API не задан'}
-                  title={isKeyReady ? 'Ключ API на месте' : 'Ключ API не задан'}
-                  data-testid="profile-key-status"
-                  className={cn(
-                    'absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-background',
-                    isKeyReady ? 'bg-success' : 'bg-warning'
-                  )}
-                />
               </button>
             </DropdownMenuTrigger>
 
             <DropdownMenuContent align="end" className="w-72 rounded-2xl p-2">
-              {/* 1. Проект */}
-              <DropdownMenuLabel className="px-2 pt-1.5 pb-1 text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Проект
+              <DropdownMenuLabel className="px-2 pb-1 pt-1.5 text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Книга
               </DropdownMenuLabel>
-              {bookTitle ? (
-                <div className="px-2 pb-2">
-                  <span className="block truncate text-sm font-semibold text-foreground">
-                    {bookTitle}
-                  </span>
-                  <span className="block truncate text-xs font-normal text-muted-foreground">
-                    {bookGenre || 'жанр не задан'}
-                  </span>
-                </div>
-              ) : (
-                <div className="px-2 pb-2 text-xs text-muted-foreground">Книга не выбрана</div>
-              )}
+              <ProfileBookSummary />
 
               <DropdownMenuSeparator />
 
-              {/* 2. Метрики: два ряда, без лишних подписей. Разделитель
-                  живёт вместе с блоком. */}
-              <div data-testid="header-metrics">
-                  <DropdownMenuLabel className="px-2 pt-1.5 pb-1 text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    Метрики
-                  </DropdownMenuLabel>
-                  <div className="flex flex-col gap-1 px-2 pb-2">
-                    <div
-                      className="flex items-center gap-1.5 text-xs"
-                      title={tokenTitle(totalTokens)}
-                      data-testid="header-metrics-tokens"
-                    >
-                      <ENERGY className="h-3.5 w-3.5 shrink-0 fill-warning text-warning" />
-                      <span className="font-semibold tabular-nums text-foreground">
-                        {formatTokens(totalTokens)} токенов
-                      </span>
-                      {/* Разделитель — декоративная линия, её цвет живёт в токене границы. */}
-                      <span className="text-border">·</span>
-                      <span className="text-muted-foreground">
-                        {countLabel(totalRequests, ['запрос', 'запроса', 'запросов'])}
-                      </span>
-                    </div>
-                    {/* Второй ряд — те же токены, но разложенные: вход и ответ
-                        считаются отдельно, поэтому «сколько ушло на контекст, а
-                        сколько модель написала» видно без открытия статистики. */}
-                    <div
-                      className="flex items-center gap-1.5 text-xs text-muted-foreground dark:text-muted-foreground"
-                      title={`${tokenTitle(promptTokens)} ${sourceLabel('input')} · ${tokenTitle(completionTokens)} ${sourceLabel('output')}`}
-                      data-testid="header-metrics-split"
-                    >
-                      <COST className="h-3.5 w-3.5 shrink-0 text-success" />
-                      <span>Токенов:</span>
-                      <span className="font-semibold tabular-nums text-foreground">
-                        {formatTokens(promptTokens)} {sourceLabel('input')} ·{' '}
-                        {formatTokens(completionTokens)} {sourceLabel('output')}
-                      </span>
-                    </div>
-                  </div>
-                  <DropdownMenuSeparator />
-              </div>
-
-              {/* 3. Действия */}
-              <DropdownMenuLabel className="px-2 pt-1.5 pb-1 text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Действия
-              </DropdownMenuLabel>
-
               <DropdownMenuItem
-                onClick={onOpenApiSettings}
+                onClick={() => setProgressOpen(true)}
+                data-testid="header-calendar-goals"
                 className="gap-2.5 rounded-xl py-2 cursor-pointer"
               >
-                <KEY className="h-4 w-4 text-muted-foreground" />
-                <span className="flex-1">Ключи и модели API</span>
-                {isKeyReady ? (
-                  <span className="text-2xs font-medium text-success">
-                    {primary.provider.toUpperCase()}
-                  </span>
-                ) : (
-                  <span className="text-2xs font-medium text-warning">не задан</span>
-                )}
+                <CALENDAR className="h-4 w-4 text-muted-foreground" />
+                <span>Календарь и цели…</span>
               </DropdownMenuItem>
 
-              {onOpenApiStats && (
-                <DropdownMenuItem
-                  onClick={onOpenApiStats}
-                  className="gap-2.5 rounded-xl py-2 cursor-pointer"
-                >
-                  <ANALYTICS className="h-4 w-4 text-muted-foreground" />
-                  <span>Статистика токенов</span>
-                </DropdownMenuItem>
-              )}
-
               <DropdownMenuItem
-                // Обёртка обязательна: без неё React отдаёт в первый аргумент
-                // объект события и мастер открывается не на той вкладке.
                 onClick={() => onOpenTransfer()}
                 className="gap-2.5 rounded-xl py-2 cursor-pointer"
               >
                 <TRANSFER className="h-4 w-4 text-muted-foreground" />
-                <span>Импорт и экспорт…</span>
+                <span>Загрузить или сохранить…</span>
               </DropdownMenuItem>
 
               <DropdownMenuItem
@@ -355,32 +394,44 @@ const AppHeaderComponent: React.FC<AppHeaderProps> = ({
                 className="gap-2.5 rounded-xl py-2 cursor-pointer"
               >
                 <BIBLE className="h-4 w-4 shrink-0 text-muted-foreground" />
-                <span className="flex-1">Импорт книги из файла…</span>
+                <span className="flex-1">Загрузить рукопись…</span>
               </DropdownMenuItem>
 
               <DropdownMenuSeparator />
 
-              {/* 4. Оформление: один раздел с тремя осями (тема, режим, раскладка).
-                  Полный подписанный выбор — «Настройки → Интерфейс». */}
-              <DropdownMenuLabel className="px-2 pt-1.5 pb-1 text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Оформление
+              <DropdownMenuLabel className="px-2 pb-1 pt-1.5 text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Тема
               </DropdownMenuLabel>
               <AppearanceMenuSection />
+
+              <DropdownMenuItem
+                data-testid="header-open-complexity"
+                onClick={() =>
+                  emitAppCommand({ type: 'open-settings', section: 'interface', entry: 'complexity' })
+                }
+                className="gap-2.5 rounded-xl py-2 cursor-pointer"
+              >
+                <DETAILS className="h-4 w-4 text-muted-foreground" />
+                <span>Режим отображения…</span>
+              </DropdownMenuItem>
+
+              <DropdownMenuItem
+                data-testid="header-open-appearance"
+                onClick={() =>
+                  emitAppCommand({ type: 'open-settings', section: 'interface', entry: 'appearance' })
+                }
+                className="gap-2.5 rounded-xl py-2 cursor-pointer"
+              >
+                <STYLE className="h-4 w-4 text-muted-foreground" />
+                <span>Все настройки оформления…</span>
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
       </div>
-
-      {/* Вкладки под шапкой — только на планшете (768–1023). На телефоне их
-          заменяют нижние вкладки `MobileTabBar`, иначе шапка занимала бы ~110px. */}
-      <AppHeaderTabs
-        activeTab={activeTab}
-        onTabChange={onTabChange}
-        compact
-        navTestId="app-nav-compact"
-        className="border-t border-border px-2 lg:hidden phone:hidden"
-      />
     </header>
+    <CalendarGoalsDialog open={progressOpen} onOpenChange={setProgressOpen} />
+    </>
   );
 };
 

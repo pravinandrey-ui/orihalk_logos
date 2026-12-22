@@ -6,12 +6,27 @@
  * этими формами. Ничего из этого не попадает в книгу целиком: в `Book` уезжает
  * лишь `importSource` (провенанс) и уже созданные главы с Библией.
  */
-import type { BookKind, BookGenerationConfig, BookStyleConfig, TargetAudience } from './book';
+import type {
+  BookForm,
+  BookKind,
+  BookGenerationConfig,
+  BookStyleConfig,
+  TargetAudience,
+} from './book';
 import type { ExtractedEntityDiff } from './agent';
 import type { PromptSetId } from '../agents/prompts/sets/types';
 
 /** Формат исходного файла сторонней книги. */
-export type SourceFormat = 'markdown' | 'txt' | 'html' | 'fb2' | 'epub' | 'docx';
+export type SourceFormat =
+  | 'markdown'
+  | 'txt'
+  | 'html'
+  | 'fb2'
+  | 'epub'
+  | 'docx'
+  | 'doc'
+  | 'odt'
+  | 'pdf';
 
 /** Глубина анализа: быстрый (главы с усечением) или полный (полный текст пачками). */
 export type ImportAnalysisMode = 'fast' | 'full';
@@ -132,6 +147,7 @@ export interface ImportedBookMeta {
   genre: string;
   synopsis: string;
   kind?: BookKind;
+  form?: BookForm;
   targetAudience?: TargetAudience;
 }
 

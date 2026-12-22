@@ -35,8 +35,16 @@ const FULL_BRIEF: CreativeBrief = {
 };
 
 describe('реестр разделов правой области', () => {
-  it('пять разделов, POV и иллюстраций среди них нет', () => {
-    expect(CONTEXT_SECTION_IDS).toEqual(['brief', 'style', 'plan', 'ideas', 'finale']);
+  it('семь разделов; POV живёт в плане, иллюстрации — в меню', () => {
+    expect(CONTEXT_SECTION_IDS).toEqual([
+      'brief',
+      'scenes',
+      'style',
+      'plan',
+      'notes',
+      'ideas',
+      'finale',
+    ]);
   });
 
   it('снимок содержит ровно разделы реестра', () => {
@@ -113,8 +121,10 @@ describe('видимость «Замысла»', () => {
     const book = makeBook();
     const second = makeChapter({ number: 2 });
     expect(visibleContextSections(book, second).map(section => section.id)).toEqual([
+      'scenes',
       'style',
       'plan',
+      'notes',
       'ideas',
       'finale',
     ]);
@@ -123,7 +133,7 @@ describe('видимость «Замысла»', () => {
   it('применённая структура при полном брифе убирает значок', () => {
     const book = makeBook({ creativeBrief: FULL_BRIEF, briefSeedAppliedAt: 1 });
     const ids = visibleContextSections(book, book.chapters[0]).map(section => section.id);
-    expect(ids).toEqual(['style', 'plan', 'ideas', 'finale']);
+    expect(ids).toEqual(['scenes', 'style', 'plan', 'notes', 'ideas', 'finale']);
   });
 
   it('неполный бриф оставляет значок даже после применения структуры', () => {

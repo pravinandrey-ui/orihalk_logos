@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Dispatch, SetStateAction } from 'react';
 import { applyDraftFields, toDraftFields, type WizardDraftSource } from '../wizardDraftState';
 import { DEFAULT_CHAPTER_WORD_RANGE } from '../../../../utils/chapterVolume';
-import type { AuthorStyleSelection, BookKind, TargetAudience } from '../../../../types/book';
+import type { AuthorStyleSelection, BookForm, BookKind, TargetAudience } from '../../../../types/book';
 
 /**
  * Сборка и применение полей черновика — единственный шов этого решения.
@@ -16,6 +16,7 @@ function source(overrides: Partial<WizardDraftSource> = {}): WizardDraftSource {
     title: 'Тихий город',
     synopsis: 'Детектив в провинции',
     kind: 'book',
+    form: 'novel',
     audience: { age: 'adult' },
     selectedGenres: ['Детектив'],
     selectedAuthors: [{ authorName: 'Чехов', weight: 60 }],
@@ -27,6 +28,7 @@ function source(overrides: Partial<WizardDraftSource> = {}): WizardDraftSource {
     storyCount: 3,
     chaptersPerStory: 2,
     chapterWordRange: { ...DEFAULT_CHAPTER_WORD_RANGE },
+    limitChapterVolume: true,
     defaultProvider: 'deepseek',
     fallbackProvider: 'none',
     tempPreset: 'balanced',
@@ -66,6 +68,7 @@ interface Applied {
   title: string;
   synopsis: string;
   kind: BookKind;
+  form: BookForm;
   audience: TargetAudience;
   style: {
     selectedGenres: string[];
@@ -78,6 +81,7 @@ interface Applied {
   storyCount: number;
   chaptersPerStory: number;
   chapterWordRange: WizardDraftSource['chapterWordRange'];
+  limitChapterVolume: boolean;
   defaultProvider: WizardDraftSource['defaultProvider'];
   fallbackProvider: WizardDraftSource['fallbackProvider'];
   tempPreset: WizardDraftSource['tempPreset'];
@@ -97,6 +101,7 @@ const EMPTY: Applied = {
   title: '',
   synopsis: '',
   kind: 'story',
+  form: 'story',
   audience: {},
   style: { selectedGenres: [], selectedAuthors: [], customToneInstructions: '' },
   briefRaw: '',
@@ -105,6 +110,7 @@ const EMPTY: Applied = {
   storyCount: 0,
   chaptersPerStory: 0,
   chapterWordRange: { ...DEFAULT_CHAPTER_WORD_RANGE },
+  limitChapterVolume: false,
   defaultProvider: 'deepseek',
   fallbackProvider: 'none',
   tempPreset: 'genre',
@@ -143,6 +149,7 @@ describe('toDraftFields / applyDraftFields', () => {
       setTitle: setter(applied, 'title'),
       setSynopsis: setter(applied, 'synopsis'),
       setKind: setter(applied, 'kind'),
+      setForm: setter(applied, 'form'),
       setAudience: setter(applied, 'audience'),
       setStyle: value => {
         applied.style = value;
@@ -154,6 +161,7 @@ describe('toDraftFields / applyDraftFields', () => {
       setStoryCount: setter(applied, 'storyCount'),
       setChaptersPerStory: setter(applied, 'chaptersPerStory'),
       setChapterWordRange: setter(applied, 'chapterWordRange'),
+      setLimitChapterVolume: setter(applied, 'limitChapterVolume'),
       setDefaultProvider: setter(applied, 'defaultProvider'),
       setFallbackProvider: setter(applied, 'fallbackProvider'),
       setTempPreset: setter(applied, 'tempPreset'),
@@ -172,6 +180,7 @@ describe('toDraftFields / applyDraftFields', () => {
     expect(applied.title).toBe(state.title);
     expect(applied.synopsis).toBe(state.synopsis);
     expect(applied.kind).toBe(state.kind);
+    expect(applied.form).toBe(state.form);
     expect(applied.style.selectedGenres).toEqual(state.selectedGenres);
     expect(applied.style.selectedAuthors).toEqual(state.selectedAuthors);
     expect(applied.style.customToneInstructions).toBe(state.tone);
@@ -195,6 +204,7 @@ describe('toDraftFields / applyDraftFields', () => {
       setTitle: setter(applied, 'title'),
       setSynopsis: setter(applied, 'synopsis'),
       setKind: setter(applied, 'kind'),
+      setForm: setter(applied, 'form'),
       setAudience: setter(applied, 'audience'),
       setStyle: value => {
         applied.style = value;
@@ -206,6 +216,7 @@ describe('toDraftFields / applyDraftFields', () => {
       setStoryCount: setter(applied, 'storyCount'),
       setChaptersPerStory: setter(applied, 'chaptersPerStory'),
       setChapterWordRange: setter(applied, 'chapterWordRange'),
+      setLimitChapterVolume: setter(applied, 'limitChapterVolume'),
       setDefaultProvider: setter(applied, 'defaultProvider'),
       setFallbackProvider: setter(applied, 'fallbackProvider'),
       setTempPreset: setter(applied, 'tempPreset'),

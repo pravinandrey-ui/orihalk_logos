@@ -30,12 +30,11 @@ const BOOK = {
 
 /** Открывает мастер настройки новой книги из раздела «Книги». */
 async function openWizard(page: Page): Promise<void> {
-  await page
-    .getByRole('navigation')
-    .getByRole('button', { name: 'Книги', exact: true })
-    .click();
+  await page.getByTestId('app-tab-projects').click();
   await page.getByRole('button', { name: 'Создать книгу', exact: true }).click();
-  await expect(page.getByRole('button', { name: /Шаг 1 из 4/ })).toBeVisible();
+  await page.getByTestId('create-book-mode-wizard').click();
+  await page.getByTestId('create-book-open-wizard').click();
+  await expect(page.getByTestId('wizard-title-input')).toBeVisible();
 }
 
 test('черновик мастера переживает закрытие вместе с набором и этапами', async ({ page }) => {
@@ -48,14 +47,14 @@ test('черновик мастера переживает закрытие вм
   const titleInput = page.getByTestId('wizard-title-input');
   await titleInput.fill(TITLE);
 
+  // Полный контур проверяем в явном режиме «ИИ пишет»: дефолт мастера — «Я пишу сам».
+  await page.getByTestId('wizard-mode-ai').click();
   // 2. Набор промптов и состав этапов: то, что раньше терялось при возврате.
   await page.getByTestId('wizard-prompt-set-select').click();
   await page.getByRole('option', { name: 'Детектив и процедурал' }).click();
   const status = page.getByTestId('wizard-draft-status');
   await expect(status).toContainText('Черновик сохраняется');
 
-  // Полный контур проверяем в явном режиме «ИИ пишет»: дефолт мастера — «Я пишу сам».
-  await page.getByTestId('wizard-mode-ai').click();
   for (let i = 0; i < 2; i += 1) {
     await page.getByRole('button', { name: 'Далее' }).click();
   }
@@ -88,7 +87,7 @@ test('черновик мастера переживает закрытие вм
 
   // 4. В «Книгах» появился черновик с номером сохранённого шага.
   await expect(page.getByText('Мастер не завершён').first()).toBeVisible();
-  await expect(page.getByText(/шаг \d+ из \d+ · сохранено/)).toBeVisible();
+  await expect(page.getByText(/шаг \d+ · сохранено/)).toBeVisible();
 
   // 5. Вход в черновик — кнопка «Мастер» его карточки: тот же мастер, шаг сохранён.
   await page.getByRole('button', { name: 'Мастер', exact: true }).first().click();
@@ -131,10 +130,7 @@ test('reload сразу после смены шага, этапов и кана
 
   await page.reload();
   await expect(page.getByTestId('boot-splash')).toHaveCount(0, { timeout: 30_000 });
-  await page
-    .getByRole('navigation')
-    .getByRole('button', { name: 'Книги', exact: true })
-    .click();
+  await page.getByTestId('app-tab-projects').click();
   await page.getByRole('button', { name: 'Мастер', exact: true }).first().click();
 
   await expect(page.getByRole('button', { name: /Шаг 4 из 4/ })).toBeVisible();

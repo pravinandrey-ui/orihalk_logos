@@ -127,9 +127,10 @@ async function openLocalModels(page: Page): Promise<void> {
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedBook(page, BOOK);
   await gotoApp(page);
-  await page.getByRole('navigation').getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
   await expect(page.getByTestId('settings-nav')).toBeVisible({ timeout: 20_000 });
   await page.getByTestId('settings-nav-service').click();
+  await page.getByTestId('settings-expert-service-toggle').click();
   await page.getByTestId('settings-open-local-models').click();
   await expect(page.getByTestId('local-models-dialog')).toBeVisible({ timeout: 20_000 });
 }
@@ -255,8 +256,9 @@ test('история тест-чата живёт в сессии, но не с�
 
   // Перезагрузка — уже новая сессия: диалог чистый, модель на месте.
   await page.reload();
-  await page.getByRole('navigation').getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
   await page.getByTestId('settings-nav-service').click();
+  await page.getByTestId('settings-expert-service-toggle').click();
   await page.getByTestId('settings-open-local-models').click();
   await expect(page.getByTestId('local-models-dialog')).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId('local-chat-history')).toContainText('Напишите сообщение');

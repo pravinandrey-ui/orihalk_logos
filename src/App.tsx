@@ -34,8 +34,9 @@ const App = () => {
 
   return (
     <TooltipProvider>
-      {/* Sonner понимает только light/dark; «Глубина» — тёмная. */}
-      <Sonner theme={theme === 'light' ? 'light' : 'dark'} />
+      {/* Sonner понимает только light/dark: светлые темы («Светлая», «Бумага»,
+          «Контраст») получают светлый тост, тёмные и «Глубина» — тёмный. */}
+      <Sonner theme={theme === 'light' || theme === 'paper' || theme === 'contrast' ? 'light' : 'dark'} />
       <BrowserRouter>
         {/* Граница ошибок на уровне маршрутов: сбой любой страницы показывает
             экран восстановления вместо белого экрана. */}

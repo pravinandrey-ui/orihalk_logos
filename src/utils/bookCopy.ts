@@ -17,7 +17,9 @@
  *  - `seriesId` и `continuedFrom` — провенанс тома: копия не второй том цикла, а
  *    та же книга рядом;
  *  - `summaries` — саммари произведения читает главы, и копия соберёт своё; чужая
- *    сводка при этом не врёт о тексте, которого в копии нет.
+ *    сводка при этом не врёт о тексте, которого в копии нет;
+ *  - `dailyProgress` и `dailyHistory` — дневная бухгалтерия исходной книги: у
+ *    копии своя жизнь и свой календарь.
  *
  * Название — `<Название> (копия)`: та же конвенция, что у `cloneBookAsCopy`
  * переноса рабочего пространства.
@@ -37,8 +39,12 @@ export function buildBookCopy(source: Book): Book {
     seriesId: _seriesId,
     continuedFrom: _continuedFrom,
     summaries: _summaries,
+    dailyProgress: _dailyProgress,
+    dailyHistory: _dailyHistory,
+    dailyChapterHistory: _dailyChapterHistory,
     ...rest
   } = source;
+  void _dailyChapterHistory;
   const now = Date.now();
 
   return stampBookSchema({

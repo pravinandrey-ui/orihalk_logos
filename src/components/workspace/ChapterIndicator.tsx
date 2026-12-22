@@ -1,4 +1,4 @@
-import React, { useSyncExternalStore } from 'react';
+import React, { useCallback, useSyncExternalStore } from 'react';
 import { AlertTriangle, Loader2, Save } from 'lucide-react';
 import { Chapter } from '../../types/book';
 import { useEditorStatusStore } from '../../stores/useEditorStatusStore';
@@ -36,18 +36,21 @@ export const ChapterIndicator: React.FC<{ chapter: Chapter | undefined }> = ({ c
   // Чужая глава в сторе не подсвечивает индикатор: пока редактор не открылся,
   // его статус нейтрален, а решение принимает кэш.
   const saveStatus = useEditorStatusStore(state =>
-    state.chapterId === chapter?.id ? state.saveStatus : 'saved'
+    chapter ? state.statuses[chapter.id] ?? 'saved' : 'saved'
   );
   // Сборник показывает позицию внутри рассказа: «Рассказ 2 из 5 · глава 1 из 2».
   // У книги и рассказа структуры рассказов нет — индикатор остаётся прежним.
   const book = useBookStore(state => state.currentBook);
+  const bookId = book?.id;
   const position = chapter ? storyPosition(book, chapter.number) : null;
-  // Отложенная запись, сброс в полёте и ошибка живут в кэше; один снимок на
-  // все три признака не даёт индикатору разойтись с хранилищем.
+  // Отложенная запись, сброс в полёте и ошибка конкретной книги: один снимок
+  // на все три признака не даёт индикатору разойтись с хранилищем и не
+  // показывает чужую ошибку записи.
+  const getWriteState = useCallback(() => getCacheWriteState(bookId), [bookId]);
   const writeState = useSyncExternalStore(
     subscribeMemoryCache,
-    getCacheWriteState,
-    getCacheWriteState
+    getWriteState,
+    getWriteState
   );
 
   if (!chapter) return null;

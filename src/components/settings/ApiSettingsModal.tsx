@@ -25,6 +25,8 @@ import {
 import { DEFAULT_CURATED_MODELS, PROVIDER_METADATA } from './apiProviderCatalog';
 import { ForgetKeysButton } from './ForgetKeysButton';
 import { ProviderModelsSection } from './ProviderModelsSection';
+import { ImageSettingsCard } from './ImageSettingsCard';
+import { ILLUSTRATION } from '../icons/semantics';
 import { LocalLatencySection } from './LocalLatencySection';
 import { LocalDiagnosticsSection } from './LocalDiagnosticsSection';
 import { LOCAL_LLM_SUGGESTED_BASES, mixedContentWarning } from '../../utils/localLlm';
@@ -46,6 +48,7 @@ export const ApiSettingsModal: React.FC<ApiSettingsModalProps> = ({ open, onOpen
   const setRememberKeys = useSettingsStore(state => state.setRememberKeys);
   // Модалка открывается на текущем основном провайдере, а не всегда на OpenRouter.
   const [activeTab, setActiveTab] = useState<LLMProvider>(settings.defaultProvider);
+  const [section, setSection] = useState<'text' | 'images'>('text');
   const [testStatus, setTestStatus] = useState<{ [K in LLMProvider]?: 'testing' | 'success' | 'error' }>({});
   const requests = React.useRef<Partial<Record<LLMProvider, number>>>({});
   const testMessage = testStatus[activeTab] === 'success'
@@ -181,6 +184,7 @@ export const ApiSettingsModal: React.FC<ApiSettingsModalProps> = ({ open, onOpen
   useEffect(() => {
     if (!open) return;
     setActiveTab(useSettingsStore.getState().settings.defaultProvider);
+    setSection('text');
   }, [open]);
 
   /**
@@ -236,7 +240,11 @@ export const ApiSettingsModal: React.FC<ApiSettingsModalProps> = ({ open, onOpen
         className="min-w-0 flex-1 text-2xs leading-snug"
         aria-live="polite"
       >
-        {activeTestStatus === 'testing' ? (
+        {section === 'images' ? (
+          <span className="text-muted-foreground">
+            Генератор изображений: провайдер, адрес, модель и ключ
+          </span>
+        ) : activeTestStatus === 'testing' ? (
           <span className="inline-flex items-center gap-1.5 text-muted-foreground">
             <RefreshCw className="h-3.5 w-3.5 animate-spin" /> Проверяем соединение…
           </span>
@@ -274,10 +282,11 @@ export const ApiSettingsModal: React.FC<ApiSettingsModalProps> = ({ open, onOpen
       size="3xl"
       icon={<KeyRound className="h-5 w-5" />}
       title="Ключи и модели API"
-      description="Прямое подключение к провайдерам с актуализацией моделей из первоисточников"
+      description="Текст и изображения: провайдеры, модели и проверка подключения"
       footer={footer}
     >
-      {/* 1. Выбор активного и fallback провайдера */}
+      {/* 1. Выбор активного и fallback провайдера — только для текстовых моделей. */}
+      {section === 'text' && (
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 mb-6">
         <div className="space-y-1.5">
           <Label className="text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-muted-foreground">
@@ -337,6 +346,7 @@ export const ApiSettingsModal: React.FC<ApiSettingsModalProps> = ({ open, onOpen
           </p>
         </div>
       </div>
+      )}
 
       {/* 2. Табы выбора провайдера */}
       <div className="flex flex-wrap gap-2 mb-4 border-b border-zinc-200 dark:border-zinc-800 pb-3">
@@ -349,7 +359,10 @@ export const ApiSettingsModal: React.FC<ApiSettingsModalProps> = ({ open, onOpen
               key={prov}
               data-testid={`provider-tab-${prov}`}
               aria-pressed={isSelected}
-              onClick={() => switchTab(prov)}
+              onClick={() => {
+                setSection('text');
+                switchTab(prov);
+              }}
               className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors ${
                 isSelected
                   ? 'bg-primary/10 text-primary shadow-sm ring-1 ring-primary/20 dark:bg-primary/15'
@@ -367,8 +380,26 @@ export const ApiSettingsModal: React.FC<ApiSettingsModalProps> = ({ open, onOpen
             </button>
           );
         })}
+        <button
+          type="button"
+          data-testid="api-settings-tab-images"
+          aria-pressed={section === 'images'}
+          onClick={() => setSection('images')}
+          className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors ${
+            section === 'images'
+              ? 'bg-primary/10 text-primary shadow-sm ring-1 ring-primary/20 dark:bg-primary/15'
+              : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700'
+          }`}
+        >
+          <ILLUSTRATION className="h-3.5 w-3.5" />
+          <span>Генерация изображений</span>
+        </button>
       </div>
 
+      {section === 'images' ? (
+        <ImageSettingsCard />
+      ) : (
+        <>
       {/* 3. Форма выбранного провайдера */}
       {(() => {
         const meta = PROVIDER_METADATA[activeTab];
@@ -594,6 +625,8 @@ export const ApiSettingsModal: React.FC<ApiSettingsModalProps> = ({ open, onOpen
 
       {/* 5. Библия и непрерывность — свёрнута по умолчанию, свой файл. */}
       <BibleContinuitySection />
+        </>
+      )}
     </ModalShell>
   );
 };

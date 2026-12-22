@@ -24,8 +24,8 @@ export const WorldImpactDialog: React.FC<{ prompt: WorldImpactPrompt }> = ({ pro
     }}
     size="md"
     icon={<Globe2 className="h-5 w-5" />}
-    title="Вы повлияли на мир?"
-    description="Глава была изменена — её вклад в Библию пока не учтён"
+    title="Обновить Библию мира?"
+    description="Текст главы изменился — новых событий и деталей из неё ещё нет в Библии."
     footer={
       <>
         <Button
@@ -35,7 +35,7 @@ export const WorldImpactDialog: React.FC<{ prompt: WorldImpactPrompt }> = ({ pro
           className="gap-1.5 rounded-xl text-xs"
         >
           <Globe2 className="h-3.5 w-3.5" />
-          Обновить мир
+          Обновить Библию
         </Button>
         <Button
           onClick={prompt.onDecline}
@@ -50,14 +50,12 @@ export const WorldImpactDialog: React.FC<{ prompt: WorldImpactPrompt }> = ({ pro
     <div className="my-3 space-y-3">
       <p className="text-xs leading-relaxed text-zinc-700 dark:text-zinc-200">
         {prompt.chapterLabel ? `${prompt.chapterLabel}: т` : 'Т'}екст изменился после последнего
-        обновления Библии. Если правка принесла в мир новое (событие, деталь, решение героя) —
-        Хранитель запишет это в канон.
+        обновления Библии. Если в главе появились новые события, детали или решения героев,
+        помощник сверит текст и предложит, что добавить в персонажей, места и хронологию.
       </p>
       <p className="text-2xs leading-relaxed text-muted-foreground">
-        «Перейти без обновления» просто отпускает вкладку — про эту главу в текущей
-        сессии больше не спросим. «Обновить мир» оставит вас в рабочей зоне и запустит
-        этап «Мир»: через API Хранитель покажет дифф, во внешнем чате откроется
-        промпт для ручного выполнения.
+        Применять изменения вы будете сами. «Перейти без обновления» оставит Библию как есть —
+        про эту главу в текущей сессии больше не спросим.
       </p>
     </div>
   </ModalShell>

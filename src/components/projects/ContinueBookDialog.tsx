@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { Book } from '../../types/book';
 import { useBookStore } from '../../stores/useBookStore';
 import { MAX_CONTINUATION_CHAPTERS } from '../../stores/bookContinuation';
@@ -29,15 +29,19 @@ export const ContinueBookDialog: React.FC<{
   const [direction, setDirection] = useState('');
   const [error, setError] = useState<string | null>(null);
 
+  const bookId = book?.id;
+  // Направление читается в момент открытия: сохранение книги не должно
+  // сбрасывать уже введённое автором значение.
+  const continuationDirectionRef = useRef(book?.continuationDirection ?? '');
+  continuationDirectionRef.current = book?.continuationDirection ?? '';
   useEffect(() => {
-    if (!open || !book) return;
+    if (!open || !bookId) return;
     setChapterCount('3');
-    setDirection(book.continuationDirection ?? '');
+    setDirection(continuationDirectionRef.current);
     setError(null);
     // Зависимость — id, а не объект книги: иначе каждое сохранение книги
     // сбрасывало бы уже введённое направление.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, book?.id]);
+  }, [open, bookId]);
 
   const openLineNames = book
     ? book.entities.plotLines

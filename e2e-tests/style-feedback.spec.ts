@@ -6,11 +6,12 @@ import { openContextSection } from './fixtures/contextPanel';
 /**
  * Стиль из прочтения: метка «Плохо» и заметка из текста главы.
  *
- * Проверяем главный сценарий трёх слоёв: выделение в редакторе → панель метки
- * (с видимой цитатой и подписями по вердикту) → карточка в секции «Замечания и
- * правки» → «В стиль книги» требует формулировки и подтверждения (цитата
- * правилом не становится) → правило записано в книгу и пункт помечен «в стиле
- * книги». Второй сценарий — заметка: она сохраняет цитату-якорь.
+ * Проверяем главный сценарий трёх слоёв: выделение в редакторе → контекстное
+ * меню (правая кнопка) → метка «Плохо» с цитатой и подписью поля → карточка в
+ * секции «Заметки для ИИ» → «В стиль книги» требует формулировки и
+ * подтверждения (цитата правилом не становится) → правило записано в книгу и
+ * пункт помечен «в стиле книги». Второй сценарий — заметка для ИИ сохраняет
+ * цитату-якорь, но не попадает в обычные «Заметки».
  */
 const CONTENT =
   'Тьма сгущалась над лесом, и фонарь погас. Виктор шагнул в темноту и услышал вой.';
@@ -34,12 +35,11 @@ async function seedStyleBook(page: Page): Promise<void> {
 }
 
 /**
- * Выделяет начало главы прямо в редакторе и сообщает рамке текста, что
- * выделение закончено (то же событие, что даёт отпущенная кнопка мыши).
- * Поддержаны оба режима: rich (выделение по текстовым узлам) и авторская
- * разметка (выделение по индексам в `textarea`).
+ * Выделяет начало главы и открывает контекстное меню (правая кнопка мыши):
+ * автоматической панели при выделении больше нет — все действия с фрагментом
+ * живут в одном меню.
  */
-async function selectOpening(page: Page): Promise<void> {
+async function openSelectionMenu(page: Page): Promise<void> {
   const richEditor = page.getByTestId('chapter-rich-editor');
   const markupEditor = page.locator('[data-testid="chapter-text-frame"] textarea');
   await expect(richEditor.or(markupEditor)).toBeVisible();
@@ -57,14 +57,28 @@ async function selectOpening(page: Page): Promise<void> {
       const selection = window.getSelection();
       selection?.removeAllRanges();
       selection?.addRange(range);
-      frame.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      root.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 260,
+          clientY: 220,
+        })
+      );
       return true;
     }
     const area = frame?.querySelector('textarea');
     if (frame && area) {
       area.focus();
       area.setSelectionRange(0, 36);
-      frame.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      area.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 260,
+          clientY: 220,
+        })
+      );
       return true;
     }
     return false;
@@ -76,14 +90,14 @@ test('метка «Плохо» становится правилом книги
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedStyleBook(page);
   await gotoApp(page);
-  await selectOpening(page);
+  await openSelectionMenu(page);
+  const menu = page.getByTestId('editor-context-menu');
+  await expect(menu).toBeVisible();
+  await menu.getByTestId('editor-context-ai').getByRole('menuitem', { name: 'Плохо' }).click();
 
-  const toolbar = page.getByTestId('style-mark-toolbar');
-  await expect(toolbar).toBeVisible();
-  await toolbar.getByRole('button', { name: 'Плохо' }).click();
-
-  // Цитата видна в самой панели, а не только в подсказке при наведении.
-  await expect(page.getByTestId('style-mark-quote')).toContainText('Тьма сгущалась');
+  // Цитата видна в редакторе метки, а не только в подсказке при наведении.
+  await expect(menu.getByTestId('style-mark-editor')).toBeVisible();
+  await expect(menu.getByTestId('style-mark-quote')).toContainText('Тьма сгущалась');
 
   // Подпись поля следует за вердиктом: «что именно сработало» при «Плохо»
   // просило похвалить плохой фрагмент.
@@ -91,13 +105,12 @@ test('метка «Плохо» становится правилом книги
   await whyField.fill('Штамп финала');
   await whyField.press('Enter');
 
-  // Пример попал в главу: карточка в разделе «Замечания и правки». Раздел
-  // открывается значком справа — правой области больше нет «свёрнутых секций».
-  await openContextSection(page, /Замечания и правки/);
+  // Пример попал в главу: карточка в разделе «Заметки для ИИ».
+  await openContextSection(page, /Заметки для ИИ/);
   const section = page.getByTestId('context-style-section');
   await expect(section).toBeVisible();
   await expect(section).toContainText('Штамп финала');
-  await expect(section).toContainText('К этому тексту: 1');
+  await expect(section).toContainText('Заметки для ИИ к этому тексту: 1');
 
   // «В стиль книги» не переносит цитату: открывается диалог с формулировкой.
   await section.getByRole('button', { name: 'В стиль книги' }).click();
@@ -124,7 +137,7 @@ test('Esc в поле заметки очищает черновик и не п�
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedStyleBook(page);
   await gotoApp(page);
-  await openContextSection(page, /Замечания и правки/);
+  await openContextSection(page, /Заметки для ИИ/);
 
   const input = page.getByTestId('context-style-note-input');
   await input.click();
@@ -141,18 +154,19 @@ test('заметка, снятая с выделения, сохраняет ц�
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedStyleBook(page);
   await gotoApp(page);
-  await selectOpening(page);
+  await openSelectionMenu(page);
+  const menu = page.getByTestId('editor-context-menu');
+  await menu.getByTestId('editor-context-ai').getByRole('menuitem', { name: 'Заметка', exact: true }).click();
 
-  const toolbar = page.getByTestId('style-mark-toolbar');
-  await expect(toolbar).toBeVisible();
-  await toolbar.getByRole('button', { name: 'Заметка' }).click();
-
-  // У заметки своя подпись: это не «почему так?», а что поправить во фрагменте.
+  // У заметки для ИИ своя подпись: это не «почему так?», а что поправить во фрагменте.
   const noteField = page.getByPlaceholder('Что поправить во фрагменте');
   await noteField.fill('Больше действия в диалогах');
   await noteField.press('Enter');
 
-  await openContextSection(page, /Замечания и правки/);
+  // Заметка для ИИ не попадает в обычную панель «Заметки» — это отдельный слой.
+  await expect(page.getByTestId('footnotes-panel')).toHaveCount(0);
+
+  await openContextSection(page, /Заметки для ИИ/);
   const section = page.getByTestId('context-style-section');
   await expect(section).toBeVisible();
   // Цитата-якорь на карточке: по ней замечание находит себя в новом тексте.

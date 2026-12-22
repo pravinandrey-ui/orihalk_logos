@@ -10,6 +10,8 @@
  */
 
 import { useMemo } from 'react';
+import { useInterfaceMode } from '../../hooks/useInterfaceMode';
+import { filterIssuesForInterface } from '../../utils/interfaceMode';
 import type { Book } from '../../types/book';
 import type { ChapterAnalysis } from '../../types/analysis';
 import type {
@@ -220,17 +222,14 @@ function buildQuality(chapters: Book['chapters']): QualitySummary {
   };
 }
 
+const EMPTY_DIAGNOSTICS_EXTRA: BookDiagnosticsExtra = {};
+
 /** Считает все данные раздела. Никогда не бросает. */
-export function useAnalyticsData(book: Book | null, extra: BookDiagnosticsExtra = {}): AnalyticsData {
-  // Сигнатура по книге — под `useMemo`: строка на каждый рендер пересобиралась
-  // даже при переключении секций, которые книгу не трогают.
-  const wordSignature = useMemo(
-    () =>
-      book
-        ? book.chapters.map(ch => `${ch.wordCount ?? 0}:${(ch.content || '').length}`).join(',')
-        : '',
-    [book]
-  );
+export function useAnalyticsData(
+  book: Book | null,
+  extra: BookDiagnosticsExtra = EMPTY_DIAGNOSTICS_EXTRA
+): AnalyticsData {
+  const { showAi } = useInterfaceMode();
 
   return useMemo<AnalyticsData>(() => {
     if (!book) {
@@ -306,7 +305,10 @@ export function useAnalyticsData(book: Book | null, extra: BookDiagnosticsExtra 
     // Игнорированные причины в «Аналитике» скрыты: иначе автор, убравший
     // причину из бейджа, продолжал бы видеть её в вердикте и счётчиках. Вернуть
     // её можно в диалоге «Причины» («Показать игнорированные» → «Вернуть»).
-    const issues = filterIgnoredIssues(collectBookIssues(book, extra), book.ignoredIssueKeys);
+    const issues = filterIssuesForInterface(
+      filterIgnoredIssues(collectBookIssues(book, extra), book.ignoredIssueKeys),
+      showAi
+    );
     const systemic = systemicCount(issues);
     const actionable = actionableIssues(issues);
     const actionableCount = actionable.length;
@@ -367,6 +369,5 @@ export function useAnalyticsData(book: Book | null, extra: BookDiagnosticsExtra 
         .map(ch => ({ number: ch.number, title: ch.title, score: ch.emotionalScore as number })),
       arcPlateau: longestEqualRun(book.chapters.map(ch => ch.emotionalScore)),
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [book, wordSignature, extra.pipeline?.errors, extra.pipeline?.warnings, extra.promptAudit?.count, extra.failedRequests, extra.promptAuditFailed]);
+  }, [book, extra, showAi]);
 }

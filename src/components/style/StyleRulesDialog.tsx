@@ -127,6 +127,10 @@ export const StyleRulesDialog: React.FC<StyleRulesDialogProps> = ({
    * с опозданием на рендер).
    */
   const existingRef = useRef<{ rules?: string[]; avoid?: string[] }>({});
+  // Замечания читаются в момент открытия/смены главы; обновление `styleFeedback`
+  // после записи правил не должно перезапускать эффект и затирать правки автора.
+  const chapterStyleFeedbackRef = useRef(chapter.styleFeedback);
+  chapterStyleFeedbackRef.current = chapter.styleFeedback;
 
   /**
    * Детерминированный набор: заметки дословно и «почему» у плохих меток.
@@ -222,7 +226,7 @@ export const StyleRulesDialog: React.FC<StyleRulesDialogProps> = ({
       rules: live?.styleConfig?.styleRules,
       avoid: live?.styleConfig?.styleAvoid,
     };
-    const source = actualStyleFeedback(chapter.styleFeedback);
+    const source = actualStyleFeedback(chapterStyleFeedbackRef.current);
     setFeedback(source);
     if (seedText) {
       fillFromFeedback(
@@ -244,8 +248,7 @@ export const StyleRulesDialog: React.FC<StyleRulesDialogProps> = ({
     // замечания только при открытии и смене главы/пункта, а после записи правил
     // секретарь обновляет `styleFeedback` (метка «в стиле книги») — зависимость
     // от него перезапустила бы эффект и затёрла поля, которые автор уже
-    // поправил. Сам эффект читает актуальное значение через `chapter`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // поправил. Актуальное значение читается через ref в момент срабатывания.
   }, [open, chapter.id, seedText, fillFromFeedback]);
 
   const selectedCount = rules.filter(c => c.checked).length + avoid.filter(c => c.checked).length;

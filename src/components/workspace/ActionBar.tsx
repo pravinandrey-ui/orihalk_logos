@@ -9,7 +9,7 @@ import { ActionBarMenu } from './ActionBarMenu';
 import { WORKSPACE_TOP_ROW, WORKSPACE_TOP_ROW_BORDER } from './workspaceChrome';
 import { ASSIST_NO_CONTINUOUS_HINT } from './assistHint';
 import { assessFinaleDistance, formatFinaleDistance } from '../../utils/finaleControl';
-import { isAssistantBook } from '../../utils/pipelineResolve';
+import { isAssistantBook, isSelfWritingBook } from '../../utils/pipelineResolve';
 import { cn } from '@/lib/utils';
 import { Button } from '../ui/button';
 import { EXTERNAL_CHAT } from '../icons/semantics';
@@ -21,6 +21,8 @@ import { getString } from '../../utils/localStore';
 import { getLastCustomChatUrl } from '../../utils/uiPrefs';
 import { STORAGE_KEYS } from '../../utils/storageKeys';
 import type { PipelineView } from './workspaceTypes';
+import { useInterfaceMode } from '../../hooks/useInterfaceMode';
+import { EditorTopToolbar, type EditorToolbarActions } from './FormatRail';
 
 /** Тонкий разделитель смысловых зон строки. */
 const Divider: React.FC = () => (
@@ -106,6 +108,13 @@ export interface ActionBarProps {
    * порог ширины.
    */
   compactDuringRun?: boolean;
+  /** Режим сравнения двух глав открыт: пункт меню меняет подпись на «Выйти». */
+  compareOpen?: boolean;
+  onToggleCompare?: () => void;
+  /** Действия редактора для встроенной панели форматирования. */
+  editorActionsRef?: React.MutableRefObject<EditorToolbarActions | null>;
+  /** Показывать инструменты правки в этой же строке (широкий экран). */
+  showEditorToolbar?: boolean;
 }
 
 /**
@@ -151,6 +160,10 @@ export const ActionBar: React.FC<ActionBarProps> = ({
   hasContent,
   hasPlan,
   compactDuringRun = false,
+  compareOpen = false,
+  onToggleCompare,
+  editorActionsRef,
+  showEditorToolbar = false,
 }) => {
   const currentBook = useBookStore(state => state.currentBook);
   // Остаток до финала — контекст «Непрерывной генерации» (title и тултип).
@@ -160,6 +173,12 @@ export const ActionBar: React.FC<ActionBarProps> = ({
   // Контур «Я пишу сам»: текст пишет автор, поэтому непрерывного прогона нет.
   // Бейдж объясняет, почему в строке нет кнопки «написать главу».
   const assistantOnly = isAssistantBook(currentBook);
+  const { showAi } = useInterfaceMode();
+  // Чистый авторский режим: строка становится минимальной, пока автор сам не
+  // раскроет помощников или не запустит прогон.
+  const [helpersRevealed, setHelpersRevealed] = React.useState(false);
+  const soloAuthor =
+    !showAi || (isSelfWritingBook(currentBook) && !helpersRevealed && !isBusy);
   const chatId = useEmbeddedChatStore(state => state.chatId);
   const chatExpanded = useEmbeddedChatStore(state => state.expanded);
   const openChat = useEmbeddedChatStore(state => state.open);
@@ -191,6 +210,70 @@ export const ActionBar: React.FC<ActionBarProps> = ({
     void openChat(chat.id);
   };
 
+  const toolbarProps = {
+    onFormat: (mark: Parameters<EditorToolbarActions['onFormat']>[0]) =>
+      editorActionsRef?.current?.onFormat(mark),
+    onInsertImage: () => editorActionsRef?.current?.onInsertImage?.(),
+    onEpigraph: () => editorActionsRef?.current?.onEpigraph?.(),
+    onAddNote: () => editorActionsRef?.current?.onAddNote?.(),
+  };
+
+  if (soloAuthor) {
+    return (
+      <div
+        data-testid="action-bar"
+        className={cn(
+          'flex min-w-0 shrink-0 items-center gap-2 overflow-hidden px-3 sm:px-4 phone:gap-1.5 phone:px-2',
+          WORKSPACE_TOP_ROW,
+          WORKSPACE_TOP_ROW_BORDER
+        )}
+      >
+        <div className="flex min-w-0 shrink-0 items-center gap-2">
+          <ChapterIndicator chapter={activeChapter} />
+        </div>
+        {showEditorToolbar && activeChapter ? (
+          <>
+            <Divider />
+            <div
+              className="min-w-0 flex-1 overflow-x-auto scrollbar-none"
+              data-testid="action-bar-editor-tools"
+            >
+              <EditorTopToolbar {...toolbarProps} variant="bar" />
+            </div>
+          </>
+        ) : (
+          <div className="min-w-0 flex-1" />
+        )}
+        <div className="flex shrink-0 items-center gap-0.5">
+          <ActionBarMenu
+            chapterId={activeChapter?.id ?? null}
+            hasPlan={hasPlan}
+            hasContent={hasContent}
+            isBusy={isBusy}
+            stages={pipeline.steps}
+            sessionChannel={pipeline.sessionChannel}
+            hasKey={hasKey}
+            onSelectStage={pipeline.selectStage}
+            onOpenBookScenario={onOpenBookScenario}
+            onOpenNarrativeGraph={onOpenNarrativeGraph}
+            onOpenIllustrations={onOpenIllustrations}
+            onRunCustomAgent={onRunCustomAgent}
+            onOpenFinale={onOpenFinale}
+            onOpenFinaleAudit={onOpenFinaleAudit}
+            onOpenGenSettings={onOpenGenSettings}
+            onOpenStyleSelector={onOpenStyleSelector}
+            assistantOnly={assistantOnly}
+            soloAuthor
+            aiHidden={!showAi}
+            onRevealHelpers={() => setHelpersRevealed(true)}
+            compareOpen={compareOpen}
+            onToggleCompare={onToggleCompare}
+          />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       data-testid="action-bar"
@@ -216,6 +299,18 @@ export const ActionBar: React.FC<ActionBarProps> = ({
           </span>
         )}
       </div>
+
+      {showEditorToolbar && activeChapter && (
+        <>
+          <Divider />
+          <div
+            className="min-w-0 flex-initial overflow-x-auto scrollbar-none"
+            data-testid="action-bar-editor-tools"
+          >
+            <EditorTopToolbar {...toolbarProps} variant="bar" />
+          </div>
+        </>
+      )}
 
       <Divider />
 
@@ -327,6 +422,8 @@ export const ActionBar: React.FC<ActionBarProps> = ({
           onOpenGenSettings={onOpenGenSettings}
           onOpenStyleSelector={onOpenStyleSelector}
           assistantOnly={assistantOnly}
+          compareOpen={compareOpen}
+          onToggleCompare={onToggleCompare}
         />
       </div>
     </div>

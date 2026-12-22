@@ -43,7 +43,7 @@ test('шапка модалки: иконка и название на одно�
   await openImport(page);
 
   const icon = dialog(page).getByTestId('modal-header-icon');
-  const title = dialog(page).getByRole('heading', { name: 'Импорт книги из файла' });
+  const title = dialog(page).getByRole('heading', { name: 'Загрузить рукопись' });
   await expect(icon).toBeVisible();
   await expect(title).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
@@ -538,7 +538,8 @@ test('импорт регистрирует жанр и манеру в Библ
   await expect(dialog(page)).toHaveCount(0);
 
   // Библиотека показывает ровно то, что обещала карточка: свой жанр и пресет манеры.
-  await page.getByRole('navigation').getByRole('button', { name: 'Детали', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
+  await page.getByTestId('settings-nav-advanced').click();
   await page.getByRole('tab', { name: 'Библиотека' }).click();
   await page.getByRole('button', { name: /^Жанры/ }).click();
   await expect(page.getByTestId(`library-genre-row-${CUSTOM_GENRE}`)).toBeVisible({

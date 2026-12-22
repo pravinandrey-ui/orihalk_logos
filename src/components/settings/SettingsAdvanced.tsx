@@ -1,68 +1,51 @@
-import React from 'react';
-import { ArrowUpRight } from 'lucide-react';
-import { emitAppCommand } from '../../utils/commandBus';
-import { SETTINGS_ENTRIES } from '../../data/settingsRegistry';
+import React, { useState } from 'react';
+import { AgentManager } from '../agents-config/AgentManager';
+import type { DetailsTab } from '../../utils/commandBus';
+import type { PromptWorkshopRequest } from '../../types/promptWorkshop';
+import { Switch } from '../ui/switch';
+import { getExportVariants, setExportVariants } from '../../utils/uiPrefs';
 
 /**
- * Раздел «Тонкая настройка»: входы в «Детали», а не перенесённые компоненты.
- *
- * Строки строятся по реестру — записи с разделом `advanced`. Поэтому новый вход
- * нельзя добавить «в обход поиска»: он либо в реестре (и тогда находится), либо
- * его нет вовсе.
- *
- * **Одна рамка.** Раньше каждая строка была кнопкой со своей рамкой внутри
- * карточки — «коробка в коробке». Теперь рамка у карточки, а строки разделены
- * волосяными линиями (`divide-y`) и живут на нейтральной поверхности.
- *
- * **Ссылки работают.** `open-agent-tab` ведёт на вкладку «Детали», и раздел
- * доступен всегда: деления на режимы больше нет, поэтому нажатие не нужно
- * «включать» отдельным тумблером.
+ * «Для опытных» внутри «Настроек»: помощники, сценарии работы,
+ * промпт-мастерская и библиотека живут здесь, а не отдельной вкладкой в шапке.
+ * Внутри — прежний `AgentManager`, без второй большой шапки раздела.
  */
-export const SettingsAdvanced: React.FC = () => {
-  const entries = SETTINGS_ENTRIES.filter(entry => entry.section === 'advanced');
-
+export const SettingsAdvanced: React.FC<{
+  initialTab?: DetailsTab | null;
+  workshopRequest?: PromptWorkshopRequest | null;
+  onWorkshopRequestHandled?: () => void;
+}> = ({ initialTab, workshopRequest, onWorkshopRequestHandled }) => {
+  const [variants, setVariants] = useState(() => getExportVariants());
   return (
-    <div className="min-w-0 space-y-2">
-      <div className="min-w-0 rounded-2xl border border-zinc-200/80 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-        <p className="p-5 pb-3 text-xs leading-relaxed text-muted-foreground">
-          Агенты, пайплайны и промпты живут в разделе «Детали» — здесь только входы. Ничего не
-          дублируется: один экран, одна правка.
-        </p>
-
-        <div
-          className="divide-y divide-zinc-200/70 border-t border-zinc-200/70 dark:divide-zinc-800 dark:border-zinc-800"
-          data-testid="settings-advanced-list"
-        >
-          {entries.map(entry => (
-            <div
-              key={entry.id}
-              data-testid={`settings-entry-${entry.id}`}
-              className="flex min-w-0 flex-wrap items-center gap-2 px-3 py-2.5 sm:flex-nowrap"
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  if (entry.route.kind !== 'command') return;
-                  // Команда в локальной переменной: внутри колбэка сужение типа
-                  // по `entry.route` теряется.
-                  emitAppCommand(entry.route.command);
-                }}
-                className="group flex min-w-0 flex-1 items-start gap-2.5 rounded-xl px-1.5 py-1 text-left transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 dark:hover:bg-zinc-800/60"
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                    <span className="min-w-0 break-words">{entry.title}</span>
-                    <ArrowUpRight className="h-3 w-3 shrink-0 text-muted-foreground transition-transform group-hover:-translate-y-0.5 group-hover:text-primary" />
-                  </span>
-                  <span className="mt-0.5 block break-words text-2xs leading-relaxed text-muted-foreground">
-                    {entry.description}
-                  </span>
-                </span>
-              </button>
-            </div>
-          ))}
-        </div>
+    <div className="min-w-0 space-y-4" data-testid="settings-advanced">
+      <div className="rounded-2xl border border-zinc-200/80 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+        <label className="flex cursor-pointer items-start gap-2.5 text-xs text-zinc-600 dark:text-zinc-300">
+          <Switch
+            checked={variants}
+            onCheckedChange={value => {
+              setVariants(value);
+              setExportVariants(value);
+            }}
+            data-testid="settings-export-variants"
+            className="mt-0.5"
+          />
+          <span className="min-w-0">
+            <span className="block text-xs font-semibold text-foreground">
+              Выгружать вариантные главы
+            </span>
+            <span className="mt-0.5 block text-2xs leading-relaxed text-muted-foreground">
+              По умолчанию рукопись выгружается основной линией: одна история, один финал.
+              Включите, если собираете черновик веток.
+            </span>
+          </span>
+        </label>
       </div>
+      <AgentManager
+        embedded
+        initialTab={initialTab ?? undefined}
+        workshopRequest={workshopRequest}
+        onWorkshopRequestHandled={onWorkshopRequestHandled}
+      />
     </div>
   );
 };

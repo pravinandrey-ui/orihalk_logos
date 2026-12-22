@@ -107,9 +107,10 @@ const HEALTHY_BOOK: BookFixture = {
 };
 
 async function openPipelines(page: import('@playwright/test').Page): Promise<void> {
-  await page.getByRole('navigation').getByRole('button', { name: 'Детали', exact: true }).click();
-  await page.getByRole('tab', { name: 'Пайплайны' }).click();
-  await expect(page.getByRole('tab', { name: 'Пайплайны' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByTestId('app-tab-settings').click();
+  await page.getByTestId('settings-nav-advanced').click();
+  await page.getByRole('tab', { name: 'Сценарии работы' }).click();
+  await expect(page.getByRole('tab', { name: 'Сценарии работы' })).toHaveAttribute('aria-selected', 'true');
 }
 
 test('панель «Здоровье пайплайна» показывает проблемы до запуска', async ({ page }) => {

@@ -6,7 +6,6 @@ import { Badge } from '../ui/badge';
 import { Textarea } from '../ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
 import { Switch } from '../ui/switch';
-import { ExpertOnly } from '../layout/ExpertOnly';
 import { SegmentedControl } from '../ui/segmented-control';
 import { BookPicker } from './BookPicker';
 import { BooksImportCollisions } from './BooksImportCollisions';
@@ -80,9 +79,14 @@ import {
 } from './transferConstants';
 import { delay, normalizeTab } from './transferUtils';
 import { emitAppCommand } from '../../utils/commandBus';
+import { askConfirm } from '../../utils/confirmAction';
+import { getExportVariants } from '../../utils/uiPrefs';
 
 export type { ExportKind } from './exportCards';
 export type { TransferTab };
+
+/** Лимит JSON-файла импорта до чтения в память. */
+const MAX_IMPORT_JSON_BYTES = 64 * 1024 * 1024;
 
 export interface TransferWizardProps {
   open: boolean;
@@ -113,8 +117,12 @@ export const TransferWizard: React.FC<TransferWizardProps> = ({
   const [focusKind, setFocusKind] = useState<ExportKind>(initialExportKind ?? 'manuscript');
   const [format, setFormat] = useState<ManuscriptFormat>('markdown');
   const [includeBible, setIncludeBible] = useState(false);
-  // Вариантные главы: по умолчанию выключено — «одна история, один финал».
-  const [includeVariants, setIncludeVariants] = useState(false);
+  // Вариантные главы: экспертный параметр из настроек (не в основном сценарии).
+  const [includeVariants, setIncludeVariants] = useState(() => getExportVariants());
+  // Печать/PDF: выбор «со сносками / без сносок» — по умолчанию со сносками.
+  const [printFootnotes, setPrintFootnotes] = useState(true);
+  // Предпросмотр свёрнут по умолчанию и при каждом открытии мастера.
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   // Выбор книг и упаковка (для карточки «Книги (резервная копия)»).
   const [selectedBookIds, setSelectedBookIds] = useState<Set<string>>(new Set());
@@ -153,6 +161,9 @@ export const TransferWizard: React.FC<TransferWizardProps> = ({
     setError(null);
     setPackMode('single');
     setExtras({ settings: false, preferences: false, journal: false });
+    setPreviewOpen(false);
+    setPrintFootnotes(true);
+    setIncludeVariants(getExportVariants());
     // По умолчанию отмечаем открытую книгу (или первую в списке).
     const store = useBookStore.getState();
     const initialBookId = store.currentBook?.id ?? store.bookList[0]?.id;
@@ -258,6 +269,7 @@ export const TransferWizard: React.FC<TransferWizardProps> = ({
     const artifact = await buildManuscriptExportWithAssets(currentBook, 'html', {
       includeBible,
       includeVariants,
+      includeFootnotes: printFootnotes,
     });
     const win = window.open('', '_blank');
     if (!win) return;
@@ -339,6 +351,50 @@ export const TransferWizard: React.FC<TransferWizardProps> = ({
       setError('Нечего выгружать: откройте книгу или выберите другой тип.');
       return;
     }
+    const incomplete: string[] = [];
+    if (selected.has('workspace')) {
+      const workspaceFile = files.find(file => file.filename === `${BRAND.slug}-workspace-backup.json`);
+      if (workspaceFile?.content) {
+        try {
+          const parsed = JSON.parse(workspaceFile.content) as {
+            manifest?: { missingBooks?: Array<{ title?: string }> };
+          };
+          const missing = parsed.manifest?.missingBooks ?? [];
+          if (missing.length > 0) {
+            incomplete.push(
+              `нечитаемые книги: ${missing
+                .map(item => item.title || 'без названия')
+                .join(', ')}`
+            );
+          }
+        } catch {
+          /* предпросмотр не должен ломать выгрузку */
+        }
+      }
+    }
+    if (selected.has('book')) {
+      const unreadableSelected = [...selectedBookIds].filter(id => !getBookById(id));
+      if (unreadableSelected.length > 0) {
+        const titles = unreadableSelected.map(
+          id => bookList.find(meta => meta.id === id)?.title ?? id
+        );
+        incomplete.push(`нечитаемые выбранные книги: ${titles.join(', ')}`);
+      }
+    }
+    if (incomplete.length > 0) {
+      const proceed = await askConfirm({
+        title: 'Копия получится неполной',
+        description: `${incomplete.join('; ')}. Файл будет содержать только доступные книги. Продолжить выгрузку?`,
+        confirmLabel: 'Выгрузить доступное',
+        cancelLabel: 'Отмена',
+        danger: true,
+      });
+      if (!proceed) {
+        setError(`Выгрузка отменена: ${incomplete.join('; ')}`);
+        return;
+      }
+      setError(null);
+    }
     for (let i = 0; i < files.length; i += 1) {
       downloadArtifact(files[i]);
       if (files.length > 1) await delay(FILE_DOWNLOAD_DELAY_MS);
@@ -370,10 +426,19 @@ export const TransferWizard: React.FC<TransferWizardProps> = ({
     };
   };
 
+  const previewAvailable =
+    tab === 'export' &&
+    (focusKind === 'manuscript'
+      ? Boolean(currentBook)
+      : focusKind === 'book' &&
+        packMode !== 'perFile' &&
+        selectedBookIds.size === 1 &&
+        selectedBooksSync().length === 1);
+  const previewIsBinary =
+    tab === 'export' && focusKind === 'manuscript' && format === 'epub' && Boolean(currentBook);
+  // Тяжёлая сборка артефакта — только после раскрытия предпросмотра.
   const previewArtifact =
-    tab === 'export' && (focusKind === 'manuscript' || focusKind === 'book')
-      ? buildPreviewArtifact()
-      : null;
+    previewOpen && previewAvailable ? buildPreviewArtifact() : null;
 
   const previewNote = (): string | null => {
     if (focusKind === 'workspace') {
@@ -414,12 +479,17 @@ export const TransferWizard: React.FC<TransferWizardProps> = ({
 
   const handleFile = (file: File | undefined) => {
     if (!file) return;
+    if (file.size > MAX_IMPORT_JSON_BYTES) {
+      setError('Файл слишком большой для импорта (максимум 64 МиБ).');
+      return;
+    }
     const reader = new FileReader();
     reader.onload = event => {
       const content = event.target?.result;
       if (typeof content === 'string') prepareImport(content);
     };
     reader.onerror = () => setError('Не удалось прочитать файл');
+    reader.onabort = () => setError('Чтение файла прервано');
     reader.readAsText(file);
   };
 
@@ -529,8 +599,8 @@ export const TransferWizard: React.FC<TransferWizardProps> = ({
       onOpenChange={onOpenChange}
       size="3xl"
       icon={<Download className="h-5 w-5" />}
-      title="Импорт и экспорт"
-      description="Выгрузите рукопись и бэкапы или загрузите данные обратно одним мастером."
+      title="Загрузить или сохранить"
+      description="Сохраните рукопись и копии в файл или загрузите данные обратно."
       footer={footer}
     >
       <div className="space-y-5">
@@ -538,11 +608,11 @@ export const TransferWizard: React.FC<TransferWizardProps> = ({
         <SegmentedControl
           value={tab}
           onChange={switchTab}
-          ariaLabel="Экспорт или импорт"
+          ariaLabel="Сохранить в файл или загрузить рукопись"
           fill
           options={[
-            { id: 'export', label: 'Экспорт', icon: <Download className="h-3.5 w-3.5" /> },
-            { id: 'import', label: 'Импорт', icon: <Upload className="h-3.5 w-3.5" /> },
+            { id: 'export', label: 'Сохранить в файл', icon: <Download className="h-3.5 w-3.5" /> },
+            { id: 'import', label: 'Загрузить рукопись', icon: <Upload className="h-3.5 w-3.5" /> },
           ]}
         />
 
@@ -617,7 +687,8 @@ export const TransferWizard: React.FC<TransferWizardProps> = ({
               })}
             </div>
 
-            {/* Структура данных: что за схема у JSON-выгрузок и как читается импортом. */}
+            {/* Структура данных: только у JSON-выгрузок; рукописи она не нужна. */}
+            {focusKind !== 'manuscript' && (
             <details className="group/schema rounded-2xl border border-zinc-200/80 bg-white dark:border-zinc-800 dark:bg-zinc-900">
               <summary className="flex cursor-pointer list-none items-center gap-2 px-3.5 py-3 text-xs font-semibold text-zinc-700 marker:hidden [&::-webkit-details-marker]:hidden dark:text-zinc-200">
                 <Database className="h-3.5 w-3.5 shrink-0 text-primary" />
@@ -676,18 +747,26 @@ export const TransferWizard: React.FC<TransferWizardProps> = ({
                 </ul>
               </div>
             </details>
+            )}
 
             {/* Параметры рукописи */}
             {selected.has('manuscript') && (
               <div className="space-y-3 rounded-2xl border border-zinc-200/80 p-3.5 dark:border-zinc-800">
-                <div className="flex flex-wrap items-center gap-2">
+                <div
+                  role="radiogroup"
+                  aria-label="Формат рукописи"
+                  className="grid grid-cols-2 gap-2 sm:grid-cols-3"
+                >
                   {FORMATS.map(item => (
                     <button
                       key={item.id}
                       type="button"
+                      role="radio"
+                      aria-checked={format === item.id}
+                      data-testid={`export-format-${item.id}`}
                       onClick={() => setFormat(item.id)}
                       className={cn(
-                        'rounded-xl border px-3 py-1.5 text-left transition-colors',
+                        'flex min-h-[56px] w-full flex-col justify-center rounded-xl border px-3 py-2 text-left transition-colors',
                         format === item.id
                           ? 'border-primary/40 bg-primary/10 dark:border-primary/30 dark:bg-primary/15'
                           : 'border-zinc-200 bg-white hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:bg-zinc-800'
@@ -696,50 +775,59 @@ export const TransferWizard: React.FC<TransferWizardProps> = ({
                       <span className="block text-2xs font-semibold text-zinc-800 dark:text-zinc-100">
                         {item.label}
                       </span>
-                      <span className="block text-2xs text-muted-foreground">{item.hint}</span>
+                      <span className="block text-2xs leading-snug text-muted-foreground">
+                        {item.hint}
+                      </span>
                     </button>
                   ))}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void printManuscript()}
-                    data-testid="export-print-pdf"
-                    className="h-8 rounded-xl text-2xs"
-                  >
-                    Печать / PDF…
-                  </Button>
-                  <span className="text-2xs leading-snug text-muted-foreground">
-                    Откроет рукопись в новой вкладке и системный диалог печати.
-                  </span>
                 </div>
 
                 <label className="flex cursor-pointer items-center gap-2.5 text-xs text-zinc-600 dark:text-zinc-300">
                   <Switch checked={includeBible} onCheckedChange={setIncludeBible} />
                   Включить Библию мира (персонажи, локации, предметы, сюжеты)
                 </label>
+              </div>
+            )}
 
-                {/* Варианты веток — экспертный параметр и по умолчанию выключен:
-                    в простом режиме автор выгружает основную линию, и выбора тут
-                    нет вовсе (не «серый», а отсутствующий). */}
-                <ExpertOnly>
-                  <label className="flex cursor-pointer items-start gap-2.5 text-xs text-zinc-600 dark:text-zinc-300">
-                    <Switch
-                      checked={includeVariants}
-                      onCheckedChange={setIncludeVariants}
-                      data-testid="export-include-variants"
-                      className="mt-0.5"
-                    />
-                    <span className="min-w-0">
-                      Включить вариантные главы
-                      <span className="mt-0.5 block text-2xs leading-relaxed text-muted-foreground">
-                        по умолчанию выгружается основная линия: одна история, один финал
-                      </span>
-                    </span>
-                  </label>
-                </ExpertOnly>
+            {/* Печать / PDF — отдельный путь, а не ещё один формат в сетке. */}
+            {selected.has('manuscript') && (
+              <div
+                data-testid="export-print-block"
+                className="space-y-3 rounded-2xl border border-zinc-200/80 p-3.5 dark:border-zinc-800"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-zinc-700 dark:text-zinc-200">
+                      Печать или PDF
+                    </div>
+                    <p className="mt-0.5 text-2xs leading-snug text-muted-foreground">
+                      Откроет рукопись в новой вкладке и системный диалог печати.
+                    </p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void printManuscript()}
+                    data-testid="export-print-pdf"
+                    className="h-8 shrink-0 rounded-xl text-2xs"
+                  >
+                    Печать / PDF…
+                  </Button>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-2xs font-medium text-muted-foreground">Сноски:</span>
+                  <SegmentedControl
+                    value={printFootnotes ? 'with' : 'without'}
+                    onChange={value => setPrintFootnotes(value === 'with')}
+                    ariaLabel="Сноски при печати"
+                    size="xs"
+                    testId="export-print-footnotes"
+                    options={[
+                      { id: 'with', label: 'Со сносками' },
+                      { id: 'without', label: 'Без сносок' },
+                    ]}
+                  />
+                </div>
               </div>
             )}
 
@@ -748,7 +836,7 @@ export const TransferWizard: React.FC<TransferWizardProps> = ({
               <div className="space-y-3 rounded-2xl border border-zinc-200/80 p-3.5 dark:border-zinc-800">
                 {bookList.length === 0 ? (
                   <p className="text-2xs text-muted-foreground dark:text-muted-foreground">
-                    Книг пока нет — сначала создайте книгу в «Проектах».
+                    Книг пока нет — сначала создайте книгу в разделе «Книги».
                   </p>
                 ) : (
                   <>
@@ -842,24 +930,42 @@ export const TransferWizard: React.FC<TransferWizardProps> = ({
               </div>
             )}
 
-            {/* Предпросмотр */}
-            {previewArtifact?.content ? (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
-                  <span className="truncate">Предпросмотр · {previewArtifact.filename}</span>
-                  <span className="shrink-0">
-                    {symbolsLabel(previewArtifact.content.length)}
+            {/* Предпросмотр: свёрнут по умолчанию, раскрывается по кнопке. */}
+            {previewAvailable && !previewIsBinary ? (
+              <div className="space-y-1.5" data-testid="export-preview">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200/80 px-3 py-2 dark:border-zinc-800">
+                  <span className="min-w-0 truncate text-xs text-muted-foreground">
+                    Предпросмотр
+                    {previewArtifact?.content
+                      ? ` · ${previewArtifact.filename} · ${symbolsLabel(previewArtifact.content.length)}`
+                      : ''}
                   </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPreviewOpen(value => !value)}
+                    aria-expanded={previewOpen}
+                    data-testid="export-preview-toggle"
+                    className="h-7 shrink-0 rounded-lg text-2xs"
+                  >
+                    {previewOpen ? 'Скрыть' : 'Показать'}
+                  </Button>
                 </div>
-                <div className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-2xl border border-zinc-200 bg-zinc-50 p-3.5 font-mono text-2xs leading-relaxed text-zinc-700 scrollbar-soft dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300">
-                  {previewArtifact.content.slice(0, 3000)}
-                  {previewArtifact.content.length > 3000 && '\n\n... (текст обрезан для предпросмотра)'}
-                </div>
-                <div className="flex justify-end">
-                  <CopyButton text={previewArtifact.content} label="Скопировать в буфер" />
-                </div>
+                {previewOpen && previewArtifact?.content && (
+                  <div data-testid="export-preview-body" className="space-y-1.5">
+                    <div className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-2xl border border-zinc-200 bg-zinc-50 p-3.5 font-mono text-2xs leading-relaxed text-zinc-700 scrollbar-soft dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300">
+                      {previewArtifact.content.slice(0, 3000)}
+                      {previewArtifact.content.length > 3000 &&
+                        '\n\n... (текст обрезан для предпросмотра)'}
+                    </div>
+                    <div className="flex justify-end">
+                      <CopyButton text={previewArtifact.content} label="Скопировать в буфер" />
+                    </div>
+                  </div>
+                )}
               </div>
-            ) : previewArtifact?.bytes ? (
+            ) : previewIsBinary ? (
               <p className="rounded-2xl bg-zinc-50 px-3.5 py-3 text-2xs text-muted-foreground dark:bg-zinc-900/60">
                 EPUB — бинарный архив, предпросмотр не показывается. Файл соберётся при скачивании.
               </p>
@@ -880,7 +986,7 @@ export const TransferWizard: React.FC<TransferWizardProps> = ({
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-100">
-                    Сторонняя книга: MD, TXT, HTML, FB2, EPUB, DOCX
+                    Сторонняя книга: MD, TXT, HTML, FB2, EPUB, DOCX, DOC, ODT, PDF
                   </p>
                   <p className="mt-1 text-2xs leading-snug text-zinc-600 dark:text-zinc-300">
                     Текст, который написан не здесь: мастер разделит его на главы, соберёт
@@ -897,7 +1003,7 @@ export const TransferWizard: React.FC<TransferWizardProps> = ({
                     className="mt-2 gap-1.5 rounded-xl border-primary/30 text-2xs text-primary hover:bg-primary/10"
                   >
                     <BookOpen className="h-3.5 w-3.5" />
-                    Импорт книги из файла
+                    Загрузить стороннюю книгу
                   </Button>
                 </div>
               </div>

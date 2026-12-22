@@ -53,9 +53,9 @@ test('дописывает главы в ту же книгу и запомин�
 
   // В книге теперь четыре главы: карточка в списке это подтверждает.
   await page.getByRole('button', { name: 'К списку книг' }).click();
-  const maybeImpact = page.getByRole('dialog', { name: 'Вы повлияли на мир?' });
+  const maybeImpact = page.getByRole('dialog', { name: 'Обновить Библию мира?' });
   if (await maybeImpact.isVisible().catch(() => false)) {
-    await maybeImpact.getByRole('button', { name: 'Нет' }).click();
+    await maybeImpact.getByTestId('world-impact-decline').click();
   }
   await expect(page.getByText('4 главы', { exact: true })).toBeVisible();
 });

@@ -9,7 +9,7 @@
  * `FinaleAuditPanel`.
  */
 
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import type { Book } from '../../types/book';
 import { useAgentConfigs } from '../../stores/useAgentConfigs';
 import { useApiStatsStore } from '../../stores/useApiStatsStore';
@@ -34,15 +34,22 @@ export function useDiagnosticsExtra(book: Book | null): BookDiagnosticsExtra {
   const failedRequests = book ? readBookSpend(byBook, book.id).failedRequests : 0;
   // Кэш по версии книги: аудит промпта — самая дорогая часть раздела.
   const signature = book ? `${book.id}:${book.updatedAt}` : '';
+  // Версия книги — ключ кэша; сам объект читаем свежим, не добавляя его в
+  // зависимости (иначе аудит пересчитывался бы на каждую правку при том же
+  // `updatedAt`).
+  const bookRef = useRef(book);
+  bookRef.current = book;
 
   return useMemo<BookDiagnosticsExtra>(() => {
-    if (!book) return {};
+    if (!signature) return {};
+    const currentBook = bookRef.current;
+    if (!currentBook) return {};
 
-    const stages = resolveRunStages(book);
+    const stages = resolveRunStages(currentBook);
 
     // Override-промпты: книга важнее пресета — проверяем оба уровня.
     const overrides: Record<string, string> = {};
-    for (const stage of book.pipeline?.stages ?? []) {
+    for (const stage of currentBook.pipeline?.stages ?? []) {
       if (stage.systemPromptOverride) overrides[stage.id] = stage.systemPromptOverride;
     }
     for (const stage of stages) {
@@ -51,7 +58,7 @@ export function useDiagnosticsExtra(book: Book | null): BookDiagnosticsExtra {
       }
     }
 
-    const health = validatePipeline(stages, configs, book, overrides);
+    const health = validatePipeline(stages, configs, currentBook, overrides);
     const extra: BookDiagnosticsExtra = {
       pipeline: {
         errors: health.errors,
@@ -63,23 +70,23 @@ export function useDiagnosticsExtra(book: Book | null): BookDiagnosticsExtra {
       failedRequests,
     };
 
-    if (book.seriesId) {
-      const series = seriesContextFromMeta(bookList, book.seriesId, book.id);
+    if (currentBook.seriesId) {
+      const series = seriesContextFromMeta(bookList, currentBook.seriesId, currentBook.id);
       if (series) extra.series = series;
     }
 
     // Сбой сборки промпта не должен уносить раздел: причина не создаётся,
     // но в «Ограничениях» появляется честная строка.
     try {
-      const target = book.chapters.find(ch => (ch.content || '').trim().length > 0);
+      const target = currentBook.chapters.find(ch => (ch.content || '').trim().length > 0);
       const chapterNumber = target?.number ?? 1;
       let count = 0;
       for (const stage of stages) {
         if (!TEXT_STAGE_KINDS.includes(stage.kind)) continue;
         count += auditPrompts({
-          system: buildStageSystemPrompt(book, stage),
-          user: buildStageUserPrompt(book, stage, chapterNumber),
-          book,
+          system: buildStageSystemPrompt(currentBook, stage),
+          user: buildStageUserPrompt(currentBook, stage, chapterNumber),
+          book: currentBook,
         }).length;
       }
       extra.promptAudit = { count };
@@ -88,6 +95,5 @@ export function useDiagnosticsExtra(book: Book | null): BookDiagnosticsExtra {
     }
 
     return extra;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature, configs, failedRequests, bookList]);
 }

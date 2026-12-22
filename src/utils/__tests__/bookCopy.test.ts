@@ -59,6 +59,13 @@ describe('buildBookCopy', () => {
       seriesId: 'series-1',
       continuedFrom: { bookId: 'book-0', title: 'Начало' },
       summaries: { body: 'Итог книги', arcs: [], tail: [], updatedAt: TEST_NOW },
+      dailyProgress: {
+        day: '2026-12-16',
+        startChars: 10,
+        chapterStartChars: { 'ch-1': 10 },
+      },
+      dailyHistory: { '2026-12-15': 500 },
+      dailyChapterHistory: { '2026-12-15': { 'ch-1': 500 } },
     });
 
     const copy = buildBookCopy(source);
@@ -68,6 +75,9 @@ describe('buildBookCopy', () => {
     expect(copy.seriesId).toBeUndefined();
     expect(copy.continuedFrom).toBeUndefined();
     expect(copy.summaries).toBeUndefined();
+    expect(copy.dailyProgress).toBeUndefined();
+    expect(copy.dailyHistory).toBeUndefined();
+    expect(copy.dailyChapterHistory).toBeUndefined();
   });
 
   it('счётчик версий равен реально скопированной цепочке', () => {

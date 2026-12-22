@@ -17,10 +17,14 @@ const EXTENSIONS: Record<string, SourceFormat> = {
   fb2: 'fb2',
   epub: 'epub',
   docx: 'docx',
+  doc: 'doc',
+  odt: 'odt',
+  pdf: 'pdf',
 };
 
 /** `accept` для `<input type="file">` — один источник с `EXTENSIONS`. */
-export const IMPORT_ACCEPT = '.md,.markdown,.txt,.text,.html,.htm,.xhtml,.fb2,.epub,.docx';
+export const IMPORT_ACCEPT =
+  '.md,.markdown,.txt,.text,.html,.htm,.xhtml,.fb2,.epub,.docx,.doc,.odt,.pdf';
 
 /** Расширение файла в нижнем регистре (без точки) или пустая строка. */
 function fileExtension(fileName: string): string {
@@ -42,6 +46,7 @@ export function detectFormat(fileName: string, head = ''): SourceFormat | null {
   if (sample.startsWith('pk')) return null;
   if (sample.includes('<fictionbook')) return 'fb2';
   if (sample.includes('<html') || sample.includes('<!doctype html')) return 'html';
+  if (sample.startsWith('%PDF')) return 'pdf';
   if (sample.trim().length > 0) return 'txt';
   return null;
 }
@@ -53,7 +58,9 @@ export function detectFormat(fileName: string, head = ''): SourceFormat | null {
  */
 export async function detectZipFormat(buffer: ArrayBuffer): Promise<SourceFormat | null> {
   const archive = await readZip(buffer).catch(() => null);
-  if (!archive?.has('[Content_Types].xml')) return null;
+  if (!archive) return null;
+  if (archive.has('content.xml') && !archive.has('[Content_Types].xml')) return 'odt';
+  if (!archive.has('[Content_Types].xml')) return null;
   const contentTypes = await archive.readText('[Content_Types].xml').catch(() => '');
   return contentTypes.includes('wordprocessingml') ? 'docx' : null;
 }

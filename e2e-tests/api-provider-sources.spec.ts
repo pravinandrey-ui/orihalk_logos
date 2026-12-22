@@ -27,8 +27,11 @@ const BOOK: BookFixture = {
 };
 
 async function openApiSettings(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Меню книги и настроек' }).click();
-  await page.getByRole('menuitem', { name: /Ключи и модели API/ }).click();
+  // Подключение ИИ живёт в «Настройках → Подключение», а не в меню профиля.
+  await page.getByTestId('app-tab-settings').click();
+  await expect(page.getByTestId('settings-nav-service')).toBeVisible({ timeout: 20_000 });
+  await page.getByTestId('settings-nav-service').click();
+  await page.getByTestId('settings-open-api').click();
   await expect(
     page.getByRole('heading', { name: 'Ключи и модели API' })
   ).toBeVisible();

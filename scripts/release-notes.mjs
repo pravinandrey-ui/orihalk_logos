@@ -43,7 +43,7 @@ if (args.includes('--check')) {
   if (head !== version) {
     console.error(
       `CHANGELOG.md рассинхронизирован: голова ${head ?? '—'}, APP_VERSION ${version}. ` +
-        'Запустите `npm run release:notes -- --changelog`.'
+        'Запустите `pnpm run release:notes -- --changelog`.'
     );
     process.exit(1);
   }
@@ -55,7 +55,7 @@ if (args.includes('--check')) {
 const requested = args.find(arg => /^\d+\.\d+\.\d+$/.test(arg)) ?? version;
 const release = releases.find(item => item.version === requested);
 if (!release) {
-  console.error(`Релиз ${requested} не найден в src/data/appReleases.ts.`);
+  console.error(`Релиз ${requested} не найден в src/data/appReleaseHistory.ts.`);
   process.exit(1);
 }
 

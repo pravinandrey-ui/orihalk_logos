@@ -180,7 +180,7 @@ describe('chatWindows: профиль встроенного чата', () => {
     expect((ua[0].params.userAgentMetadata as { platform: string }).platform).toBe('macOS');
     expect((ua[0].params.userAgentMetadata as { brands: Array<{ brand: string }> }).brands).toContainEqual({
       brand: 'Microsoft Edge',
-      version: '153',
+      version: '131',
     });
     expect(command('Emulation.setLocaleOverride')[0].params).toEqual({ locale: 'ru-RU' });
     expect(command('Emulation.setTimezoneOverride')[0].params).toEqual({

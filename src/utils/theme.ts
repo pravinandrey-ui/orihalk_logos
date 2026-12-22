@@ -2,10 +2,19 @@ import { getString, readVersioned } from './localStore';
 import { STORAGE_KEYS } from './storageKeys';
 import { THEME_SCHEMA_VERSION } from './storageMigrations';
 
-export type Theme = 'light' | 'dark' | 'depth';
+export type Theme = 'light' | 'paper' | 'contrast' | 'dark' | 'slate' | 'depth';
 
-function isTheme(value: unknown): value is Theme {
-  return value === 'light' || value === 'dark' || value === 'depth';
+export const THEMES: readonly Theme[] = [
+  'light',
+  'paper',
+  'contrast',
+  'dark',
+  'slate',
+  'depth',
+];
+
+export function isTheme(value: unknown): value is Theme {
+  return typeof value === 'string' && (THEMES as readonly string[]).includes(value);
 }
 
 /**
@@ -18,9 +27,10 @@ function isTheme(value: unknown): value is Theme {
 export function applyTheme(theme: Theme): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
-  const dark = theme === 'dark' || theme === 'depth';
+  const dark = theme === 'dark' || theme === 'slate' || theme === 'depth';
   root.classList.toggle('dark', dark);
   root.style.colorScheme = dark ? 'dark' : 'light';
+  root.setAttribute('data-theme', theme);
   root.setAttribute('data-interface-variant', theme === 'depth' ? 'depth' : 'classic');
 }
 

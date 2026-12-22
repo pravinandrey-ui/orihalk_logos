@@ -30,6 +30,7 @@ import { resetBookImportDraft, useBookImportStore } from '../../../stores/useBoo
 import type { ImportedBookMeta } from '../../../types/bookImport';
 import { useBookStore } from '../../../stores/useBookStore';
 import { useSettingsStore } from '../../../stores/useSettingsStore';
+import { useInterfaceMode } from '../../../hooks/useInterfaceMode';
 import { parseManuscriptFile } from '../../../utils/manuscriptImport';
 import { BookImportError } from '../../../utils/bookImport/limits';
 import { reportError } from '../../../utils/errorReporter';
@@ -81,6 +82,12 @@ export const BookImportSession: React.FC<BookImportSessionProps> = ({
   onOpenBook,
 }) => {
   const state = useBookImportStore();
+  // Действия стора стабильны: эффекты открытия не должны перезапускаться на
+  // каждое изменение черновика.
+  const setImportChannel = useBookImportStore(s => s.setChannel);
+  const setImportMode = useBookImportStore(s => s.setMode);
+  const setImportStyleHints = useBookImportStore(s => s.setStyleHints);
+  const { showAi } = useInterfaceMode();
   const applyImportedBook = useBookStore(store => store.applyImportedBook);
   const createdSource = useBookStore(store => store.currentBook?.importSource ?? null);
   // Записанная книга для регистрации жанра и манеры в Библиотеке: жанр и
@@ -113,8 +120,14 @@ export const BookImportSession: React.FC<BookImportSessionProps> = ({
   useEffect(() => {
     if (!open) return;
     const prefs = getBookImportPrefs();
-    state.setChannel(resolveBookImportChannel(prefs.channel, hasKey, getSessionChannel()));
-    state.setMode(prefs.mode);
+    // Без ИИ импорт работает только детерминированным каналом «Без ИИ»:
+    // сессионный/сохранённый api или внешний чат здесь не предлагаются.
+    setImportChannel(
+      showAi
+        ? resolveBookImportChannel(prefs.channel, hasKey, getSessionChannel())
+        : 'heuristic'
+    );
+    setImportMode(prefs.mode);
     setFile(null);
     setParseError(null);
     setCreateError(null);
@@ -122,8 +135,17 @@ export const BookImportSession: React.FC<BookImportSessionProps> = ({
     setPendingEncoding(false);
     setResumeDraft(useBookImportStore.getState().manuscript ? null : loadDraft());
     setManualMeta(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, hasKey]);
+  }, [open, hasKey, showAi, setImportChannel, setImportMode]);
+
+  // Восстановленный черновик мог прийти с каналом api/external — без ИИ такой
+  // канал не запускаем, независимо от того, откуда он взялся (память, сессия,
+  // старый черновик). `resolveBookImportChannel` сам по себе api не форсит, но
+  // уважает сохранённый выбор, поэтому здесь его явно перекрываем.
+  useEffect(() => {
+    if (!showAi && useBookImportStore.getState().channel !== 'heuristic') {
+      useBookImportStore.getState().setChannel('heuristic');
+    }
+  }, [showAi, state.channel]);
 
   const plan = useMemo(
     () => planImportWindows(state.chapters, state.mode),
@@ -163,16 +185,33 @@ export const BookImportSession: React.FC<BookImportSessionProps> = ({
   useEffect(() => {
     if (!open || state.step !== 'style' || state.styleHints) return;
     if (state.chapters.length === 0) return;
-    state.setStyleHints(deriveStyleHints({ chapters: state.chapters, genre, kind }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, state.step, state.styleHints, state.chapters, genre, kind]);
+    setImportStyleHints(deriveStyleHints({ chapters: state.chapters, genre, kind }));
+  }, [open, state.step, state.styleHints, state.chapters, genre, kind, setImportStyleHints]);
 
-  const external = useMemo(
-    () => externalPromptForStage(),
-    // Промпт пересобирается при смене канала, набора или результатов.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state.channel, state.results, state.meta, state.chapters, state.mode, state.activeWindow]
+  const promptState = useMemo(
+    () => ({
+      channel: state.channel,
+      windows: state.windows,
+      results: state.results,
+      meta: state.meta,
+      chapters: state.chapters,
+      mode: state.mode,
+      manuscript: state.manuscript,
+      activeWindow: state.activeWindow,
+    }),
+    [
+      state.channel,
+      state.windows,
+      state.results,
+      state.meta,
+      state.chapters,
+      state.mode,
+      state.manuscript,
+      state.activeWindow,
+    ]
   );
+  // Промпт пересобирается при смене канала, набора или результатов.
+  const external = useMemo(() => externalPromptForStage(promptState), [promptState]);
 
   const runParse = useCallback(
     async (chosen: string, keepOnSuspect: boolean) => {
@@ -362,7 +401,7 @@ export const BookImportSession: React.FC<BookImportSessionProps> = ({
       onOpenChange={handleOpenChange}
       size="4xl"
       icon={<BookOpen className="h-5 w-5" />}
-      title="Импорт книги из файла"
+      title="Загрузить рукопись"
       description="Сторонняя рукопись → главы → стиль → анализ → книга в вашей библиотеке; Библия — если анализ её собрал"
       // На шаге «Анализ» тело не скроллится: прокрутка живёт в колонках шага
       // (у списка наборов и у панели — своя). Иначе прокрутка была бы в
@@ -440,6 +479,7 @@ export const BookImportSession: React.FC<BookImportSessionProps> = ({
           mode={state.mode}
           channel={state.channel}
           hasKey={hasKey}
+          showAi={showAi}
           plan={plan}
           analyzedWindows={state.results.length}
           positionRef={state.scroll}
@@ -471,7 +511,9 @@ export const BookImportSession: React.FC<BookImportSessionProps> = ({
         <StyleStep
           hints={state.styleHints}
           genre={genre}
-          hasKey={hasKey}
+          // Без ИИ строка «Ключа API нет…» не нужна: наблюдения и так считаются
+          // по тексту. `hasKey` здесь — только emulate presence, ничего не вызывает.
+          hasKey={showAi ? hasKey : true}
           onChange={state.patchStyleHints}
         />
       )}

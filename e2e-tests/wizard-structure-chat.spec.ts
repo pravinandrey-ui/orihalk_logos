@@ -34,7 +34,9 @@ const OUTLINE_JSON = JSON.stringify(
 async function openWizard(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Книги', exact: true }).click();
   await page.getByRole('button', { name: 'Создать книгу', exact: true }).click();
-  await expect(page.getByRole('button', { name: /Шаг 1 из 4/ })).toBeVisible();
+  await page.getByTestId('create-book-mode-wizard').click();
+  await page.getByTestId('create-book-open-wizard').click();
+  await expect(page.getByTestId('wizard-title-input')).toBeVisible();
 }
 
 test('структура книги из внешнего чата разбирается в мастере и создаёт главы', async ({
@@ -56,6 +58,7 @@ test('структура книги из внешнего чата разбир�
 
   await gotoApp(page);
   await openWizard(page);
+  await page.getByTestId('wizard-mode-ai').click();
 
   await page.getByTestId('wizard-title-input').fill('Пепел и звёзды');
   await page.getByRole('button', { name: 'Далее' }).click();

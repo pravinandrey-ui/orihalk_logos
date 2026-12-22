@@ -3,6 +3,7 @@ import {
   DEFAULT_WIZARD_MODE,
   FULL_STORY_STEPS,
   WIZARD_MODES,
+  availableWizardModes,
   modeToSteps,
   stepsForKind,
   stepsToMode,
@@ -19,7 +20,7 @@ describe('режимы мастера', () => {
   it('три режима названы по плану, рекомендован авторский', () => {
     expect(WIZARD_MODES.map(mode => mode.label)).toEqual([
       'Я пишу сам',
-      'Мне помогают',
+      'Мне помогает ИИ',
       'ИИ пишет',
     ]);
     expect(WIZARD_MODES.find(mode => mode.id === 'self')?.recommended).toBe(true);
@@ -55,7 +56,7 @@ describe('режимы мастера', () => {
     expect(modeToSteps('ai')).toEqual(FULL_STORY_STEPS);
   });
 
-  it('явные режимы «Мне помогают» и «Я пишу сам» не меняются', () => {
+  it('явные режимы «Мне помогает ИИ» и «Я пишу сам» не меняются', () => {
     expect(modeToSteps('assist')).toEqual(['plan', 'critique', 'revision', 'world']);
     expect(modeToSteps('self')).toEqual(['world']);
   });
@@ -80,6 +81,18 @@ describe('stepsForKind', () => {
       expect(stepsForKind(kind, 'assist')).toEqual(modeToSteps('assist'));
       expect(stepsForKind(kind, 'self')).toEqual(['world']);
     }
+  });
+});
+
+describe('availableWizardModes', () => {
+  it('с ИИ предлагает все три режима, без ИИ — только авторский', () => {
+    expect(availableWizardModes(true)).toEqual(WIZARD_MODES);
+    expect(availableWizardModes(false).map(mode => mode.id)).toEqual([DEFAULT_WIZARD_MODE]);
+  });
+
+  it('не меняет полный реестр режимов', () => {
+    availableWizardModes(false);
+    expect(WIZARD_MODES).toHaveLength(3);
   });
 });
 

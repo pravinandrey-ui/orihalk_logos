@@ -30,6 +30,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -284,12 +285,44 @@ export function formatEnvironmentSummary(info) {
   return lines.join('\n');
 }
 
+/**
+ * Shell-обёртка для пользовательской установки Electron на Linux.
+ *
+ * В `~/.local/opt` распакованный `chrome-sandbox` принадлежит пользователю, а
+ * Electron требует setuid-root helper (владелец 0, режим 4755) и без него
+ * падает с FATAL `setuid_sandbox_host.cc`. В такой установке добавляем
+ * `--no-sandbox`; если же системный пакет или ручная настройка сделали helper
+ * правильным, запускаем как обычно — без отключения sandbox.
+ */
+export function buildLinuxWrapper(binaryPath, options = {}) {
+  const escaped = String(binaryPath).replace(/"/g, '\\"');
+  const body = options.forceNoSandbox
+    ? `exec "${escaped}" --no-sandbox "$@"`
+    : [
+        `BIN="${escaped}"`,
+        'SANDBOX="$(dirname "$BIN")/chrome-sandbox"',
+        'if [ -f "$SANDBOX" ]; then',
+        "  SANDBOX_STATE=\"$(stat -c '%u %a' \"$SANDBOX\" 2>/dev/null || true)\"",
+        '  if [ "$SANDBOX_STATE" != "0 4755" ]; then',
+        '    exec "$BIN" --no-sandbox "$@"',
+        '  fi',
+        'fi',
+        'exec "$BIN" "$@"',
+      ].join('\n');
+  return `#!/usr/bin/env sh\n${body}\n`;
+}
+
 export function buildDesktopEntry({ execPath, icon = DESKTOP_ID, name = APP_NAME }) {
-  const quoted = `"${String(execPath).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+  const raw = String(execPath);
+  // Кавычки — только когда путь этого требует: простой путь без пробелов
+  // читается одинаково всеми меню приложений (GNOME, KDE, Xfce).
+  const executable = /[\s"\\]/.test(raw)
+    ? `"${raw.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+    : raw;
   return [
     '[Desktop Entry]',
     `Name=${name}`,
-    `Exec=${quoted} %U`,
+    `Exec=${executable} %U`,
     'Terminal=false',
     'Type=Application',
     `Icon=${icon}`,
@@ -353,7 +386,18 @@ export function installLinuxDebForUser(debPath, home = os.homedir(), options = {
 
     const binaryName = options.binaryName || DESKTOP_ID;
     const binaryPath = path.join(targetDir, binaryName);
-    if (existsSync(binaryPath)) chmodSync(binaryPath, 0o755);
+    const realBinaryPath = path.join(targetDir, `${binaryName}.bin`);
+    if (existsSync(binaryPath)) {
+      // Сам Electron-бинарник убираем за обёртку: тогда запуск по прежнему
+      // пути из закэшированного меню приложений тоже получает --no-sandbox,
+      // когда chrome-sandbox не setuid-root.
+      renameSync(binaryPath, realBinaryPath);
+      chmodSync(realBinaryPath, 0o755);
+      writeFileSync(binaryPath, buildLinuxWrapper(realBinaryPath), {
+        encoding: 'utf8',
+        mode: 0o755,
+      });
+    }
 
     const icons = findIconFiles(temp);
     const iconRoot = path.join(home, '.local', 'share', 'icons', 'hicolor');
@@ -365,16 +409,12 @@ export function installLinuxDebForUser(debPath, home = os.homedir(), options = {
     const appsDir = path.join(home, '.local', 'share', 'applications');
     mkdirSync(appsDir, { recursive: true });
     const desktopPath = path.join(appsDir, `${DESKTOP_ID}.desktop`);
-    writeFileSync(desktopPath, buildDesktopEntry({ execPath: binaryPath }), 'utf8');
-
     const binDir = path.join(home, '.local', 'bin');
     mkdirSync(binDir, { recursive: true });
     const wrapperPath = path.join(binDir, DESKTOP_ID);
-    writeFileSync(
-      wrapperPath,
-      `#!/usr/bin/env sh\nexec "${binaryPath}" "$@"\n`,
-      { encoding: 'utf8', mode: 0o755 }
-    );
+    const launchTarget = existsSync(realBinaryPath) ? realBinaryPath : binaryPath;
+    writeFileSync(wrapperPath, buildLinuxWrapper(launchTarget), { encoding: 'utf8', mode: 0o755 });
+    writeFileSync(desktopPath, buildDesktopEntry({ execPath: binaryPath }), 'utf8');
 
     // Необязательные обновления кэшей меню и иконок: отсутствие утилит не ошибка.
     run('update-desktop-database', [appsDir]);
@@ -401,10 +441,18 @@ export function installLinuxAppImageForUser(appImagePath, home = os.homedir()) {
   const target = path.join(targetDir, `${DESKTOP_ID}.AppImage`);
   cpSync(appImagePath, target);
   chmodSync(target, 0o755);
+  const binDir = path.join(home, '.local', 'bin');
+  mkdirSync(binDir, { recursive: true });
+  const wrapperPath = path.join(binDir, DESKTOP_ID);
+  writeFileSync(
+    wrapperPath,
+    buildLinuxWrapper(target, { forceNoSandbox: true }),
+    { encoding: 'utf8', mode: 0o755 }
+  );
   const appsDir = path.join(home, '.local', 'share', 'applications');
   mkdirSync(appsDir, { recursive: true });
   const desktopPath = path.join(appsDir, `${DESKTOP_ID}.desktop`);
-  writeFileSync(desktopPath, buildDesktopEntry({ execPath: target }), 'utf8');
+  writeFileSync(desktopPath, buildDesktopEntry({ execPath: wrapperPath }), 'utf8');
   const iconSource = path.join(ROOT, 'public', 'icon-512.png');
   if (existsSync(iconSource)) {
     const iconDir = path.join(home, '.local', 'share', 'icons', 'hicolor', '512x512', 'apps');
@@ -412,7 +460,7 @@ export function installLinuxAppImageForUser(appImagePath, home = os.homedir()) {
     cpSync(iconSource, path.join(iconDir, `${DESKTOP_ID}.png`));
   }
   run('update-desktop-database', [appsDir]);
-  return { targetDir, binaryPath: target, desktopPath, valid: true, validation: '' };
+  return { targetDir, binaryPath: target, desktopPath, wrapperPath, valid: true, validation: '' };
 }
 
 function packageVersion() {

@@ -145,11 +145,11 @@ test('бейдж называет причину открытой главы, а
   expect(chipBox!.height).toBe(28);
 });
 
-test('клик по бейджу открывает «Причины», а не скрытую Аналитику', async ({ page }) => {
+test('клик по бейджу открывает «Причины уведомлений», а не скрытую Аналитику', async ({ page }) => {
   await seedBook(page, BOOK);
   await gotoApp(page);
 
-  // Причины открываются диалогом поверх зоны письма; полный раздел «Аналитика»
+  // Причины уведомлений открываются диалогом поверх зоны письма; полный раздел «Аналитика»
   // доступен всегда и открывается из подвала диалога.
   await page.getByTestId('workspace-issues-badge').click();
 
@@ -257,7 +257,8 @@ test('тумблер книги в «Настройках → Интерфейс
 
   await expect(page.getByTestId('workspace-issues-badge')).toBeVisible();
 
-  await page.getByRole('navigation').getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
+  await page.getByTestId('settings-interface-tab-notify').click();
   await expect(page.getByTestId('issue-notify-settings')).toBeVisible();
 
   const bookToggle = page.getByTestId('issue-notify-book-toggle');
@@ -266,16 +267,17 @@ test('тумблер книги в «Настройках → Интерфейс
 
   await page
     .getByRole('navigation')
-    .getByRole('button', { name: 'Написание', exact: true })
+    .getByRole('button', { name: 'Текст', exact: true })
     .click();
   await expect(page.getByTestId('workspace-issues-badge')).toHaveCount(0);
 
   // Обратно: скрывал именно тумблер книги, а не пропавшие причины.
-  await page.getByRole('navigation').getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
+  await page.getByTestId('settings-interface-tab-notify').click();
   await page.getByTestId('issue-notify-book-toggle').click();
   await page
     .getByRole('navigation')
-    .getByRole('button', { name: 'Написание', exact: true })
+    .getByRole('button', { name: 'Текст', exact: true })
     .click();
   await expect(page.getByTestId('workspace-issues-badge')).toBeVisible();
 });

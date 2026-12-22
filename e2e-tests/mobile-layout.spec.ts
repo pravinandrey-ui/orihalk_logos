@@ -27,7 +27,7 @@ test('на 390×844 работают нижние вкладки, листы и 
   const header = await page.getByTestId('app-header').boundingBox();
   expect(header, 'шапка должна быть видна').not.toBeNull();
   expect(header!.height).toBeLessThanOrEqual(56);
-  await expect(page.getByTestId('app-nav-compact')).toBeHidden();
+  await expect(page.getByTestId('app-nav-compact')).toHaveCount(0);
 
   const bar = await page.getByTestId('action-bar').boundingBox();
   expect(bar, 'строка действий должна быть видна').not.toBeNull();
@@ -284,70 +284,44 @@ test('на 360×640 телефонная раскладка держится б�
   expect(bar, 'строка действий должна быть видна').not.toBeNull();
   expect(Math.round(bar!.height)).toBe(48);
 
-  // Панель форматирования на телефоне — пилюля в углу текста, а не колонка слева.
-  await expect(page.getByTestId('format-rail-dock')).toBeVisible();
+  // Панель форматирования на телефоне — верхняя строка над текстом.
+  await expect(page.getByTestId('format-toolbar')).toBeVisible();
 
   await expectNoHorizontalScroll(page);
 });
 
 /**
- * Телефон: инструменты форматирования — плавающая пилюля, а не полоса на всю
- * ширину. Проверяем то, что легко сломать: пилюля раскрывается сразу во весь
- * набор марок (второго шага «ещё» нет), переключатель `#` стоит справа и на
- * одном месте, а сама пилюля **не отнимает строку у текста**.
+ * Телефон: инструменты форматирования — верхняя панель над текстом, как в
+ * офисных приложениях. Кнопки переносятся на следующую строку, поэтому ни одна
+ * вставка не прячется за краем, а страница остаётся без бокового скролла.
  */
-test('на 390×844 форматирование — плавающая пилюля с полным набором марок', async ({ page }) => {
+test('на 390×844 форматирование — верхняя панель с переносом кнопок', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await seedBook(page, BOOK);
   await gotoApp(page);
 
-  const pill = page.getByTestId('format-rail-dock');
-  await expect(pill).toBeVisible();
-  // В покое — одна кнопка `#`: марки не занимают места.
-  await expect(page.getByTestId('editor-format-bold')).toHaveCount(0);
+  const toolbar = page.getByTestId('format-toolbar');
+  await expect(toolbar).toBeVisible();
+  await expect(toolbar).toHaveAttribute('data-orientation', 'top');
+  await expect(page.getByTestId('format-rail-toggle')).toHaveCount(0);
+  await expect(page.getByTestId('format-rail-dock')).toHaveCount(0);
+  await expect(page.getByTestId('format-rail')).toHaveCount(0);
 
-  const toggleBefore = await page.getByTestId('format-rail-toggle').boundingBox();
-  await page.getByTestId('format-rail-toggle').click();
-  await expect(page.getByTestId('format-rail')).toHaveAttribute('data-orientation', 'pill');
-
-  // Раскрытая пилюля показывает весь реестр марок одним рядом: второго шага
-  // «ещё» больше нет — лист с полным списком отнимал экран и требовал двух
-  // решений вместо одного.
   const marks = ['bold', 'italic', 'underline', 'quote', 'system'];
   for (const mark of marks) {
     await expect(page.getByTestId(`editor-format-${mark}`)).toBeVisible();
   }
-  await expect(page.getByTestId('format-pill-more')).toHaveCount(0);
-  await expect(page.getByTestId('format-more-sheet')).toHaveCount(0);
+  await expect(page.getByTestId('editor-add-note')).toBeVisible();
 
-  // Переключатель `#` при раскрытии не двигается: марки «наезжают» слева,
-  // поэтому «открыть/закрыть» — одна точка на экране, а не две.
-  const toggleAfter = await page.getByTestId('format-rail-toggle').boundingBox();
-  expect(toggleBefore, 'переключатель должен быть виден до раскрытия').not.toBeNull();
-  expect(toggleAfter, 'переключатель должен остаться видимым').not.toBeNull();
-  expect(Math.abs(toggleAfter!.x - toggleBefore!.x)).toBeLessThanOrEqual(1);
-  expect(Math.abs(toggleAfter!.y - toggleBefore!.y)).toBeLessThanOrEqual(1);
-
-  // И стоит справа от марок: набор растёт влево, под ним.
-  for (const mark of marks) {
-    const markBox = await page.getByTestId(`editor-format-${mark}`).boundingBox();
-    expect(markBox, `марка ${mark} должна быть видна`).not.toBeNull();
-    expect(markBox!.x).toBeLessThan(toggleAfter!.x);
-  }
-
-  // Пилюля не занимает отдельную строку: она внутри рамки текста, а у рамки
-  // есть нижний отступ не меньше её высоты — последние строки не уезжают под неё.
-  const pillBox = await pill.boundingBox();
+  const toolbarBox = await toolbar.boundingBox();
   const frameBox = await page.getByTestId('chapter-text-frame').boundingBox();
-  expect(pillBox, 'пилюля должна быть видна').not.toBeNull();
+  expect(toolbarBox, 'панель должна быть видна').not.toBeNull();
   expect(frameBox, 'рамка текста должна быть видна').not.toBeNull();
-  expect(pillBox!.y + pillBox!.height).toBeLessThanOrEqual(frameBox!.y + frameBox!.height + 1);
-  expect(pillBox!.x + pillBox!.width).toBeLessThanOrEqual(frameBox!.x + frameBox!.width + 1);
+  expect(toolbarBox!.y + toolbarBox!.height).toBeLessThanOrEqual(frameBox!.y + 1);
+  expect(toolbarBox!.width).toBeLessThanOrEqual(390);
 
-  const paddingBottom = await page
-    .getByTestId('chapter-text-frame')
-    .evaluate(element => parseFloat(window.getComputedStyle(element).paddingBottom));
-  expect(paddingBottom).toBeGreaterThanOrEqual(pillBox!.height);
+  await expect(page.getByTestId('editor-insert-image')).toBeVisible();
+  await expect(page.getByTestId('editor-epigraph')).toBeVisible();
 
   await expectNoHorizontalScroll(page);
 });
@@ -438,80 +412,75 @@ test('на 768×1024 остаётся полная раскладка: вкла�
 
   await expect(page.locator('html')).toHaveAttribute('data-density', 'full');
   await expect(page.getByTestId('mobile-tab-bar')).toHaveCount(0);
-  await expect(page.getByTestId('app-nav-compact')).toBeVisible();
+  // Вкладки остаются в одной строке шапки — без второй строки-уровня.
+  await expect(page.getByTestId('app-nav-desktop')).toBeVisible();
+  await expect(page.getByTestId('app-nav-compact')).toHaveCount(0);
+  await expect(page.getByTestId('header-book-title')).toBeVisible();
+  const headerBox = await page.getByTestId('app-header').boundingBox();
+  expect(headerBox).not.toBeNull();
+  expect(headerBox!.height).toBeLessThanOrEqual(56);
   // Меню глав на планшете живёт в шапке — нижних вкладок там нет.
   await expect(page.getByRole('button', { name: 'Открыть структуру книги' })).toBeVisible();
 });
 
 /**
- * Планшет 768–1023: плотность «full», но колонки `#` быть не должно — решение
- * принимает ширина, а не плотность. Иначе рейл 36px плюс спейсер 36px отбирали у
- * строки текста 72px, хотя места на колонку там нет.
+ * Планшет и десктоп: верхняя панель над текстом, никакого рейла `#` и
+ * плавающей пилюли больше нет.
  */
-test('на 768×1024 колонки «#» нет — форматирование живёт в пилюле', async ({ page }) => {
+test('на 768×1024 верхняя панель над текстом, без рейла `#` и пилюли', async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 1024 });
   await seedBook(page, BOOK);
   await gotoApp(page);
 
   await expect(page.locator('html')).toHaveAttribute('data-density', 'full');
+  const toolbar = page.getByTestId('format-toolbar');
+  await expect(toolbar).toBeVisible();
+  await expect(toolbar).toHaveAttribute('data-orientation', 'top');
+  await expect(page.getByTestId('format-rail')).toHaveCount(0);
+  await expect(page.getByTestId('format-rail-dock')).toHaveCount(0);
 
-  // Ровно один экземпляр инструментов и он — пилюля поверх текста.
-  await expect(page.getByTestId('format-rail')).toHaveCount(1);
-  await expect(page.getByTestId('format-rail')).toHaveAttribute('data-orientation', 'pill');
-  await expect(page.getByTestId('format-rail-dock')).toBeVisible();
-
-  // Пилюля внутри рамки текста, а не отдельной колонкой слева.
-  const pillBox = await page.getByTestId('format-rail-dock').boundingBox();
+  const toolbarBox = await toolbar.boundingBox();
   const frameBox = await page.getByTestId('chapter-text-frame').boundingBox();
-  expect(pillBox, 'пилюля должна быть видна').not.toBeNull();
+  expect(toolbarBox, 'панель должна быть видна').not.toBeNull();
   expect(frameBox, 'рамка текста должна быть видна').not.toBeNull();
-  expect(pillBox!.x).toBeGreaterThan(frameBox!.x + frameBox!.width / 2);
+  expect(toolbarBox!.y + toolbarBox!.height).toBeLessThanOrEqual(frameBox!.y + 1);
 });
 
-test('на 1440×900 колонка «#» есть, пилюли нет', async ({ page }) => {
+test('на 1440×900 инструменты правки — в верхней строке, рейла `#` нет', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedBook(page, BOOK);
   await gotoApp(page);
 
-  await expect(page.getByTestId('format-rail')).toHaveAttribute(
-    'data-orientation',
-    'vertical'
-  );
+  const toolbar = page.getByTestId('format-toolbar');
+  await expect(toolbar).toBeVisible();
+  await expect(toolbar).toHaveAttribute('data-variant', 'bar');
+  await expect(page.getByTestId('action-bar-editor-tools')).toBeVisible();
+  await expect(page.getByTestId('format-rail')).toHaveCount(0);
   await expect(page.getByTestId('format-rail-dock')).toHaveCount(0);
 });
 
 /**
- * Плавающий угол на планшете: FAB «Контекст» больше нет (вход в контекст —
- * вкладка «Мир» и иконка в шапке), а единственный плавающий элемент — пилюля
- * форматирования — стоит **над** нижней служебной строкой редактора.
- *
- * Правило «в правом нижнем углу не больше одного плавающего элемента» проверяет
- * `e2e-tests/floating-corners.spec.ts`; здесь — его причина: удалённая кнопка
- * накрывала «~5 мин. чтения».
+ * Плавающих элементов в углу больше нет: панель форматирования стоит сверху
+ * отдельной строкой и не перекрывает нижнюю служебную строку редактора.
  */
-test('на 768×1024 FAB «Контекст» нет, а пилюля не перекрывает нижнюю строку', async ({ page }) => {
+test('на 768×1024 FAB «Контекст» нет, панель не перекрывает нижнюю строку', async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 1024 });
   await seedBook(page, BOOK);
   await gotoApp(page);
 
-  // Второго входа в контекст в углу нет: угол занят одним элементом.
   await expect(page.getByTestId('context-fab')).toHaveCount(0);
+  await expect(page.getByTestId('format-rail-dock')).toHaveCount(0);
 
-  const pill = page.getByTestId('format-rail-dock');
+  const toolbar = page.getByTestId('format-toolbar');
   const metaRow = page.getByTestId('chapter-meta-row');
-  await expect(pill).toBeVisible();
+  await expect(toolbar).toBeVisible();
   await expect(metaRow).toBeVisible();
 
-  const pillBox = await pill.boundingBox();
+  const toolbarBox = await toolbar.boundingBox();
   const metaBox = await metaRow.boundingBox();
-  expect(pillBox, 'пилюля должна быть видна').not.toBeNull();
+  expect(toolbarBox, 'панель должна быть видна').not.toBeNull();
   expect(metaBox, 'нижняя строка должна быть видна').not.toBeNull();
-
-  // Пересечения нет ни по одной оси: пилюля целиком выше строки.
-  const verticalOverlap =
-    Math.min(pillBox!.y + pillBox!.height, metaBox!.y + metaBox!.height) -
-    Math.max(pillBox!.y, metaBox!.y);
-  expect(verticalOverlap).toBeLessThanOrEqual(0);
+  expect(toolbarBox!.y + toolbarBox!.height).toBeLessThanOrEqual(metaBox!.y + 1);
 });
 
 /**
@@ -551,10 +520,8 @@ for (const viewport of MATRIX_VIEWPORTS) {
 
     const header = await page.getByTestId('app-header').boundingBox();
     expect(header, 'шапка должна быть видна').not.toBeNull();
-    // На планшете (768–1023) под шапкой живёт вторая строка вкладок: это
-    // две служебные строки по 48px, а не «разъехавшаяся» шапка.
-    const maxHeaderHeight = viewport.width >= 768 && viewport.width < 1024 ? 96 : 56;
-    expect(header!.height).toBeLessThanOrEqual(maxHeaderHeight);
+    // Шапка всегда одна строка 48px — без второй строки вкладок под ней.
+    expect(header!.height).toBeLessThanOrEqual(56);
 
     const bar = await page.getByTestId('action-bar').boundingBox();
     expect(bar, 'строка действий должна быть видна').not.toBeNull();
@@ -562,15 +529,11 @@ for (const viewport of MATRIX_VIEWPORTS) {
 
     if (viewport.compact) {
       await expect(page.getByTestId('mobile-tab-bar')).toBeVisible();
-      await expect(page.getByTestId('app-nav-compact')).toBeHidden();
+      await expect(page.getByTestId('app-nav-compact')).toHaveCount(0);
     } else {
       await expect(page.getByTestId('mobile-tab-bar')).toHaveCount(0);
-      // На планшете вкладки во второй строке шапки, на ноутбуке — в первой.
-      if (viewport.width < 1024) {
-        await expect(page.getByTestId('app-nav-compact')).toBeVisible();
-      } else {
-        await expect(page.getByTestId('app-nav-desktop')).toBeVisible();
-      }
+      await expect(page.getByTestId('app-nav-desktop')).toBeVisible();
+      await expect(page.getByTestId('app-nav-compact')).toHaveCount(0);
     }
 
     await expectNoHorizontalScroll(page);

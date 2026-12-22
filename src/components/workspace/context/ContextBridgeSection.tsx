@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Compass, Plus } from 'lucide-react';
 import type { Chapter } from '../../../types/book';
 import { Button } from '../../ui/button';
@@ -40,13 +40,22 @@ export const ContextBridgeSection: React.FC<ContextBridgeSectionProps> = ({
     .sort()
     .join('|');
 
-  const bridge = useMemo(
-    () => bridgeCandidates(prevChapter, inWork),
-    // `inWork` — производная от `prevChapter.ideasInWork`; ключ сравниваем
-    // строкой, чтобы новый `Set` на каждый рендер не сбрасывал выбор.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [prevChapter.id, prevChapter.continuationSuggestions, inWorkKey]
-  );
+  // `inWork` — производная от `prevChapter.ideasInWork`; ключ сравниваем
+  // строкой, чтобы новый `Set` на каждый рендер не сбрасывал выбор. Кэш
+  // хранит тот же `bridge` по ключу главы, ориентиров и «в работе».
+  const bridgeKey = JSON.stringify([
+    prevChapter.id,
+    prevChapter.continuationSuggestions ?? null,
+    inWorkKey,
+  ]);
+  const bridgeCacheRef = useRef<{
+    key: string;
+    bridge: ReturnType<typeof bridgeCandidates>;
+  } | null>(null);
+  if (bridgeCacheRef.current?.key !== bridgeKey) {
+    bridgeCacheRef.current = { key: bridgeKey, bridge: bridgeCandidates(prevChapter, inWork) };
+  }
+  const bridge = bridgeCacheRef.current.bridge;
 
   /** Все ориентиры главы в исходном порядке: переданные показываем с бейджем. */
   const allIdeas = useMemo(
@@ -67,9 +76,8 @@ export const ContextBridgeSection: React.FC<ContextBridgeSectionProps> = ({
   // возвращается к «только то, что ещё не в работе». Итог не возвращаем: его
   // отметка — решение автора, а не следствие перегенерации паспорта.
   useEffect(() => {
-    setSelected(new Set(bridgeCandidates(prevChapter, inWork).ideas.map(ideaKey)));
+    setSelected(new Set(bridge.ideas.map(ideaKey)));
     setSummaryIncluded(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bridge]);
 
   const toggle = (text: string) => {
@@ -83,11 +91,12 @@ export const ContextBridgeSection: React.FC<ContextBridgeSectionProps> = ({
   };
 
   const chosen = allIdeas.filter(idea => selected.has(ideaKey(idea)));
-  const canCarry = chosen.length > 0 || (summaryIncluded && bridge.summaryAvailable);
+  const summaryFresh = Boolean(prevChapter.summary && !prevChapter.summaryStale);
+  const canCarry = chosen.length > 0 || (summaryIncluded && summaryFresh && bridge.summaryAvailable);
 
   const carry = () => {
     const parts: string[] = [];
-    if (summaryIncluded && bridge.summaryAvailable && prevChapter.summary) {
+    if (summaryIncluded && summaryFresh && bridge.summaryAvailable && prevChapter.summary) {
       parts.push(`Итог прошлой главы: ${normalizeMetaText(prevChapter.summary)}`);
     }
     if (chosen.length > 0) {
@@ -103,7 +112,7 @@ export const ContextBridgeSection: React.FC<ContextBridgeSectionProps> = ({
         Мостик из главы {prevChapter.number}
       </h3>
       <div className="space-y-2.5">
-        {prevChapter.summary && (
+        {prevChapter.summary && !prevChapter.summaryStale && (
           <label className="flex cursor-pointer items-start gap-2 rounded-lg border-l-4 border-l-primary bg-zinc-50 p-3 text-xs leading-relaxed text-zinc-600 dark:bg-zinc-800/40 dark:text-zinc-300">
             <Checkbox
               checked={summaryIncluded}
@@ -111,10 +120,15 @@ export const ContextBridgeSection: React.FC<ContextBridgeSectionProps> = ({
               className="mt-0.5 shrink-0"
             />
             <span className="min-w-0 break-words [overflow-wrap:anywhere]">
-              <span className="font-semibold text-zinc-800 dark:text-zinc-100">Итог прошлой сцены: </span>
+              <span className="font-semibold text-zinc-800 dark:text-zinc-100">Итог прошлой главы: </span>
               {normalizeMetaText(prevChapter.summary)}
             </span>
           </label>
+        )}
+        {prevChapter.summary && prevChapter.summaryStale && (
+          <p className="rounded-lg border border-warning/30 bg-warning/10 p-2.5 text-2xs leading-relaxed text-warning">
+            Итог главы {prevChapter.number} устарел после разделения — обновите его, чтобы переносить в план.
+          </p>
         )}
 
         {allIdeas.length > 0 && (

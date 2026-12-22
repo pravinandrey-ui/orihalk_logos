@@ -40,8 +40,9 @@ const BUILTIN_NAME = 'Полный';
 async function openPipelines(page: Page): Promise<void> {
   await page.setViewportSize({ width: 1440, height: 900 });
   await gotoApp(page);
-  await page.getByRole('navigation').getByRole('button', { name: 'Детали', exact: true }).click();
-  await page.getByRole('tab', { name: 'Пайплайны' }).click();
+  await page.getByTestId('app-tab-settings').click();
+  await page.getByTestId('settings-nav-advanced').click();
+  await page.getByRole('tab', { name: 'Сценарии работы' }).click();
   await expect(page.getByTestId('pipelines-builtin-badge')).toBeVisible({ timeout: 30_000 });
 }
 
@@ -109,7 +110,7 @@ test('«Открыть в «Агентах»» ведёт на вкладку «
   // Подпись обещает «Агенты» — туда и ведёт: раньше кнопка называлась
   // «Открыть в Мастерской», а открывала вкладку «Агенты».
   await page.getByTestId('pipeline-service-agents-open').click();
-  await expect(page.getByRole('tab', { name: 'Агенты' })).toHaveAttribute(
+  await expect(page.getByRole('tab', { name: 'Помощники' })).toHaveAttribute(
     'aria-selected',
     'true'
   );
@@ -158,8 +159,9 @@ test('«Создать свою копию» создаёт копию, пере
 
   // И переживает перезагрузку: после неё пресет виден в списке под новым именем.
   await gotoApp(page);
-  await page.getByRole('navigation').getByRole('button', { name: 'Детали', exact: true }).click();
-  await page.getByRole('tab', { name: 'Пайплайны' }).click();
+  await page.getByTestId('app-tab-settings').click();
+  await page.getByTestId('settings-nav-advanced').click();
+  await page.getByRole('tab', { name: 'Сценарии работы' }).click();
   await expect(page.getByRole('button').filter({ hasText: 'Моя копия контура' })).toBeVisible({
     timeout: 30_000,
   });

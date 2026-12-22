@@ -84,7 +84,8 @@ test('наведение строк Библиотеки не меняет вы�
   await seedBook(page, BOOK);
   await gotoApp(page);
 
-  await page.getByRole('navigation').getByRole('button', { name: 'Детали', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
+  await page.getByTestId('settings-nav-advanced').click();
   await page.getByRole('tab', { name: 'Библиотека' }).click();
   await page.getByRole('button', { name: /^Жанры/ }).click();
   await expect(page.getByTestId('library-genres-list')).toBeVisible({ timeout: 30_000 });

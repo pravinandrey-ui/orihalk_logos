@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useCallback, useId, useMemo, useState } from 'react';
 import { BookMarked, Check, Info, Plus, Wand2, X } from 'lucide-react';
 import { POPULAR_GENRES } from '../../data/genreCatalogue';
 import { GENRE_GROUPS } from '../../data/genreAliases';
@@ -68,11 +68,14 @@ export function GenrePickerDialog({
   // У поля «Свой жанр» был только placeholder — доступного имени у него не было.
   const customGenreId = useId();
 
-  const toItem = (genre: string): GenreItem => ({
-    id: genre,
-    label: genre,
-    hint: genreInfo(genre)?.description,
-  });
+  const toItem = useCallback(
+    (genre: string): GenreItem => ({
+      id: genre,
+      label: genre,
+      hint: genreInfo(genre)?.description,
+    }),
+    [genreInfo]
+  );
 
   const shelves = useMemo<CatalogShelf<GenreItem>[]>(
     () => [
@@ -89,9 +92,7 @@ export function GenrePickerDialog({
         testId: 'genre-dialog-tab-families',
       },
     ],
-    // `toItem` зависит только от справочника жанров.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [popularGenres, allGenres, genreInfo]
+    [popularGenres, allGenres, toItem]
   );
 
   // Панель описания показывает запись из полного списка: полка «Популярные» —

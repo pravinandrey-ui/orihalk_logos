@@ -13,7 +13,7 @@
  * промпты. Между записями ездят **оболочки** глав — тот же `Chapter` без
  * `content`/`contentHistory` (у оболочки есть `historyCount`).
  */
-import type { Book, Chapter, VersionSnapshot } from '../../types/book';
+import type { Book, Chapter, SceneVariant, VersionSnapshot } from '../../types/book';
 import type { EntitiesState } from '../../types/entities';
 import { materializeSnapshot } from '../chapterHistory';
 
@@ -24,7 +24,7 @@ import { materializeSnapshot } from '../chapterHistory';
  */
 type ChapterShell = Omit<
   Chapter,
-  'content' | 'contentHistory' | 'wordCount' | 'contentUpdatedAt'
+  'content' | 'contentHistory' | 'wordCount' | 'contentUpdatedAt' | 'sceneVariants'
 > & {
   /** Сколько срезов хранит журнал (полное число, не только загруженный хвост). */
   historyCount?: number;
@@ -40,6 +40,8 @@ export interface ChapterRecord {
   content: string;
   wordCount: number;
   contentUpdatedAt?: number;
+  /** Альтернативные варианты сцен: лежат в записи главы, а не в шапке книги. */
+  sceneVariants?: SceneVariant[][];
   historyTail: VersionSnapshot | null;
   snapshotCount: number;
 }
@@ -67,6 +69,7 @@ export function buildChapterShell(chapter: Chapter): ChapterShell {
     contentHistory,
     wordCount: _words,
     contentUpdatedAt: _updated,
+    sceneVariants: _variants,
     ...rest
   } = chapter;
   return { ...rest, historyCount: chapter.historyCount ?? contentHistory?.length ?? 0 };
@@ -86,6 +89,9 @@ export function buildChapterRecord(
     wordCount: chapter.wordCount ?? 0,
     ...(typeof chapter.contentUpdatedAt === 'number'
       ? { contentUpdatedAt: chapter.contentUpdatedAt }
+      : {}),
+    ...(chapter.sceneVariants && chapter.sceneVariants.length > 0
+      ? { sceneVariants: chapter.sceneVariants }
       : {}),
     historyTail: tail,
     snapshotCount: chapter.historyCount ?? chapter.contentHistory?.length ?? 0,
@@ -110,6 +116,7 @@ export function assembleBookFromRecords(
       ...(typeof record?.contentUpdatedAt === 'number'
         ? { contentUpdatedAt: record.contentUpdatedAt }
         : {}),
+      ...(record?.sceneVariants ? { sceneVariants: record.sceneVariants } : {}),
       ...(total > 0 ? { historyCount: total } : {}),
     } as Chapter;
   });

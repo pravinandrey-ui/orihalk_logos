@@ -9,6 +9,7 @@ import {
   type EditorSegment,
 } from '../../utils/editorMarkup';
 import { splitByMatches, type TextMatch } from '../../utils/textSearch';
+import type { TextSelection } from '../../utils/chapterScenes';
 import { resolveMarkShortcut, textAlignClass } from './rich/richTextUtils';
 
 /**
@@ -17,7 +18,7 @@ import { resolveMarkShortcut, textAlignClass } from './rich/richTextUtils';
  * размеры и отступы живут здесь, а не в двух местах.
  */
 export const EDITOR_TEXT_CLASS =
-  'whitespace-pre-wrap break-words p-0 font-serif text-base leading-[1.85] tracking-normal';
+  'manuscript-text whitespace-pre-wrap break-words p-0 tracking-normal';
 
 /**
  * Тон сегмента подсветки — только то, что не меняет метрики глифа: цвет, фон,
@@ -50,12 +51,16 @@ export interface MarkupEditorApi {
   focus: () => void;
   /** Текст текущего выделения (`''` — выделения нет): вход для метки стиля. */
   getSelectionText: () => string;
+  /** Выделение с точными смещениями в исходной разметке. */
+  getSelection: () => TextSelection;
   /** Выделить фрагмент по тексту — подсветка цитаты из правой панели. */
   focusQuote: (quote: string) => void;
   /** Вставить маркер иллюстрации отдельной строкой в позицию каретки. */
   insertImage: (assetId: string, caption: string) => void;
   /** Показать иллюстрацию: выделить её маркер в тексте. */
   focusImage: (assetId: string) => void;
+  /** Выделить весь текст главы. */
+  selectAll: () => void;
 }
 
 /** Вставка нового значения с нативным undo: `insertText`, иначе `setRangeText`. */
@@ -233,10 +238,23 @@ export const MarkupTextEditor: React.FC<MarkupTextEditorProps> = ({
     [syncScroll]
   );
 
+  const getSelection = useCallback((): TextSelection => {
+    const element = textareaRef.current;
+    if (!element) return { text: '' };
+    const rawStart = element.selectionStart ?? 0;
+    const rawEnd = element.selectionEnd ?? rawStart;
+    const raw = element.value.slice(rawStart, rawEnd);
+    const text = raw.trim();
+    if (!text) return { text: '' };
+    const leading = raw.length - raw.trimStart().length;
+    const start = rawStart + leading;
+    return { text, start, end: start + text.length };
+  }, []);
+
   /**
    * Выделение в `textarea` читается по индексам: у поля нет DOM-узлов текста,
    * поэтому `Range` и его прямоугольник недоступны — панель метки в этом режиме
-   * закреплена в углу рамки (`StyleMarkToolbar` → `docked`).
+   * выбирается в контекстном меню редактора.
    */
   const getSelectionText = useCallback(() => {
     const element = textareaRef.current;
@@ -295,20 +313,29 @@ export const MarkupTextEditor: React.FC<MarkupTextEditorProps> = ({
     }
   }, []);
 
+  const selectAll = useCallback(() => {
+    const element = textareaRef.current;
+    if (!element) return;
+    element.focus();
+    element.select();
+  }, []);
+
   useEffect(() => {
     if (!apiRef) return;
     apiRef.current = {
       applyMark,
       focus: () => textareaRef.current?.focus(),
       getSelectionText,
+      getSelection,
       focusQuote,
       insertImage,
       focusImage,
+      selectAll,
     };
     return () => {
       apiRef.current = null;
     };
-  }, [apiRef, applyMark, getSelectionText, focusQuote, insertImage, focusImage]);
+  }, [apiRef, applyMark, getSelectionText, getSelection, focusQuote, insertImage, focusImage, selectAll]);
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     const mark = resolveMarkShortcut(event);

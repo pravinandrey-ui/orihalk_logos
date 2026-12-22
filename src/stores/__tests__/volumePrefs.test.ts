@@ -8,35 +8,42 @@ describe('useVolumePrefsStore', () => {
     stubWebStorage();
   });
 
-  it('по умолчанию включены только слова', async () => {
+  it('по умолчанию показывает только авторские листы', async () => {
     const { useVolumePrefsStore } = await import('../useVolumePrefsStore');
 
-    expect(useVolumePrefsStore.getState().formats).toEqual(['words']);
+    expect(useVolumePrefsStore.getState().formats).toEqual(['authorSheets']);
   });
 
-  it('слова нельзя выключить', async () => {
+  it('не даёт выключить последний оставшийся счётчик', async () => {
+    const { useVolumePrefsStore } = await import('../useVolumePrefsStore');
+
+    useVolumePrefsStore.getState().setFormats(['authorSheets']);
+    useVolumePrefsStore.getState().toggleFormat('authorSheets');
+
+    expect(useVolumePrefsStore.getState().formats).toEqual(['authorSheets']);
+  });
+
+  it('включает и выключает счётчики в каноническом порядке', async () => {
     const { useVolumePrefsStore } = await import('../useVolumePrefsStore');
 
     useVolumePrefsStore.getState().toggleFormat('words');
-
-    expect(useVolumePrefsStore.getState().formats).toEqual(['words']);
-  });
-
-  it('включает и выключает дополнительные счётчики в каноническом порядке', async () => {
-    const { useVolumePrefsStore } = await import('../useVolumePrefsStore');
-
-    useVolumePrefsStore.getState().toggleFormat('authorSheets');
     useVolumePrefsStore.getState().toggleFormat('charsWithSpaces');
 
     expect(useVolumePrefsStore.getState().formats).toEqual([
-      'words',
-      'charsWithSpaces',
       'authorSheets',
+      'charsWithSpaces',
+      'words',
     ]);
 
-    useVolumePrefsStore.getState().toggleFormat('charsWithSpaces');
+    useVolumePrefsStore.getState().toggleFormat('authorSheets');
+    expect(useVolumePrefsStore.getState().formats).toEqual(['charsWithSpaces', 'words']);
 
-    expect(useVolumePrefsStore.getState().formats).toEqual(['words', 'authorSheets']);
+    useVolumePrefsStore.getState().toggleFormat('authorSheets');
+    expect(useVolumePrefsStore.getState().formats).toEqual([
+      'authorSheets',
+      'charsWithSpaces',
+      'words',
+    ]);
   });
 
   it('сохраняет выбор в хранилище и читает его при новой загрузке', async () => {
@@ -48,6 +55,6 @@ describe('useVolumePrefsStore', () => {
 
     vi.resetModules();
     const reloaded = await import('../useVolumePrefsStore');
-    expect(reloaded.useVolumePrefsStore.getState().formats).toEqual(['words', 'authorSheets']);
+    expect(reloaded.useVolumePrefsStore.getState().formats).toEqual(['authorSheets']);
   });
 });

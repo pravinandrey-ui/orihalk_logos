@@ -63,7 +63,7 @@ function folderStateText(
 ): string {
   const name = folderLabel ?? 'без имени';
   if (folderConflict) {
-    return `папка «${name}» — найдена более новая версия, файл не перезаписан: восстановите его вручную через «Импорт и экспорт»`;
+    return `папка «${name}» — найдена более новая версия, файл не перезаписан: восстановите его вручную через «Загрузить или сохранить»`;
   }
   if (needsPermission) return `папка «${name}» — нужно разрешение`;
   if (folderWritten === false) return `папка «${name}» — файл не записан`;
@@ -108,8 +108,8 @@ export function mirrorDiskLabel(input: MirrorDiskTextInput): MirrorDiskText {
   }
 
   const browserPart = lastSyncedAt
-    ? `в браузере (OPFS) записано в ${formatClockTime(lastSyncedAt)}`
-    : 'в браузере (OPFS) ещё не записано';
+    ? `в браузере записано в ${formatClockTime(lastSyncedAt)}`
+    : 'в браузере ещё не записано';
 
   // Папку можно выбрать не везде: в браузере без `showDirectoryPicker`, на
   // небезопасном адресе и внутри встроенного окна. Молчаливое отсутствие кнопки
@@ -120,7 +120,7 @@ export function mirrorDiskLabel(input: MirrorDiskTextInput): MirrorDiskText {
   // Разница важна: в первом случае автор ничего не выбирал, во втором — выбирал.
   const lostFolder = !hasFolder && Boolean(folderLabel);
   const folderPart = !canPickFolder
-    ? 'папка недоступна в этом окружении — выгрузите бэкап вручную: «Импорт и экспорт»'
+    ? 'папка недоступна в этом окружении — выгрузите бэкап вручную: «Загрузить или сохранить»'
     : hasFolder
       ? folderStateText(folderLabel, needsPermission, folderWritten, folderConflict)
       : lostFolder
@@ -158,7 +158,7 @@ export const FOLDER_NOT_REMEMBERED_TEXT =
  * выбора папки читался как «кнопка сломалась».
  */
 export const FOLDER_PICK_UNSUPPORTED_TEXT =
-  'Выбрать папку здесь нельзя: этот браузер не умеет выбирать каталог (или адрес не защищён). Копия в браузере продолжает работать — выгрузить рукопись можно вручную: «Импорт и экспорт».';
+  'Выбрать папку здесь нельзя: этот браузер не умеет выбирать каталог (или адрес не защищён). Копия в браузере продолжает работать — выгрузить рукопись можно вручную: «Загрузить или сохранить».';
 
 /**
  * Диалог папки не показался: браузер ответил `AbortError`, а автор ничего не

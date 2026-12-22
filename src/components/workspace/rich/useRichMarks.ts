@@ -322,26 +322,24 @@ function applyFootnoteToSelection(root: HTMLElement, selection: Selection): bool
 
   const note = doc.createElement('sup');
   note.className = 'footnote-ref';
-  note.textContent = `[^${number}]`;
+  note.setAttribute('data-footnote', String(number));
+  note.title = selected || `Сноска ${number}`;
+  note.textContent = String(number);
   range.insertNode(note);
 
   const line = doc.createElement('div');
-  line.className = 'footnote-line';
+  line.className = 'footnote-line hidden';
   line.setAttribute('contenteditable', 'false');
   line.textContent = formatFootnoteLine(number, selected);
   root.appendChild(line);
 
-  // Каретка — на текст сноски: автор сразу печатает пояснение. Если пояснение
-  // пришло из выделения, выделяем его, чтобы было видно, что именно уехало.
-  const target = line.firstChild;
-  if (target) {
-    const caret = doc.createRange();
-    const prefixLength = `[^${number}]: `.length;
-    caret.setStart(target, Math.min(prefixLength, (target.nodeValue ?? '').length));
-    caret.setEnd(target, (target.nodeValue ?? '').length);
-    selection.removeAllRanges();
-    selection.addRange(caret);
-  }
+  // Каретка остаётся в тексте сразу после метки: пояснение теперь правится
+  // в панели сносок справа/снизу, а не в скрытой строке определения.
+  const caret = doc.createRange();
+  caret.setStartAfter(note);
+  caret.collapse(true);
+  selection.removeAllRanges();
+  selection.addRange(caret);
   return true;
 }
 

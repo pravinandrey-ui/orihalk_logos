@@ -1,4 +1,4 @@
-import { keyInScope } from './recordKeys';
+import { decodeRecordKey, keyInScope } from './recordKeys';
 import type {
   RecordStoreApi,
   RecordStoreId,
@@ -30,11 +30,36 @@ export interface CacheWriteState {
   pending: number;
   /** Сброс уже снял очередь, но драйвер ещё не подтвердил запись. */
   flushing: boolean;
-  /** Ошибка последнего сброса (квота, недоступный диск) — для плашки предупреждения. */
+  /** Ошибка последнего сброса или записи конкретной книги (для плашки/индикатора). */
   error: unknown;
 }
 
 type Listener = () => void;
+
+interface PendingRecord {
+  store: RecordStoreId;
+  key: string;
+  value: string | null;
+  /** Владелец записи — по нему ошибка сброса не смешивается с чужими книгами. */
+  bookId: string;
+  /** Ревизия записи книги на момент постановки в очередь. */
+  revision: number;
+}
+
+interface PendingScope {
+  store: RecordStoreId;
+  scopeKey: string;
+  bookId: string;
+  revision: number;
+}
+
+interface BookWriteError {
+  error: unknown;
+  revision: number;
+}
+
+/** Ключ для ошибок вне конкретной книги (совместимость со старым API). */
+const GENERAL_WRITE_ERROR_KEY = '';
 
 const values = new Map<string, string>();
 /** Ожидающие записи: `null` — удаление ключа. */
@@ -47,9 +72,9 @@ const listeners = new Set<Listener>();
  */
 const recordValues = new Map<RecordStoreId, Map<string, string>>();
 /** Ожидающие записи: значение `null` — удаление ключа. */
-const recordPending = new Map<string, { store: RecordStoreId; key: string; value: string | null }>();
+const recordPending = new Map<string, PendingRecord>();
 /** Удаления областей (книг) — диапазон, а не перебор ключей в вызове. */
-const recordScopeRemovals = new Map<string, { store: RecordStoreId; scopeKey: string }>();
+const recordScopeRemovals = new Map<string, PendingScope>();
 /**
  * KV-ключи, которые нельзя удалять раньше, чем нормализованные записи книги
  * доедут до диска. Старый монолит — резервная копия: удалив его первым, мы при
@@ -75,10 +100,59 @@ let timerDeadline = 0;
 let firstDirtyAt: number | null = null;
 let lastError: unknown = null;
 let lastFlushAt: number | null = null;
+/** Ревизии записей по книге: растут на каждом `saveBookToStorage`. */
+const bookWriteRevisions = new Map<string, number>();
+/** Незакрытые ошибки записи по книге: чужие книги и пустой flush их не снимают. */
+const bookWriteErrors = new Map<string, BookWriteError>();
 /** Сколько раз подряд сброс упал — ограничивает авто-повторы, чтобы не крутить цикл. */
 let flushFailureCount = 0;
 /** Идёт запись в драйвер (подтверждения ещё нет): «Сохранено» пока рано. */
 let flushing = false;
+
+function bookIdOfRecordKey(key: string): string {
+  return decodeRecordKey(key)[0] || key;
+}
+
+function currentBookRevision(bookId: string): number {
+  return bookWriteRevisions.get(bookId) ?? 0;
+}
+
+/**
+ * Начать новую ревизию записи книги. Возвращает номер, с которым будут
+ * связаны поставленные в очередь записи и возможная ошибка этого сохранения.
+ */
+export function beginBookWrite(bookId: string): number {
+  const next = currentBookRevision(bookId) + 1;
+  bookWriteRevisions.set(bookId, next);
+  return next;
+}
+
+function setBookWriteError(bookId: string, error: unknown, revision: number): void {
+  if (error === null || error === undefined) return;
+  const existing = bookWriteErrors.get(bookId);
+  if (existing && existing.revision > revision) return;
+  if (existing && existing.error === error && existing.revision === revision) return;
+  bookWriteErrors.set(bookId, { error, revision });
+  notify();
+}
+
+/**
+ * Подтвердить запись книги: снять ошибку, только если она относится к этой же
+ * или более старой ревизии. Ошибка более новой версии остаётся.
+ */
+export function confirmBookWrite(bookId: string, upToRevision?: number): void {
+  const existing = bookWriteErrors.get(bookId);
+  if (!existing) return;
+  if (upToRevision !== undefined && existing.revision > upToRevision) return;
+  bookWriteErrors.delete(bookId);
+  notify();
+}
+
+function aggregateError(): unknown {
+  if (lastError !== null) return lastError;
+  for (const entry of bookWriteErrors.values()) return entry.error;
+  return null;
+}
 
 function notify(): void {
   for (const listener of [...listeners]) {
@@ -128,37 +202,42 @@ export function subscribeMemoryCache(listener: Listener): () => void {
   };
 }
 
-/**
- * Состояние очереди для `useSyncExternalStore`. Ссылка обязана быть стабильной,
- * пока значения не изменились: React сравнивает снапшоты через `Object.is`, и
- * новый объект на каждый вызов уводит индикатор сохранения в бесконечный ререндер.
- */
-let writeState: CacheWriteState = { pending: 0, flushing: false, error: null };
+const writeStates = new Map<string, CacheWriteState>();
 
 /** Всё, что ещё не подтверждено драйвером — включая записи рукописи. */
 function queuedWriteCount(): number {
   return pending.size + recordPending.size + recordScopeRemovals.size + deferredRemovals.size;
 }
 
-export function getCacheWriteState(): CacheWriteState {
+export function getCacheWriteState(bookId?: string): CacheWriteState {
   const count = queuedWriteCount();
+  const error =
+    bookId === undefined
+      ? aggregateError()
+      : bookWriteErrors.get(bookId)?.error ?? null;
+  const key = bookId ?? '*';
+  const previous = writeStates.get(key);
   if (
-    writeState.pending !== count ||
-    writeState.flushing !== flushing ||
-    writeState.error !== lastError
+    previous &&
+    previous.pending === count &&
+    previous.flushing === flushing &&
+    previous.error === error
   ) {
-    writeState = { pending: count, flushing, error: lastError };
+    return previous;
   }
-  return writeState;
+  const next = { pending: count, flushing, error };
+  writeStates.set(key, next);
+  return next;
 }
 
 export function getPersistError(): unknown {
-  return lastError;
+  return aggregateError();
 }
 
 export function clearPersistError(): void {
-  if (lastError === null) return;
+  if (lastError === null && bookWriteErrors.size === 0) return;
   lastError = null;
+  bookWriteErrors.clear();
   notify();
 }
 
@@ -170,11 +249,14 @@ export function clearPersistError(): void {
  * повреждённая запись главы останавливает запись книги целиком). Без этого
  * сигнала индикатор показывал бы «Сохранено» после реально неудавшейся записи.
  */
-export function reportCacheWriteError(error: unknown): void {
+export function reportCacheWriteError(
+  error: unknown,
+  options: { bookId?: string; revision?: number } = {}
+): void {
   if (error === null || error === undefined) return;
-  if (lastError === error) return;
-  lastError = error;
-  notify();
+  const bookId = options.bookId ?? GENERAL_WRITE_ERROR_KEY;
+  const revision = options.revision ?? (bookId ? currentBookRevision(bookId) : 0);
+  setBookWriteError(bookId, error, revision);
 }
 
 /** Время последнего успешного сброса (для индикатора «Сохранено»). */
@@ -216,6 +298,9 @@ export function detachDriver(): void {
   firstDirtyAt = null;
   lastError = null;
   lastFlushAt = null;
+  bookWriteRevisions.clear();
+  bookWriteErrors.clear();
+  writeStates.clear();
   flushFailureCount = 0;
   flushing = false;
 }
@@ -445,8 +530,15 @@ export function recordSet(
   debounceMs: number = DOCUMENT_WRITE_DEBOUNCE_MS
 ): boolean {
   if (!driver || !recordsApi) return false;
+  const bookId = bookIdOfRecordKey(key);
   recordMap(store).set(key, value);
-  recordPending.set(pendingRecordId(store, key), { store, key, value });
+  recordPending.set(pendingRecordId(store, key), {
+    store,
+    key,
+    value,
+    bookId,
+    revision: currentBookRevision(bookId),
+  });
   recordStamp += 1;
   scheduleFlush(debounceMs);
   notify();
@@ -460,8 +552,15 @@ export function recordRemove(
   debounceMs: number = DOCUMENT_WRITE_DEBOUNCE_MS
 ): boolean {
   if (!driver || !recordsApi) return false;
+  const bookId = bookIdOfRecordKey(key);
   recordValues.get(store)?.delete(key);
-  recordPending.set(pendingRecordId(store, key), { store, key, value: null });
+  recordPending.set(pendingRecordId(store, key), {
+    store,
+    key,
+    value: null,
+    bookId,
+    revision: currentBookRevision(bookId),
+  });
   recordStamp += 1;
   scheduleFlush(debounceMs);
   notify();
@@ -486,7 +585,13 @@ export function recordRemoveScope(
   for (const [id, entry] of recordPending) {
     if (entry.store === store && keyInScope(entry.key, scopeKey)) recordPending.delete(id);
   }
-  recordScopeRemovals.set(`${store}\u001f${scopeKey}`, { store, scopeKey });
+  const bookId = bookIdOfRecordKey(scopeKey);
+  recordScopeRemovals.set(`${store}\u001f${scopeKey}`, {
+    store,
+    scopeKey,
+    bookId,
+    revision: currentBookRevision(bookId),
+  });
   recordStamp += 1;
   scheduleFlush(debounceMs);
   notify();
@@ -604,6 +709,13 @@ async function flushOnce(): Promise<void> {
       }
 
       const failedScopes: typeof scopes = [];
+      const failedBookRevisions = new Map<string, number>();
+      const noteFailedBook = (bookId: string, revision: number) => {
+        failedBookRevisions.set(
+          bookId,
+          Math.max(failedBookRevisions.get(bookId) ?? 0, revision)
+        );
+      };
 
       // Области — первыми: «удалить книгу/главу, затем импортировать с тем же id»
       // должен закончиться новыми записями, а не удалением только что записанных.
@@ -613,6 +725,7 @@ async function flushOnce(): Promise<void> {
         } catch (error) {
           recordFailure = recordFailure ?? error;
           failedScopes.push(scope);
+          noteFailedBook(scope.bookId, scope.revision);
         }
       }
 
@@ -645,17 +758,43 @@ async function flushOnce(): Promise<void> {
           if (entry.value === null) {
             // Удаление нужно, только если запись всё ещё в памяти; если её уже
             // вернули/перезаписали — не удаляем более новое.
-            if (recordValues.get(entry.store)?.has(entry.key)) recordPending.set(id, entry);
+            if (recordValues.get(entry.store)?.has(entry.key)) {
+              recordPending.set(id, entry);
+              noteFailedBook(entry.bookId, entry.revision);
+            }
           } else if (recordValues.get(entry.store)?.get(entry.key) === entry.value) {
             // Значение в памяти совпадает с неудавшимся — значит, более новой
             // записи нет и повтор безопасен. Иначе новее уже в `recordPending`.
             recordPending.set(id, entry);
+            noteFailedBook(entry.bookId, entry.revision);
           }
         }
         // Возвращаем только неудавшиеся области: успешные повторять нельзя —
         // они снесли бы записи, записанные после них.
         for (const scope of failedScopes) {
           recordScopeRemovals.set(`${scope.store}\u001f${scope.scopeKey}`, scope);
+        }
+        for (const [bookId, revision] of failedBookRevisions) {
+          setBookWriteError(bookId, recordFailure, revision);
+        }
+      } else {
+        // Записи книги подтверждены: снимаем только ошибки не новее этой ревизии.
+        // Ошибки других книг и чужие настройки остаются нетронутыми.
+        const confirmed = new Map<string, number>();
+        for (const entry of recordBatch) {
+          confirmed.set(
+            entry.bookId,
+            Math.max(confirmed.get(entry.bookId) ?? 0, entry.revision)
+          );
+        }
+        for (const scope of scopes) {
+          confirmed.set(
+            scope.bookId,
+            Math.max(confirmed.get(scope.bookId) ?? 0, scope.revision)
+          );
+        }
+        for (const [bookId, revision] of confirmed) {
+          confirmBookWrite(bookId, revision);
         }
       }
     }

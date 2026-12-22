@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { readInitialTheme, applyTheme, type Theme } from '../utils/theme';
+import { readInitialTheme, applyTheme, THEMES, type Theme } from '../utils/theme';
 import { writeVersioned } from '../utils/localStore';
 import { STORAGE_KEYS } from '../utils/storageKeys';
 import { THEME_SCHEMA_VERSION } from '../utils/storageMigrations';
@@ -37,9 +37,9 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     set({ theme });
   },
 
-  // Цикл трёх тем: светлая → тёмная → «Глубина» → светлая.
-  toggleTheme: () =>
-    get().setTheme(
-      get().theme === 'light' ? 'dark' : get().theme === 'dark' ? 'depth' : 'light'
-    ),
+  // Быстрый цикл по всем темам в порядке витрины.
+  toggleTheme: () => {
+    const current = THEMES.indexOf(get().theme);
+    get().setTheme(THEMES[(current + 1) % THEMES.length]);
+  },
 }));

@@ -77,7 +77,7 @@ test('открытие диалога не делает запросов, а «�
   });
 
   await gotoApp(page);
-  await openContextSection(page, /Замечания и правки/);
+  await openContextSection(page, /Заметки для ИИ/);
   await page.getByRole('button', { name: 'Собрать правила стиля' }).click();
 
   const dialog = page.getByTestId('style-rules-dialog');
@@ -155,7 +155,7 @@ test('при сегменте «Чат» «Обобщить» открывает
 
   // Сегмент сессии — «Чат»: он сильнее провенанса книги (`generationChannel: 'api'`).
   await page.getByTestId('stage-channel-external').click();
-  await openContextSection(page, /Замечания и правки/);
+  await openContextSection(page, /Заметки для ИИ/);
   await page.getByRole('button', { name: 'Собрать правила стиля' }).click();
 
   const dialog = page.getByTestId('style-rules-dialog');

@@ -7,6 +7,7 @@
  * произвольный адрес, даже если его код скомпрометирован.
  */
 import { CUSTOM_CHAT_ID, EXTERNAL_CHATS, isChatLink } from '../src/data/externalChats';
+import { isPrivateHost, normalizeHost } from '../server/providers/registry';
 
 export const CHAT_PARTITION_PREFIX = 'persist:orihalk-chat-';
 /** Профиль для адресов, которых нет в реестре: отдельный от сервисов. */
@@ -44,20 +45,23 @@ export function chatPartition(chatId: string): string {
  * Свой адрес: только https, без loopback и приватных сетей. HTTP не пускаем:
  * логин и cookies в браузере чата должны жить на защищённом origin.
  */
-export function isAllowedCustomChatUrl(raw: string): boolean {
+/** Публичный ли хост (не loopback, не приватная сеть и не служебное имя). */
+export function isPublicChatHost(hostname: string): boolean {
+  return !isPrivateHost(normalizeHost(hostname));
+}
+
+function isPublicHttpUrl(raw: string, protocols: readonly string[]): boolean {
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
     return false;
   }
-  if (url.protocol !== 'https:') return false;
-  if (isLoopbackHost(raw)) return false;
-  const host = url.hostname.toLowerCase();
-  // Частные диапазоны и служебные имена — тот же запрет, что у loopback.
-  if (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)) return false;
-  if (host.endsWith('.local') || host === '0.0.0.0') return false;
-  return true;
+  return protocols.includes(url.protocol) && isPublicChatHost(url.hostname);
+}
+
+export function isAllowedCustomChatUrl(raw: string): boolean {
+  return isPublicHttpUrl(raw, ['https:']);
 }
 
 /** Target для своего адреса: один общий custom-профиль. */
@@ -67,40 +71,20 @@ export function resolveCustomChatTarget(raw: string): ChatTarget | null {
   return { id: CUSTOM_CHAT_ID, name: url.hostname, url: url.toString() };
 }
 
-/** Навигация внутри окна чата: только http(s), без file/javascript/data. */
+/** Навигация внутри окна чата: http(s) только на публичные хосты. */
 export function isAllowedChatNavigation(raw: string): boolean {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    return false;
-  }
-  return url.protocol === 'http:' || url.protocol === 'https:';
-}
-
-function isLoopbackHost(raw: string): boolean {
-  try {
-    const host = new URL(raw).hostname.toLowerCase();
-    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
-  } catch {
-    return true;
-  }
+  return isPublicHttpUrl(raw, ['http:', 'https:']);
 }
 
 /**
- * Всплывающие окна (вход через Google и т.п.) — только https и не на loopback:
+ * Всплывающие окна (вход через Google и т.п.) — только https и публичный хост:
  * иначе страница чата могла бы открыть окно к локальному API приложения.
  */
 export function isAllowedChatPopup(raw: string): boolean {
-  if (!isAllowedChatNavigation(raw)) return false;
-  try {
-    return new URL(raw).protocol === 'https:' && !isLoopbackHost(raw);
-  } catch {
-    return false;
-  }
+  return isPublicHttpUrl(raw, ['https:']);
 }
 
-/** «Открыть в системном браузере» — только канонический http(s)-адрес. */
+/** «Открыть в системном браузере» — только канонический публичный http(s)-адрес. */
 export function isAllowedExternalOpen(raw: string): boolean {
   return isAllowedChatNavigation(raw);
 }
@@ -133,6 +117,8 @@ export function classifyChatStatus(input: ChatStatusInput): ChatStatus {
   }
   const url = (input.url || '').toLowerCase();
   const title = (input.title || '').toLowerCase();
+  const regionPage = /region[-_ ]?ban|区域限制|not available in your (country|region)|access denied/i;
+  if (regionPage.test(url) || regionPage.test(title)) return 'region-ban';
   if (LOGIN_WORDS.test(url) || LOGIN_WORDS.test(title)) return 'login';
   return 'loaded';
 }

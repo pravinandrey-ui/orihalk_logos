@@ -42,11 +42,21 @@ const detailsSchema = tolerateString('');
 /** Важность сущности для выборки релевантного контекста (по умолчанию — второстепенная). */
 const importanceSchema = enumOf(['main', 'minor'] as const, 'minor');
 
+/** Необязательный текст ответа модели: `undefined` остаётся `undefined`, число/строка → строка. */
+const optionalText = z.preprocess(
+  value => (value === undefined || value === null ? undefined : String(value)),
+  z.string().optional()
+);
+
 const CharacterCreateSchema = z.object({
   name: z.string().min(1),
   description: tolerateString(''),
   status: enumOf(CHARACTER_STATUSES, 'active'),
   location: z.string().optional(),
+  appearance: optionalText,
+  personality: optionalText,
+  position: optionalText,
+  age: optionalNumber(),
   inventory: stringArray(),
   goals: z.string().optional(),
   fears: z.string().optional(),
@@ -61,6 +71,10 @@ const CharacterUpdateSchema = z.object({
   name: z.string().min(1),
   status: optionalEnumOf(CHARACTER_STATUSES),
   location: z.string().optional(),
+  appearance: optionalText,
+  personality: optionalText,
+  position: optionalText,
+  age: optionalNumber(),
   addedInventory: stringArray(),
   removedInventory: stringArray(),
   statusChangeReason: z.string().optional(),

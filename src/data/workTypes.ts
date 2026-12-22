@@ -13,7 +13,7 @@
  * Добавили новый тип? Добавьте профиль здесь — и `workTypes.test.ts` потребует
  * для него набор промптов, пресеты и валидные пределы.
  */
-import type { Book, BookKind, ChapterWordRange } from '../types/book';
+import type { Book, BookForm, BookKind, ChapterWordRange } from '../types/book';
 import { normalizePromptSetId, type PromptSetId } from '../agents/prompts/sets/types';
 import { promptSetForGenres } from './genreSets';
 import {
@@ -153,12 +153,104 @@ export const WORK_TYPE_PROFILES: Record<BookKind, WorkTypeProfile> = {
 /** Типы в порядке сегментов «Книги · Рассказы · Сборники». */
 export const BOOK_KINDS: BookKind[] = ['book', 'story', 'collection'];
 
+/** Авторские типы произведений в порядке выбора. */
+export const BOOK_FORMS: BookForm[] = [
+  'novel',
+  'novella',
+  'story',
+  'collection',
+  'other',
+];
+
+export const BOOK_FORM_LABELS: Record<BookForm, string> = {
+  novel: 'Роман',
+  novella: 'Повесть',
+  story: 'Рассказ',
+  collection: 'Сборник',
+  other: 'Другое',
+};
+
+/** Подписи мастера для авторского типа: одна форма — один набор слов. */
+export const BOOK_FORM_WIZARD: Record<
+  BookForm,
+  { titleLabel: string; synopsisLabel: string; kindHint: string }
+> = {
+  novel: {
+    titleLabel: 'Название романа',
+    synopsisLabel: 'О чём роман: идея, конфликт, герои',
+    kindHint: 'Большая история с арками и развитием',
+  },
+  novella: {
+    titleLabel: 'Название повести',
+    synopsisLabel: 'О чём повесть: идея, конфликт, герой',
+    kindHint: 'Средняя форма: одна история, несколько глав',
+  },
+  story: {
+    titleLabel: 'Название рассказа',
+    synopsisLabel: 'О чём рассказ: идея, конфликт, герой',
+    kindHint: 'Одна короткая законченная история',
+  },
+  collection: {
+    titleLabel: 'Название сборника',
+    synopsisLabel: 'О чём сборник: общая идея, тема или атмосфера',
+    kindHint: 'Цикл рассказов под одной обложкой',
+  },
+  other: {
+    titleLabel: 'Название произведения',
+    synopsisLabel: 'О чём произведение: идея, конфликт, герои',
+    kindHint: 'Свободная форма: эссе, пьеса, необычный формат',
+  },
+};
+
+/** Подписи мастера по авторскому типу книги. */
+export function bookFormWizard(book: Pick<Book, 'form' | 'kind'> | null | undefined) {
+  return BOOK_FORM_WIZARD[bookForm(book)];
+}
+
+/** Авторский тип для стартового технического профиля. */
+export function formFromBookKind(kind: unknown): BookForm {
+  const normalized = normalizeBookKind(kind);
+  return normalized === 'story' ? 'story' : normalized === 'collection' ? 'collection' : 'novel';
+}
+
 /**
  * Терпимое чтение типа произведения: старые индексы и импортированные файлы
  * могут нести что угодно — неизвестное значение становится книгой.
  */
 export function normalizeBookKind(value: unknown): BookKind {
   return value === 'story' || value === 'collection' ? value : 'book';
+}
+
+/** Терпимое чтение авторского типа произведения. */
+export function normalizeBookForm(value: unknown): BookForm {
+  return value === 'novel' ||
+    value === 'novella' ||
+    value === 'story' ||
+    value === 'collection' ||
+    value === 'other'
+    ? value
+    : 'novel';
+}
+
+/** Технический профиль структуры для авторского типа. */
+export function formToBookKind(form: BookForm): BookKind {
+  if (form === 'story') return 'story';
+  if (form === 'collection') return 'collection';
+  return 'book';
+}
+
+/**
+ * Авторский тип книги. У старых книг поля нет — выводим из технического
+ * профиля: рассказ и сборник очевидны, остальное считаем романом.
+ */
+export function bookForm(book: Pick<Book, 'form' | 'kind'> | null | undefined): BookForm {
+  if (book?.form) return normalizeBookForm(book.form);
+  const kind = normalizeBookKind(book?.kind);
+  return kind === 'story' ? 'story' : kind === 'collection' ? 'collection' : 'novel';
+}
+
+export function bookFormLabel(book: Pick<Book, 'form' | 'kind'> | null | undefined): string {
+  return BOOK_FORM_LABELS[bookForm(book)];
 }
 
 /** Профиль типа (никогда не бросает). */

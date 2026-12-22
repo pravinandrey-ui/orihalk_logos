@@ -12,6 +12,7 @@
 import type {
   AuthorStyleSelection,
   Book,
+  BookForm,
   BookGenerationConfig,
   BookKind,
   BookStyleConfig,
@@ -32,7 +33,6 @@ import { workTypeProfile } from '../../../data/workTypes';
 import type { PromptSetId } from '../../../agents/prompts/sets/types';
 import { canAdaptPrompts } from '../../../agents/runner';
 import { errorMessage } from '../../../utils/jsonValue';
-import { WIZARD_MESSAGES } from '../../../data/errorMessages';
 
 import { buildWizardStructure } from './buildWizardStructure';
 
@@ -42,6 +42,7 @@ interface WizardFinishSetup {
   genre: string;
   synopsis: string;
   kind: BookKind;
+  form: BookForm;
   styleConfig: BookStyleConfig;
   generationConfig: BookGenerationConfig;
   creativeBrief?: CreativeBrief;
@@ -54,6 +55,7 @@ interface WizardFinishContext {
   synopsis: string;
   genre: string;
   kind: BookKind;
+  form: BookForm;
   audience: TargetAudience;
   selectedAuthors: AuthorStyleSelection[];
   selectedGenres: string[];
@@ -69,6 +71,7 @@ interface WizardFinishContext {
   targetChapterCount: number;
   pauseBetweenChapters: boolean;
   chapterWordRange: ChapterWordRange;
+  limitChapterVolume: boolean;
   storyCount: number;
   chaptersPerStory: number;
   generateStructure: boolean;
@@ -105,7 +108,10 @@ interface WizardFinishContext {
 
   /** Действия. */
   runPromptAdaptation: () => Promise<PromptAdapterResult>;
-  buildPipeline: (adaptedPrompts: PromptAdapterResult) => Pipeline;
+  buildPipeline: (
+    adaptedPrompts: PromptAdapterResult,
+    steps?: GenerationStepId[]
+  ) => Pipeline;
   applySettings: () => void;
   completeDraft: (id: string, setup: WizardFinishSetup) => Book | null;
   createBook: (
@@ -116,7 +122,8 @@ interface WizardFinishContext {
     generation: BookGenerationConfig,
     brief?: CreativeBrief,
     audience?: TargetAudience,
-    kind?: BookKind
+    kind?: BookKind,
+    options?: { form?: BookForm; blankChapter?: boolean }
   ) => Book;
   onComplete: (book: Book, options: { startGeneration: boolean }) => void;
   resetAll: () => void;
@@ -136,18 +143,11 @@ function resolveAudience(audience: TargetAudience): TargetAudience | undefined {
 }
 
 export async function finishWizard(ctx: WizardFinishContext): Promise<void> {
-  if (!ctx.title.trim()) {
-    ctx.setStep(0);
-    return;
-  }
-  // Защита от пустого пайплайна: кнопка в подвале уже заблокирована
-  // (`canFinishWizard`), но сценарий обязан отказать и сам — иначе книга
-  // создастся без единого этапа и «сломается» уже после создания.
-  if (ctx.orderedSteps.length === 0) {
-    ctx.setStep(2);
-    ctx.setError(WIZARD_MESSAGES['no-steps']);
-    return;
-  }
+  // Название необязательно: пустое поле получает нейтральное имя, которое
+  // автор может изменить позже. Пустой набор этапов — ручное письмо; чтобы
+  // книга не осталась без обязательного этапа «Мир», подставляем его молча.
+  const stepsForBook: GenerationStepId[] =
+    ctx.orderedSteps.length > 0 ? ctx.orderedSteps : ['world'];
   ctx.setError(null);
   ctx.setIsCreating(true);
   ctx.setCreatingSubstep('Подготовка…');
@@ -161,10 +161,10 @@ export async function finishWizard(ctx: WizardFinishContext): Promise<void> {
   // Предел глав и умолчания берутся из профиля типа: новый тип приносит свои.
   const profile = workTypeProfile(ctx.kind);
   const generationConfig: BookGenerationConfig = {
-    steps: ctx.orderedSteps,
+    steps: stepsForBook,
     targetChapterCount: Math.max(1, Math.min(profile.perKindLimits.maxChapters, ctx.targetChapterCount)),
     pauseBetweenChapters: ctx.pauseBetweenChapters,
-    chapterWordRange: ctx.chapterWordRange,
+    ...(ctx.limitChapterVolume ? { chapterWordRange: ctx.chapterWordRange } : {}),
     // Сборник стартует на своём пресете: рассказ короче книги, полный контур книги
     // здесь не нужен.
     ...(ctx.kind === 'collection' ? { pipelineId: profile.defaultPipelineId } : {}),
@@ -242,10 +242,11 @@ export async function finishWizard(ctx: WizardFinishContext): Promise<void> {
 
     ctx.setCreatingSubstep('Создание книги…');
     const setup: WizardFinishSetup = {
-      title: ctx.title.trim(),
+      title: ctx.title.trim() || 'Новая книга',
       genre: ctx.genre.trim() || 'Художественная литература',
       synopsis: ctx.synopsis.trim(),
       kind: ctx.kind,
+      form: ctx.form,
       styleConfig,
       generationConfig,
       creativeBrief: ctx.creativeBrief || undefined,
@@ -264,7 +265,8 @@ export async function finishWizard(ctx: WizardFinishContext): Promise<void> {
         generationConfig,
         setup.creativeBrief,
         audienceToSave,
-        ctx.kind
+        ctx.kind,
+        { form: setup.form }
       );
     ctx.applySettings();
 
@@ -297,7 +299,7 @@ export async function finishWizard(ctx: WizardFinishContext): Promise<void> {
     // (режимы и чаты этапов, свои агенты, адаптированные промпты). Иначе книга
     // остаётся на глобальном пресете — так конструктор пайплайнов сохраняет
     // возможность выбирать и править пресеты.
-    const bookPipeline = ctx.buildPipeline(adaptedPrompts);
+    const bookPipeline = ctx.buildPipeline(adaptedPrompts, stepsForBook);
     // Сравнивать надо с тем пресетом, который книга реально унаследует, а не с
     // встроенным: иначе собранные в мастере три этапа совпадали бы с дефолтом,
     // не сохранялись, и книга молча шла по глобальному пресету из восьми.

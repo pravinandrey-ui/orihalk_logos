@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { APP_RELEASES, APP_STAGE_LABEL, APP_VERSION } from '../appReleases';
+import { APP_STAGE_LABEL, APP_VERSION, CURRENT_RELEASE } from '../appReleases';
+import { APP_RELEASES } from '../appReleaseHistory';
 
 /**
  * Страж версии.
@@ -47,6 +48,7 @@ describe('appReleases', () => {
 
   it('самый свежий релиз — текущая версия', () => {
     expect(APP_RELEASES[0].version).toBe(APP_VERSION);
+    expect(CURRENT_RELEASE).toEqual(APP_RELEASES[0]);
   });
 
   it('версии уникальны и идут по убыванию', () => {

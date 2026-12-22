@@ -26,13 +26,13 @@ if (!version || !/^\d+\.\d+\.\d+$/.test(version)) {
 const releases = readReleases();
 const head = releases[0];
 if (!head) {
-  console.error('APP_RELEASES пуст: опишите релиз в src/data/appReleases.ts.');
+  console.error('APP_RELEASES пуст: опишите релиз в src/data/appReleaseHistory.ts.');
   process.exit(1);
 }
 if (head.version !== version) {
   console.error(
     `Голова APP_RELEASES — ${head.version}, а готовим ${version}. ` +
-      'Сначала опишите релиз в src/data/appReleases.ts (версия, итерация, дата, пункты).'
+      'Сначала опишите релиз в src/data/appReleaseHistory.ts (версия, итерация, дата, пункты).'
   );
   process.exit(1);
 }

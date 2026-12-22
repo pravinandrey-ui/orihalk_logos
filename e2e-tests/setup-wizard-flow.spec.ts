@@ -33,7 +33,15 @@ async function openWizard(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Книги', exact: true }).click();
   // `exact`: в пустом списке рядом живёт «Создать первую книгу».
   await page.getByRole('button', { name: 'Создать книгу', exact: true }).click();
-  await expect(page.getByRole('button', { name: /Шаг 1 из 4/ })).toBeVisible();
+  await page.getByTestId('create-book-mode-wizard').click();
+  await page.getByTestId('create-book-open-wizard').click();
+  await expect(page.getByTestId('wizard-title-input')).toBeVisible();
+}
+
+async function openWizardFromChoice(page: Page): Promise<void> {
+  await page.getByTestId('create-book-mode-wizard').click();
+  await page.getByTestId('create-book-open-wizard').click();
+  await expect(page.getByTestId('wizard-title-input')).toBeVisible();
 }
 
 test('авторский режим по умолчанию и после сброса — для книги, рассказа и сборника', async ({ page }) => {
@@ -44,33 +52,38 @@ test('авторский режим по умолчанию и после сбр
 
   // Книга: дефолт self, после выбора AI и закрытия мастер открывается снова с self.
   await page.getByRole('button', { name: 'Создать книгу', exact: true }).click();
-  await expect(page.getByRole('button', { name: /Шаг 1 из 4/ })).toBeVisible();
+  await openWizardFromChoice(page);
   await expect(page.getByTestId('wizard-mode-self')).toHaveAttribute('aria-checked', 'true');
   await page.getByTestId('wizard-mode-ai').click();
   await expect(page.getByTestId('wizard-mode-ai')).toHaveAttribute('aria-checked', 'true');
   await page.getByTestId('dialog-close').click();
 
   await page.getByRole('button', { name: 'Создать книгу', exact: true }).click();
+  await openWizardFromChoice(page);
   await expect(page.getByTestId('wizard-mode-self')).toHaveAttribute('aria-checked', 'true');
   await page.getByTestId('dialog-close').click();
 
   // Рассказ: вход из пустого раздела «Рассказы» тоже стартует с self.
   await page.getByRole('button', { name: 'Рассказы', exact: true }).click();
   await page.getByRole('button', { name: 'Создать рассказ', exact: true }).click();
+  await openWizardFromChoice(page);
   await expect(page.getByTestId('wizard-mode-self')).toHaveAttribute('aria-checked', 'true');
   await page.getByTestId('wizard-mode-ai').click();
   await page.getByTestId('dialog-close').click();
   await page.getByRole('button', { name: 'Создать рассказ', exact: true }).click();
+  await openWizardFromChoice(page);
   await expect(page.getByTestId('wizard-mode-self')).toHaveAttribute('aria-checked', 'true');
   await page.getByTestId('dialog-close').click();
 
   // Сборник: то же правило для входа «Начать сборник».
   await page.getByTestId('projects-filter-collections').click();
   await page.getByRole('button', { name: 'Начать сборник', exact: true }).click();
+  await openWizardFromChoice(page);
   await expect(page.getByTestId('wizard-mode-self')).toHaveAttribute('aria-checked', 'true');
   await page.getByTestId('wizard-mode-ai').click();
   await page.getByTestId('dialog-close').click();
   await page.getByRole('button', { name: 'Начать сборник', exact: true }).click();
+  await openWizardFromChoice(page);
   await expect(page.getByTestId('wizard-mode-self')).toHaveAttribute('aria-checked', 'true');
 });
 
@@ -84,6 +97,7 @@ test('степпер: «▶» фокусируется с клавиатуры �
   await seedBook(page, BOOK);
   await gotoApp(page);
   await openWizard(page);
+  await page.getByTestId('wizard-mode-ai').click();
 
   const next = page.getByTestId('wizard-neighbor-next');
   await expect(next).toBeVisible();
@@ -124,6 +138,7 @@ async function mountGenreChip(page: Page, theme: string): Promise<Locator> {
   }, theme);
   await gotoApp(page);
   await openWizard(page);
+  await page.getByTestId('wizard-details-toggle').click();
   await page.getByTestId('wizard-genres-pick').click();
   await expect(page.getByTestId('genre-picker-dialog')).toBeVisible();
   return page.getByTestId('genre-dialog-item-Мистика');
@@ -198,6 +213,7 @@ test('диалог жанров: поле «Свой жанр» читается
   await seedBook(page, BOOK);
   await gotoApp(page);
   await openWizard(page);
+  await page.getByTestId('wizard-details-toggle').click();
   await page.getByTestId('wizard-genres-pick').click();
 
   const dialog = page.getByTestId('genre-picker-dialog');
@@ -280,19 +296,19 @@ test('шаг «Идея и стиль»: плитки, авторы за кно�
   await seedBook(page, BOOK);
   await gotoApp(page);
   await openWizard(page);
+  // Полный шаг «Идея и стиль» принадлежит режимам с ИИ.
+  await page.getByTestId('wizard-mode-ai').click();
 
   // Шаг читается по тому, как приходит мысль: сразу под названием — идея,
   // логлайн, и только за ней короткие решения (тип, режим).
   await expect(page.getByTestId('wizard-tile-idea')).toBeVisible();
   await expect(page.getByTestId('wizard-tile-mode')).toBeVisible();
-  // Авторский режим — дефолт: подсказка объясняет роль ИИ, отметка спокойная.
-  await expect(page.getByTestId('wizard-mode-self')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('wizard-mode-ai')).toHaveAttribute('aria-checked', 'true');
   const modeTile = page.getByTestId('wizard-tile-mode');
-  await expect(page.getByTestId('wizard-mode-recommended')).toHaveText('Рекомендуется');
   await expect(modeTile).toContainText('Я пишу сам');
-  await expect(modeTile).toContainText('Мне помогают');
+  await expect(modeTile).toContainText('Мне помогает ИИ');
   await expect(modeTile).toContainText('ИИ пишет');
-  await expect(modeTile).toContainText('Используйте ИИ, когда нужен взгляд со стороны');
+  await expect(modeTile).toContainText('ИИ создаёт черновик по вашим материалам');
   // Дисклеймер «мусор на входе — мусор на выходе» живёт в мастере один раз.
   const disclaimer = page.getByTestId('wizard-ai-disclaimer');
   await expect(disclaimer).toBeVisible();
@@ -368,6 +384,7 @@ test('шаг «Идея и стиль»: статусы плиток вмест�
   await seedBook(page, BOOK);
   await gotoApp(page);
   await openWizard(page);
+  await page.getByTestId('wizard-mode-ai').click();
 
   // «Аудитории» больше нет: возраст и предупреждения — две плитки, а ожидания
   // читателя переехали в «Тон и пожелания» (они про голос книги, не про возраст).
@@ -409,6 +426,7 @@ test('шаг «Запуск»: переключатель источника и 
   await seedBook(page, BOOK);
   await gotoApp(page);
   await openWizard(page);
+  await page.getByTestId('wizard-mode-ai').click();
 
   await page.getByTestId('wizard-title-input').fill('Пепел и звёзды');
   for (let i = 0; i < 3; i += 1) {
@@ -466,6 +484,7 @@ test('факт структуры не обещает архитектора в�
   await seedBook(page, BOOK);
   await gotoApp(page);
   await openWizard(page);
+  await page.getByTestId('wizard-mode-ai').click();
 
   await page.getByTestId('wizard-title-input').fill('Пепел и звёзды');
   await page.getByRole('button', { name: 'Далее' }).click();
@@ -493,27 +512,35 @@ test('факт структуры не обещает архитектора в�
   await expect(fact).not.toContainText('Структуру соберёт');
 });
 
-test('режим «Я пишу сам» убирает прогон и оставляет только «Мир»', async ({ page }) => {
+test('режим «Я пишу сам» — один короткий экран без ИИ-полей и числа глав', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await seedBook(page, BOOK);
   await gotoApp(page);
   await openWizard(page);
 
   await page.getByTestId('wizard-title-input').fill('Пепел и звёзды');
-  // Авторский режим уже выбран по умолчанию; проверяем и возврат к нему.
+  // Авторский режим — дефолт: один шаг, без полного опроса.
   await expect(page.getByTestId('wizard-mode-self')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('button', { name: /Шаг 1 из 1/ })).toBeVisible();
+  await expect(page.getByTestId('wizard-tile-idea')).toHaveCount(0);
+  await expect(page.getByTestId('wizard-prompt-set')).toHaveCount(0);
+  await expect(page.getByTestId('wizard-chapter-count')).toHaveCount(0);
+  await expect(page.getByTestId('wizard-finish')).toBeVisible();
+
+  // «Детали» свёрнуты по умолчанию: жанр и идея необязательны.
+  await expect(page.getByTestId('wizard-details')).toHaveCount(0);
+  await page.getByTestId('wizard-details-toggle').click();
+  await expect(page.getByTestId('wizard-details')).toBeVisible();
+  await expect(page.getByTestId('wizard-genres-pick')).toBeVisible();
+  await expect(page.getByTestId('wizard-synopsis-input')).toBeVisible();
+
+  // Переключились в ИИ-режим — появились четыре шага; вернулись в авторский —
+  // снова один экран.
   await page.getByTestId('wizard-mode-ai').click();
-  await expect(page.getByTestId('wizard-mode-ai')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('button', { name: /Шаг 1 из 4/ })).toBeVisible();
   await page.getByTestId('wizard-mode-self').click();
-  await expect(page.getByTestId('wizard-mode-self')).toHaveAttribute('aria-checked', 'true');
-
-  await page.getByRole('button', { name: 'Далее' }).click();
-  await page.getByRole('button', { name: 'Далее' }).click();
-  await expect(page.getByRole('button', { name: /Шаг 3 из 4/ })).toBeVisible();
-
-  await expect(page.getByTestId('wizard-step-row-world')).toBeVisible();
-  await expect(page.getByTestId('wizard-step-row-text')).toHaveCount(0);
-  await expect(page.getByTestId('wizard-step-row-plan')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Шаг 1 из 1/ })).toBeVisible();
+  await expect(page.getByTestId('wizard-finish')).toBeVisible();
 });
 
 test('новый рассказ: по умолчанию «Я пишу сам», в «ИИ пишет» — полный контур', async ({ page }) => {
@@ -552,6 +579,7 @@ test('быстрый клик «Создать» берёт актуальный
   await seedBook(page, BOOK);
   await gotoApp(page);
   await openWizard(page);
+  await page.getByTestId('wizard-mode-ai').click();
 
   await page.getByTestId('wizard-title-input').fill('Пепел и звёзды');
   for (let i = 0; i < 3; i += 1) {
@@ -607,7 +635,8 @@ test('«Применить этапы» не стирает выбор, а пу�
   await expect(page.getByTestId('wizard-step-row-critique')).toBeVisible();
   await expect(page.getByTestId('wizard-world-last-badge')).toBeVisible();
 
-  // Пустой пайплайн создавать нельзя: кнопка завершения на последнем шаге гаснет.
+  // Пустой набор этапов больше не запирает мастер: он означает ручное письмо,
+  // а при создании получает безопасный минимум «Мир».
   const removeButtons = page.getByRole('button', { name: /Убрать этап/ });
   while ((await removeButtons.count()) > 0) {
     await removeButtons.first().click();
@@ -615,7 +644,7 @@ test('«Применить этапы» не стирает выбор, а пу�
   await expect(page.getByText('Добавьте хотя бы один этап.')).toBeVisible();
 
   await page.getByRole('button', { name: 'Далее' }).click();
-  await expect(page.getByTestId('wizard-finish')).toBeDisabled();
+  await expect(page.getByTestId('wizard-finish')).toBeEnabled();
 
   // Вернули один этап — кнопка оживает, а расход и канал видны на этом же шаге.
   await page.getByRole('button', { name: 'Назад' }).click();

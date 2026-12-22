@@ -25,7 +25,7 @@ const badgeVariants = cva(
     variants: {
       variant: {
         default: "border-transparent bg-primary text-primary-foreground",
-        accent: "border-primary/25 bg-primary/10 text-primary dark:bg-primary/20",
+        accent: "border-primary/25 bg-primary/10 text-primary dark:bg-primary/15",
         neutral:
           "border-transparent bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300",
         secondary: "border-transparent bg-secondary text-secondary-foreground",

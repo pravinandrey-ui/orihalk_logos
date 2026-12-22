@@ -20,6 +20,7 @@ import type { ExportKind, TransferTab } from '../components/transfer/TransferWiz
 import type { PromptWorkshopRequest } from '../types/promptWorkshop';
 import {
   subscribeAppCommands,
+  type BibleDeepLinkTab,
   type DetailsTab,
   type SettingsSection,
 } from '../utils/commandBus';
@@ -61,6 +62,12 @@ interface AppCommandsView {
   /** Панель локальных моделей: живёт в каркасе, открывается командой. */
   localModelsOpen: boolean;
   setLocalModelsOpen: (open: boolean) => void;
+  /** Deep-link в раздел «Мира» и (необязательно) вид «Сюжета». */
+  bibleRequest: {
+    tab?: BibleDeepLinkTab;
+    storyView?: 'graph' | 'scenes';
+    seq: number;
+  } | null;
 }
 
 export function useAppCommands(host: AppCommandsHost): AppCommandsView {
@@ -76,6 +83,7 @@ export function useAppCommands(host: AppCommandsHost): AppCommandsView {
   const [coverBookId, setCoverBookId] = useState<string | null>(null);
   const [debugProbesOpen, setDebugProbesOpen] = useState(false);
   const [localModelsOpen, setLocalModelsOpen] = useState(false);
+  const [bibleRequest, setBibleRequest] = useState<AppCommandsView['bibleRequest']>(null);
 
   const consumeNewBookRequest = useCallback(() => setNewBookRequest(false), []);
 
@@ -92,6 +100,10 @@ export function useAppCommands(host: AppCommandsHost): AppCommandsView {
     return subscribeAppCommands(command => {
       const current = hostRef.current;
       if (command.type === 'open-agent-tab') {
+        // «Для опытных» теперь раздел настроек: сначала открываем его, затем
+        // передаём нужную под-вкладку менеджеру помощников.
+        setSettingsFocus('advanced');
+        setSettingsEntry(null);
         current.onOpenDetails(command.tab, command.workshop ?? null);
       } else if (command.type === 'open-transfer') {
         current.onOpenTransfer(command.tab);
@@ -101,9 +113,18 @@ export function useAppCommands(host: AppCommandsHost): AppCommandsView {
         // Статистика — свой диалог, а не карточка ключей: подпись записи реестра
         // обещает «Запросы, токены и экономия», значит и открываться должно она.
         current.onOpenApiStats();
+      } else if (command.type === 'open-workspace') {
+        current.onMenuTab('workspace');
       } else if (command.type === 'open-bible') {
         // Фоновая операция закончилась, окно закрыто: «Открыть» приводит туда,
-        // где виден результат.
+        // где виден результат. Если указан раздел/вид «Сюжета» — открываем его.
+        if (command.tab || command.storyView) {
+          setBibleRequest(previous => ({
+            tab: command.tab,
+            storyView: command.storyView,
+            seq: (previous?.seq ?? 0) + 1,
+          }));
+        }
         current.onMenuTab('bible');
       } else if (command.type === 'open-analytics') {
         setAnalyticsFocus(command.focus ?? null);
@@ -155,5 +176,6 @@ export function useAppCommands(host: AppCommandsHost): AppCommandsView {
     setDebugProbesOpen,
     localModelsOpen,
     setLocalModelsOpen,
+    bibleRequest,
   };
 }

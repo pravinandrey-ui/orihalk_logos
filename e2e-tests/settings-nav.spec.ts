@@ -22,7 +22,7 @@ async function openSettings(page: Parameters<typeof gotoApp>[0]): Promise<void> 
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedBook(page, BOOK);
   await gotoApp(page);
-  await page.getByRole('navigation').getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
   // Раздел грузится отдельным чанком: до его прихода в контенте стоит
   // «Загрузка раздела…», поэтому ждём навигатор с запасом по времени, а не
   // пять секунд по умолчанию (на параллельном прогоне чанк приходит позже).
@@ -45,10 +45,10 @@ test('навигатор показывает только активный ра
   await expect(page.getByTestId('mirror-settings')).toBeVisible();
   await expect(page.getByTestId('settings-interface')).toHaveCount(0);
 
-  // «Тонкая настройка» — входы в «Детали», а не перенесённые компоненты.
+  // «Для опытных» — встроенные под-вкладки помощников, а не отдельная вкладка шапки.
   await page.getByTestId('settings-nav-advanced').click();
-  await expect(page.getByTestId('settings-entry-agents')).toBeVisible();
-  await expect(page.getByTestId('settings-entry-pipelines')).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Помощники' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Сценарии работы' })).toBeVisible();
 });
 
 test('поиск находит настройку и ведёт туда, где она живёт', async ({ page }) => {
@@ -56,11 +56,12 @@ test('поиск находит настройку и ведёт туда, гд�
 
   const search = page.getByTestId('settings-search-input');
 
-  // Якорь: «шрифт» находит карточку оформления и оставляет нас в её разделе.
+  // Якорь: «шрифт» находит карточку редактора и оставляет нас в её разделе.
   await search.fill('шрифт');
-  await page.getByTestId('settings-search-result-appearance').click();
+  await page.getByTestId('settings-search-result-editor').click();
   await expect(page.getByTestId('settings-interface')).toBeVisible();
-  await expect(page.getByTestId('appearance-settings')).toBeVisible();
+  await expect(page.getByTestId('editor-settings')).toBeVisible();
+  await expect(page.getByTestId('editor-font-family')).toBeVisible();
   await expect(page.getByTestId('settings-search-results')).toHaveCount(0);
 
   // Команда: «таймаут» находит карточку ключей, но она живёт в диалоге — раздел
@@ -81,7 +82,7 @@ test('«Статистика токенов» открывает статист�
 
   await page.getByTestId('settings-search-input').fill('статистика');
   await page.getByTestId('settings-search-result-api-stats').click();
-  await expect(page.getByRole('dialog', { name: 'Статистика токенов' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Расход ИИ' })).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Ключи и модели API' })).toHaveCount(0);
 });
 

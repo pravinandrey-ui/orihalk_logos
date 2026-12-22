@@ -35,6 +35,7 @@ import {
   type ChatTarget,
 } from './chatPolicy';
 import { classifyChatStatus } from './chatPolicy';
+import { verifyPublicEndpoint } from '../server/providers/ssrf';
 
 const controllers = new Map<string, EmbeddedChatController>();
 const configuredPartitions = new Set<string>();
@@ -86,14 +87,7 @@ function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T | null> {
   ]);
 }
 
-const LOOPBACK_URLS = [
-  'http://127.0.0.1/*',
-  'https://127.0.0.1/*',
-  'http://localhost/*',
-  'https://localhost/*',
-  'http://[::1]/*',
-  'https://[::1]/*',
-];
+const HTTP_URLS = ['http://*/*', 'https://*/*'];
 
 export interface OpenChatResult {
   ok: boolean;
@@ -234,8 +228,17 @@ function configureChatSession(partition: string): void {
   chatSession.setPermissionCheckHandler(
     (_webContents, permission) => permission === 'clipboard-sanitized-write'
   );
-  chatSession.webRequest.onBeforeRequest({ urls: LOOPBACK_URLS }, (_details, callback) => {
-    callback({ cancel: true });
+  chatSession.webRequest.onBeforeRequest({ urls: HTTP_URLS }, (details, callback) => {
+    try {
+      if (!isAllowedChatNavigation(details.url)) {
+        callback({ cancel: true });
+        return;
+      }
+    } catch {
+      callback({ cancel: true });
+      return;
+    }
+    callback({});
   });
 }
 
@@ -849,19 +852,37 @@ export function registerChatIpc(getMainWindow: () => BrowserWindow | null): void
     return openChatView(chatId, main, profile);
   });
 
-  ipcMain.handle('orihalk:chat:open-custom', (event, url: unknown, profile: unknown) => {
+  ipcMain.handle('orihalk:chat:open-custom', async (event, url: unknown, profile: unknown) => {
     const main = isMainSender(event.sender);
     if (!main) return { ok: false, reason: 'Открыть чат можно только из окна приложения.' };
     if (typeof url !== 'string' || !url.trim()) return { ok: false, reason: 'Адрес не задан.' };
+    const target = resolveCustomChatTarget(url.trim());
+    if (!target) {
+      return {
+        ok: false,
+        reason: 'Нужен безопасный https-адрес (без localhost и приватных сетей).',
+      };
+    }
+    const verdict = await verifyPublicEndpoint(target.url);
+    if (!verdict.ok) {
+      return {
+        ok: false,
+        reason: 'Адрес ведёт на приватный или недоступный узел.',
+      };
+    }
     return openCustomChatView(url.trim(), main, profile);
   });
 
-  ipcMain.handle('orihalk:chat:navigate', (event, chatId: unknown, url: unknown) => {
+  ipcMain.handle('orihalk:chat:navigate', async (event, chatId: unknown, url: unknown) => {
     if (!isMainSender(event.sender) || typeof chatId !== 'string') {
       return { ok: false, reason: 'Навигация доступна только из окна приложения.' };
     }
     if (typeof url !== 'string' || !isAllowedCustomChatUrl(url)) {
-      return { ok: false, reason: 'Навигация разрешена только на https-адреса.' };
+      return { ok: false, reason: 'Навигация разрешена только на безопасные https-адреса.' };
+    }
+    const verdict = await verifyPublicEndpoint(url);
+    if (!verdict.ok) {
+      return { ok: false, reason: 'Адрес ведёт на приватный или недоступный узел.' };
     }
     const controller = controllers.get(chatId);
     if (!controller || controller.isDestroyed()) return { ok: false, reason: 'Чат не открыт.' };

@@ -37,7 +37,7 @@ import {
   toProseQualityOptions,
 } from '../../utils/qualityProfile';
 import { buildScenePlanBlock } from '../../utils/scenePlan';
-import { resolveChapterWordRange } from '../../utils/chapterVolume';
+import { resolveOptionalChapterWordRange } from '../../utils/chapterVolume';
 import { ancestorsOf, branchOf, buildNarrativeGraph } from '../../utils/narrativeGraph';
 import { getEditorPrefs } from '../../utils/uiPrefs';
 import { normalizeIdeasCount, resolveIdeasCount } from '../../utils/generationPrefs';
@@ -376,8 +376,10 @@ function withStableLead(book: Book, agentId: BuiltInAgentId, volatile: Array<str
  * которому подчиняется всё остальное.
  */
 function buildTargetsBlock(book: Book): string {
-  const range = resolveChapterWordRange(book);
-  return `[ЦЕЛЕВЫЕ ОРИЕНТИРЫ]\nОбъём главы: ${range.min}–${range.max} слов.`;
+  const range = resolveOptionalChapterWordRange(book);
+  return range
+    ? `[ЦЕЛЕВЫЕ ОРИЕНТИРЫ]\nОбъём главы: ${range.min}–${range.max} слов.`
+    : '[ЦЕЛЕВЫЕ ОРИЕНТИРЫ]\nОбъём главы не задан: следуй плану и сценам, не растягивай и не сокращай текст искусственно.';
 }
 
 /** Глава по номеру: у промптов нет id, номер — их вход. */

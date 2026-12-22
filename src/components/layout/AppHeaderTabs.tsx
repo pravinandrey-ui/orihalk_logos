@@ -1,7 +1,7 @@
 import React from 'react';
 import { cn } from '@/lib/utils';
 import { useErrorLogEntries } from '../../hooks/useErrorLogEntries';
-import { visibleTabs, type AppTab } from './appHeaderTabsConstants';
+import { visibleTabs, type AppTab, type TabDef } from './appHeaderTabsConstants';
 
 /**
  * Ряд вкладок шапки.
@@ -18,6 +18,8 @@ export interface AppHeaderTabsProps {
   onTabChange: (tab: AppTab) => void;
   /** Компактный вид — полоса под шапкой на мобиле. */
   compact?: boolean;
+  /** Какой ряд показать; по умолчанию — весь реестр (совместимость). */
+  tabs?: TabDef[];
   className?: string;
   /**
    * Идентификатор полосы. Ряд вкладок рендерится дважды (десктоп + мобильная
@@ -38,17 +40,19 @@ export const AppHeaderTabs: React.FC<AppHeaderTabsProps> = ({
   activeTab,
   onTabChange,
   compact = false,
+  tabs,
   className,
   navTestId,
 }) => {
   const errorCount = useErrorLogEntries().length;
+  const items = tabs ?? visibleTabs();
 
   return (
     <nav
       data-testid={navTestId}
       className={cn('flex items-center gap-0.5 overflow-x-auto scrollbar-soft', className)}
     >
-      {visibleTabs().map(tab => {
+      {items.map(tab => {
         const isActive = activeTab === tab.id;
         const Icon = tab.icon;
         return (

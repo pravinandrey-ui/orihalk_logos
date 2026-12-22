@@ -10,15 +10,44 @@
  * `BookState` импортируется только как тип: рантайм-цикла между файлами нет.
  */
 import type { StoreApi } from 'zustand';
+import type { ExtractedEntityDiff } from '../types/agent';
 import type { Book } from '../types/book';
 import type { Character, Item, Location, PlotLine } from '../types/entities';
-import type { ExtractedEntityDiff } from '../types/agent';
 import type { BookState } from './useBookStore';
 import { cloneEntities, mergeEntities, type EntityApplySnapshot } from '../utils/entityDiffMerge';
+import {
+  appendCharacterHistory,
+  buildCharacterHistoryEntries,
+  characterHistoryChanges,
+  type CharacterHistoryMeta,
+} from '../utils/characterHistory';
 import { generateId } from '../utils/ids';
-import { invalidateContextCache } from '../utils/contextBuilder';
-import { saveBookToStorage } from '../utils/storage';
 import { storyIdOfChapter } from '../utils/storyStructure';
+import { commitBook } from './commitBook';
+
+/** Записать в историю книги изменения персонажа при ручной/адресованной правке. */
+function recordCharacterUpdate(
+  book: Book,
+  before: Character | undefined,
+  after: Character,
+  meta: Omit<CharacterHistoryMeta, 'source'>
+): Book {
+  const changes = characterHistoryChanges(before, after);
+  if (changes.length === 0) return book;
+  return appendCharacterHistory(book, [
+    {
+      id: generateId(),
+      characterId: after.id,
+      characterName: after.name,
+      ...(meta.chapterId ? { chapterId: meta.chapterId } : {}),
+      ...(meta.chapterNumber !== undefined ? { chapterNumber: meta.chapterNumber } : {}),
+      timestamp: meta.timestamp ?? Date.now(),
+      source: 'manual',
+      changes,
+      ...(meta.note ? { note: meta.note } : {}),
+    },
+  ]);
+}
 
 type EntityActionKey =
   | 'addCharacter'
@@ -51,26 +80,30 @@ export function createEntityActions(
         },
         updatedAt: Date.now(),
       };
-      invalidateContextCache(current.id);
-      saveBookToStorage(updated);
-      set({ currentBook: updated });
+      commitBook(set, get, updated);
       return char;
     },
 
     updateCharacter: character => {
       const current = get().currentBook;
       if (!current) return;
+      const before = current.entities.characters.find(c => c.id === character.id);
+      if (!before) return;
       const characters = current.entities.characters.map(c =>
         c.id === character.id ? character : c
       );
-      const updated: Book = {
+      const chapterId = get().activeChapterId ?? undefined;
+      const chapter = current.chapters.find(ch => ch.id === chapterId);
+      let updated: Book = {
         ...current,
         entities: { ...current.entities, characters },
         updatedAt: Date.now(),
       };
-      invalidateContextCache(current.id);
-      saveBookToStorage(updated);
-      set({ currentBook: updated });
+      updated = recordCharacterUpdate(updated, before, character, {
+        chapterId,
+        chapterNumber: chapter?.number,
+      });
+      commitBook(set, get, updated);
     },
 
     addLocation: locData => {
@@ -84,9 +117,7 @@ export function createEntityActions(
         },
         updatedAt: Date.now(),
       };
-      invalidateContextCache(current.id);
-      saveBookToStorage(updated);
-      set({ currentBook: updated });
+      commitBook(set, get, updated);
       return loc;
     },
 
@@ -101,9 +132,7 @@ export function createEntityActions(
         entities: { ...current.entities, locations },
         updatedAt: Date.now(),
       };
-      invalidateContextCache(current.id);
-      saveBookToStorage(updated);
-      set({ currentBook: updated });
+      commitBook(set, get, updated);
     },
 
     addItem: itemData => {
@@ -117,9 +146,7 @@ export function createEntityActions(
         },
         updatedAt: Date.now(),
       };
-      invalidateContextCache(current.id);
-      saveBookToStorage(updated);
-      set({ currentBook: updated });
+      commitBook(set, get, updated);
       return item;
     },
 
@@ -132,9 +159,7 @@ export function createEntityActions(
         entities: { ...current.entities, items },
         updatedAt: Date.now(),
       };
-      invalidateContextCache(current.id);
-      saveBookToStorage(updated);
-      set({ currentBook: updated });
+      commitBook(set, get, updated);
     },
 
     addPlotLine: plData => {
@@ -148,9 +173,7 @@ export function createEntityActions(
         },
         updatedAt: Date.now(),
       };
-      invalidateContextCache(current.id);
-      saveBookToStorage(updated);
-      set({ currentBook: updated });
+      commitBook(set, get, updated);
       return pl;
     },
 
@@ -165,9 +188,7 @@ export function createEntityActions(
         entities: { ...current.entities, plotLines },
         updatedAt: Date.now(),
       };
-      invalidateContextCache(current.id);
-      saveBookToStorage(updated);
-      set({ currentBook: updated });
+      commitBook(set, get, updated);
     },
 
     /**
@@ -223,9 +244,7 @@ export function createEntityActions(
         entities: { characters, locations, items, plotLines },
         updatedAt: Date.now(),
       };
-      invalidateContextCache(current.id);
-      saveBookToStorage(updated);
-      set({ currentBook: updated });
+      commitBook(set, get, updated);
     },
 
     setChapterWorldRejected: (chapterId, rejected) => {
@@ -242,9 +261,7 @@ export function createEntityActions(
       });
       if (!found) return;
       const updated: Book = { ...current, chapters, updatedAt: Date.now() };
-      invalidateContextCache(current.id);
-      saveBookToStorage(updated);
-      set({ currentBook: updated });
+      commitBook(set, get, updated);
     },
 
     applyEntityDiff: (
@@ -262,6 +279,9 @@ export function createEntityActions(
         bookId: current.id,
         chapterId,
         entities: cloneEntities(current.entities),
+        characterHistory: current.characterHistory
+          ? [...current.characterHistory]
+          : undefined,
         bibleUpdatedAt: current.bibleUpdatedAt,
         bibleActualizedThroughChapter: current.bibleActualizedThroughChapter,
         bibleActualizedChapterIds: current.bibleActualizedChapterIds
@@ -323,8 +343,22 @@ export function createEntityActions(
               return ids;
             })();
 
+      const historyEntries = buildCharacterHistoryEntries(
+        current.entities.characters,
+        entities.characters,
+        {
+          source: 'world',
+          chapterId,
+          chapterNumber,
+          timestamp: now,
+          note: diff.summaryOfEvents,
+        }
+      );
+      const withHistory = appendCharacterHistory(current, historyEntries);
+
       const updated: Book = {
         ...current,
+        characterHistory: withHistory.characterHistory,
         entities,
         chapters,
         bibleUpdatedAt: now,
@@ -343,9 +377,7 @@ export function createEntityActions(
         updatedAt: now,
       };
 
-      invalidateContextCache(current.id);
-      saveBookToStorage(updated);
-      set({ currentBook: updated, lastEntityApply: snapshot });
+      commitBook(set, get, updated, { extra: { lastEntityApply: snapshot } });
     },
   };
 }

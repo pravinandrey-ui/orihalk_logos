@@ -115,6 +115,16 @@ async function writeDailyCopy(root: MirrorDirHandle): Promise<WorkspaceCopyInfo>
     histories: false,
     compact: true,
   });
+  const manifest = (JSON.parse(json) as {
+    manifest?: { missingBooks?: Array<{ title?: string }> };
+  }).manifest;
+  const missing = manifest?.missingBooks ?? [];
+  if (missing.length > 0) {
+    const names = missing.map(item => item.title || 'без названия').slice(0, 3).join(', ');
+    throw new Error(
+      `Суточная копия не создана: не удалось прочитать книг — ${missing.length} (${names}${missing.length > 3 ? '…' : ''})`
+    );
+  }
   const copy = await writeWorkspaceCopy(root, json);
   markWorkspaceCopy(copy.name, fingerprint);
   return copy;

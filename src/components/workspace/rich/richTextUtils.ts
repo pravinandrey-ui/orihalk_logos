@@ -9,7 +9,7 @@ import type { EditorMarkId } from '../../../utils/editorMarkup';
  * по ширине, как страница книги; левый край остаётся выбором для узкой колонки.
  */
 export const RICH_TEXT_CLASS =
-  'font-serif text-base leading-[1.85] tracking-normal whitespace-pre-wrap break-words';
+  'manuscript-text tracking-normal whitespace-pre-wrap break-words';
 
 /** Класс выравнивания прозы: слева или по ширине с переносами. */
 export function textAlignClass(align: 'left' | 'justify'): string {

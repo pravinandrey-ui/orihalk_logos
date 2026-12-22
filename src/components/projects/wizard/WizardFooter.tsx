@@ -1,7 +1,7 @@
 import React from 'react';
 import { ChevronLeft, ChevronRight, Loader2, Rocket } from 'lucide-react';
 import { Button } from '../../ui/button';
-import type { BookKind } from '../../../types/book';
+import type { BookForm, BookKind } from '../../../types/book';
 import { finishButtonLabel } from '../setupWizardConfig';
 
 interface Props {
@@ -16,6 +16,7 @@ interface Props {
    */
   canFinish: boolean;
   kind: BookKind;
+  form?: BookForm;
   /** Мастер открыт поверх книги-черновика: книга уже есть, её надо завершить. */
   resuming?: boolean;
   onBack: () => void;
@@ -37,6 +38,7 @@ export const WizardFooter: React.FC<Props> = ({
   canProceed,
   canFinish,
   kind,
+  form,
   resuming = false,
   onBack,
   onNext,
@@ -69,7 +71,7 @@ export const WizardFooter: React.FC<Props> = ({
           ) : (
             <Rocket className="w-3.5 h-3.5" />
           )}
-          {finishButtonLabel(kind, isCreating, resuming)}
+          {finishButtonLabel(kind, isCreating, resuming, form)}
         </Button>
       ) : (
         <Button

@@ -20,14 +20,13 @@ import { countLabel } from '../../utils/pluralize';
 import { formatAbsoluteDateTime, formatClockTime, formatRelativeTime } from '../../utils/time';
 import { emitAppCommand } from '../../utils/commandBus';
 import { useCoverTile } from '../../hooks/useCoverTile';
-import { WIZARD_STEPS } from './setupWizardConfig';
 import {
-  AlertCircle,
   ArrowDownUp,
   ArrowRight,
   BookMarked,
   CheckCircle2,
   Download,
+  Send,
   GitBranch,
   Image as ImageIcon,
   MessagesSquare,
@@ -73,6 +72,8 @@ export interface ProjectCardProps {
    */
   onOpenBrief?: () => void;
   onQuickExport: (format: ManuscriptFormat) => void;
+  /** Отправить рецензионную копию другому человеку. */
+  onSendForReview?: () => void;
   onDelete: () => void;
   /**
    * Отметка завершённости книги прямо с карточки: не зависит ни от сводки, ни
@@ -120,6 +121,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
   onContinueBook,
   onOpenBrief,
   onQuickExport,
+  onSendForReview,
   onDelete,
   onToggleCompleted,
   onOpenTransfer,
@@ -130,6 +132,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
   // Миниатюра читается лениво из `assets`: в индексе лежит только `hasCover`,
   // иначе каждое открытие «Проектов» тянуло бы все обложки библиотеки.
   const coverUri = useCoverTile(book);
+  const volumeLabel = formatMetadataVolume(book, counterFormats);
   const [renaming, setRenaming] = useState(false);
   /** Правку открыл пункт меню: после его закрытия фокус принадлежит полю. */
   const renameRequested = useRef(false);
@@ -152,16 +155,6 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
           <Badge variant="neutral" size="sm">
             {book.genre || 'Проза'}
           </Badge>
-          {kind === 'story' && (
-            <Badge variant="warning" size="sm">
-              рассказ
-            </Badge>
-          )}
-          {kind === 'collection' && (
-            <Badge variant="accent" size="sm">
-              сборник
-            </Badge>
-          )}
           {book.seriesId && (
             onOpenSeries ? (
               <button
@@ -195,19 +188,6 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          {/* Отсутствующий логлайн — иконка в углу заголовка + tooltip. */}
-          {!hasSynopsis && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="inline-flex">
-                  <AlertCircle className="h-3.5 w-3.5 text-warning" aria-label="Логлайн не заполнен" />
-                </span>
-              </TooltipTrigger>
-              <TooltipContent side="top" className="max-w-[220px] text-xs">
-                Логлайн не заполнен. Добавьте синопсис — агенты точнее держат замысел.
-              </TooltipContent>
-            </Tooltip>
-          )}
           {isCurrent && (
             <Badge variant="accent" size="sm">
               Открыта
@@ -252,7 +232,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
               data-testid={`project-draft-caption-${book.id}`}
               className="mb-4 text-2xs leading-relaxed text-muted-foreground"
             >
-              шаг {wizardDraft.step + 1} из {WIZARD_STEPS.length} · сохранено{' '}
+              шаг {wizardDraft.step + 1} · сохранено{' '}
               {formatClockTime(wizardDraft.savedAt)}
             </p>
           ) : (
@@ -267,10 +247,13 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
         </div>
       </div>
 
-      {/* Метрики подписаны словами — декоративные иконки дублировали подпись. */}
-      <div className="mb-4 grid grid-cols-2 gap-2 rounded-xl bg-zinc-50 p-2.5 text-2xs text-muted-foreground dark:bg-zinc-800/50">
-        <div className="flex items-center gap-1.5">
-          <span className="min-w-0 truncate">
+      {/* Метрики подписаны словами — декоративные иконки дублировали подпись.
+          Объём и число глав идут одной строкой с переносом: длинная комбинация
+          счётчиков («0,00 а.л. · 119 знаков · 19 слов») не обрезается на узкой
+          карточке. */}
+      <div className="mb-4 grid grid-cols-1 gap-1 rounded-xl bg-zinc-50 p-2.5 text-2xs text-muted-foreground dark:bg-zinc-800/50">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span className="min-w-0 break-words">
             {kind === 'collection'
               ? `${countLabel(storyCount ?? 0, ['рассказ', 'рассказа', 'рассказов'])} · ${countLabel(
                   book.chapterCount,
@@ -278,13 +261,18 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
                 )}`
               : countLabel(book.chapterCount, ['глава', 'главы', 'глав'])}
           </span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span className="min-w-0 truncate tabular-nums">
-            {formatMetadataVolume(book, counterFormats)}
+          <span aria-hidden className="text-zinc-300 dark:text-zinc-600">
+            ·
+          </span>
+          <span
+            data-testid={`project-volume-${book.id}`}
+            title={volumeLabel}
+            className="min-w-0 break-words tabular-nums"
+          >
+            {volumeLabel}
           </span>
         </div>
-        <div className="col-span-2 flex items-center gap-1.5 text-2xs text-muted-foreground">
+        <div className="flex items-center gap-1.5 text-2xs text-muted-foreground">
           {/* Относительная метка времени, полная дата — в title (hover). */}
           <span title={formatAbsoluteDateTime(book.updatedAt)}>
             Изменено: {formatRelativeTime(book.updatedAt)}
@@ -348,12 +336,22 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
               </DropdownMenuItem>
             ))}
             <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onClick={() => onSendForReview?.()}
+              disabled={!onSendForReview}
+              data-testid={`project-send-review-${book.id}`}
+              className="gap-2 text-xs"
+            >
+              <Send className="h-3.5 w-3.5 text-primary" />
+              Отправить на рецензию…
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
             <p
               data-testid="quick-export-disclaimer"
               className="px-2 py-1.5 text-2xs leading-snug text-muted-foreground"
             >
-              Это быстрый экспорт рукописи. Бэкапы, промпты, настройки и выгрузка нескольких
-              книг — в «Импорте и экспорте»
+              Это быстрый экспорт рукописи. Бэкапы, настройки и выгрузка нескольких
+              книг — в окне «Загрузить или сохранить»
             </p>
             <DropdownMenuSeparator />
             <DropdownMenuItem
@@ -362,7 +360,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
               className="gap-2 text-xs"
             >
               <ArrowDownUp className="h-3.5 w-3.5 text-primary" />
-              Открыть мастер…
+              Открыть «Загрузить или сохранить»…
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

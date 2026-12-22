@@ -85,7 +85,8 @@ async function seedProfiles(
 
 async function openChatAndSettings(page: Page): Promise<void> {
   await page.getByTestId('action-bar-chat').click();
-  await page.getByRole('navigation').getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
+  await page.getByTestId('settings-expert-chats-toggle').click();
   await expect(page.getByTestId('chat-browser-profile-card')).toBeVisible();
 }
 
@@ -223,7 +224,7 @@ test('свой user-agent: генерация заполняет поля и д�
     .click();
 
   await card.getByTestId('chat-browser-generate-env').click();
-  await expect(card.getByTestId('chat-browser-user-agent')).toHaveValue(/Chrome\/15\d/);
+  await expect(card.getByTestId('chat-browser-user-agent')).toHaveValue(/Chrome\/131/);
   await expect(card.getByTestId('chat-browser-locale')).toHaveValue('ru-RU');
   await expect(card.getByTestId('chat-browser-webgl-vendor')).not.toHaveValue('');
 

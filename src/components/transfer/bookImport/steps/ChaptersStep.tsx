@@ -55,6 +55,8 @@ interface ChaptersStepProps {
   mode: ImportAnalysisMode;
   channel: ImportChannel;
   hasKey: boolean;
+  /** Интерфейс без ИИ: канал анализа не выбирается, используется «Без ИИ». */
+  showAi: boolean;
   plan: ImportPlan;
   /** Разобранных пачек: строгая пересборка их сбрасывает. */
   analyzedWindows: number;
@@ -84,6 +86,9 @@ const FORMAT_LABELS: Record<string, string> = {
   fb2: 'FB2',
   epub: 'EPUB',
   docx: 'DOCX',
+  doc: 'DOC',
+  odt: 'ODT',
+  pdf: 'PDF',
 };
 
 /** Высота области текста: главный элемент шага, но не на весь экран. */
@@ -97,6 +102,7 @@ export const ChaptersStep: React.FC<ChaptersStepProps> = ({
   mode,
   channel,
   hasKey,
+  showAi,
   plan,
   analyzedWindows,
   positionRef,
@@ -155,7 +161,7 @@ export const ChaptersStep: React.FC<ChaptersStepProps> = ({
       description:
         `Сбросится ручная работа: границ, поставленных вручную — ${manualBoundaries}, `
         + `переименованных глав — ${renamedTitles}, разобранных наборов — ${analyzedWindows}. `
-        + 'Отменить это можно кнопкой «Вернуть как распарсил» до следующей правки.',
+        + 'Отменить это можно кнопкой «Вернуть распознанную структуру» до следующей правки.',
       confirmLabel: 'Пересобрать',
     });
     if (ok) onRebuildStrict();
@@ -167,7 +173,7 @@ export const ChaptersStep: React.FC<ChaptersStepProps> = ({
       return;
     }
     const ok = await askConfirm({
-      title: 'Вернуть разметку как распарсил?',
+      title: 'Вернуть распознанную структуру?',
       description:
         'Все правки границ и названий пропадут, разбор наборов будет сброшен. Файл заново не читается.',
       confirmLabel: 'Вернуть',
@@ -260,10 +266,10 @@ export const ChaptersStep: React.FC<ChaptersStepProps> = ({
             size="sm"
             onClick={() => void confirmFromParsed()}
             data-testid="book-import-rebuild-parsed"
-            title="Вернуть как распарсил"
+            title="Вернуть распознанную структуру"
             className="h-7 gap-1 rounded-lg px-1.5 text-2xs text-muted-foreground"
           >
-            <RotateCcw className="h-3.5 w-3.5" /> Как распарсил
+            <RotateCcw className="h-3.5 w-3.5" /> Как распознал файл
           </Button>
         </span>
       </div>
@@ -313,54 +319,66 @@ export const ChaptersStep: React.FC<ChaptersStepProps> = ({
             ]}
           />
         </div>
-        <p className="text-2xs leading-relaxed text-muted-foreground">
-          {mode === 'fast'
-            ? 'Главы усекаются (начало и финал), но в анализ попадают все — Библия покрывает книгу целиком.'
-            : 'Каждая глава уходит в модель целиком. Дороже и точнее: годится для сверки канона.'}
-          {' '}
-          Запросов: <span className="font-semibold">{plan.requests}</span>, знаков:{' '}
-          <span className="font-semibold">{plan.promptChars.toLocaleString('ru-RU')}</span>.
-        </p>
+        {showAi ? (
+          <>
+            <p className="text-2xs leading-relaxed text-muted-foreground">
+              {mode === 'fast'
+                ? 'Главы усекаются (начало и финал), но в анализ попадают все — Библия покрывает книгу целиком.'
+                : 'Каждая глава уходит в модель целиком. Дороже и точнее: годится для сверки канона.'}
+              {' '}
+              Запросов: <span className="font-semibold">{plan.requests}</span>, знаков:{' '}
+              <span className="font-semibold">{plan.promptChars.toLocaleString('ru-RU')}</span>.
+            </p>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200 pt-3 dark:border-zinc-800">
-          <span className="flex items-center gap-1.5 text-2xs font-semibold text-zinc-600 dark:text-zinc-300">
-            <Sparkles className="h-3.5 w-3.5 text-primary" aria-hidden="true" /> Канал анализа
-          </span>
-          <SegmentedControl
-            value={channel}
-            onChange={next => onChannel(next as ImportChannel)}
-            ariaLabel="Канал анализа книги"
-            size="sm"
-            options={[
-              {
-                id: 'api',
-                label: BOOK_IMPORT_CHANNEL_LABELS.api,
-                icon: <Sparkles className="h-3.5 w-3.5" />,
-                testId: 'book-import-channel-api',
-              },
-              {
-                id: 'external',
-                label: BOOK_IMPORT_CHANNEL_LABELS.external,
-                icon: <MessageSquare className="h-3.5 w-3.5" />,
-                testId: 'book-import-channel-external',
-              },
-              {
-                id: 'heuristic',
-                label: BOOK_IMPORT_CHANNEL_LABELS.heuristic,
-                icon: <Wand2 className="h-3.5 w-3.5" />,
-                testId: 'book-import-channel-heuristic',
-              },
-            ]}
-          />
-        </div>
-        <p className="text-2xs leading-relaxed text-muted-foreground">
-          {BOOK_IMPORT_CHANNEL_HINTS[channel]}
-          {channel === 'api' && !hasKey && (
-            <span className="ml-1 font-semibold text-warning">
-              Ключа API нет — запустится внешний чат.
-            </span>
-          )}
-        </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+              <span className="flex items-center gap-1.5 text-2xs font-semibold text-zinc-600 dark:text-zinc-300">
+                <Sparkles className="h-3.5 w-3.5 text-primary" aria-hidden="true" /> Канал анализа
+              </span>
+              <SegmentedControl
+                value={channel}
+                onChange={next => onChannel(next as ImportChannel)}
+                ariaLabel="Канал анализа книги"
+                size="sm"
+                options={[
+                  {
+                    id: 'api',
+                    label: BOOK_IMPORT_CHANNEL_LABELS.api,
+                    icon: <Sparkles className="h-3.5 w-3.5" />,
+                    testId: 'book-import-channel-api',
+                  },
+                  {
+                    id: 'external',
+                    label: BOOK_IMPORT_CHANNEL_LABELS.external,
+                    icon: <MessageSquare className="h-3.5 w-3.5" />,
+                    testId: 'book-import-channel-external',
+                  },
+                  {
+                    id: 'heuristic',
+                    label: BOOK_IMPORT_CHANNEL_LABELS.heuristic,
+                    icon: <Wand2 className="h-3.5 w-3.5" />,
+                    testId: 'book-import-channel-heuristic',
+                  },
+                ]}
+              />
+            </div>
+            <p className="text-2xs leading-relaxed text-muted-foreground">
+              {BOOK_IMPORT_CHANNEL_HINTS[channel]}
+              {channel === 'api' && !hasKey && (
+                <span className="ml-1 font-semibold text-warning">
+                  Ключа API нет — запустится внешний чат.
+                </span>
+              )}
+            </p>
+          </>
+        ) : (
+          <p className="text-2xs leading-relaxed text-muted-foreground">
+            {mode === 'fast'
+              ? 'В разбор попадут все главы — по начало и финал каждой.'
+              : 'В разбор попадает целиком каждая глава: дольше, но полнее.'}
+            {' '}
+            Название, жанр и синопсис определяются из текста книги, без модели.
+          </p>
+        )}
       </div>
     </div>
   );

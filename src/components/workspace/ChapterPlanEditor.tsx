@@ -202,6 +202,14 @@ export const ChapterPlanEditor: React.FC<ChapterPlanEditorProps> = ({ chapter, f
   return (
     <>
       <div ref={sectionRef} data-testid="chapter-plan-section" className="space-y-2.5">
+        {chapter.planStale && (
+          <p
+            data-testid="chapter-plan-stale"
+            className="rounded-lg border border-warning/30 bg-warning/10 p-2.5 text-2xs leading-relaxed text-warning"
+          >
+            План устарел после разделения главы — проверьте и обновите его.
+          </p>
+        )}
         {/* Строка действий раздела: счётчик ориентиров и правка плана. Раньше это
             была шапка сворачиваемой секции — теперь раздел один на панель, и
             счётчик живёт рядом с действием, а не над пустым местом. */}
@@ -365,9 +373,9 @@ export const ChapterPlanEditor: React.FC<ChapterPlanEditorProps> = ({ chapter, f
               Карточка сцены
             </div>
             <p className="text-2xs leading-snug text-muted-foreground">
-              Цель, препятствие, поворот, решение и цена. Пустые поля не сохраняются; карточка
-              уходит в промпты плана и текста, когда заполнена. Тип сцены, уникальное действие и
-              «что меняется» приходят из плана серии и тоже правятся здесь.
+              Цель, препятствие, поворот, решение и цена. Пустые поля не сохраняются;
+              заполненная карточка остаётся вместе с планом главы. Тип сцены, уникальное
+              действие и «что меняется» тоже правятся здесь.
             </p>
           </div>
           <div className="grid gap-2 sm:grid-cols-3">

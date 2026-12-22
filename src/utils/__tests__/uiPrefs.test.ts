@@ -94,6 +94,47 @@ describe('настройки редактора', () => {
       railCollapsed: false,
       metaRow: 'auto',
       metaAfterProse: true,
+      fontFamily: 'literata',
+      fontSize: 16,
+      lineHeight: 1.85,
+      footnotes: 'right',
+    });
+  });
+
+  it('читает шрифт рукописи и откатывает неизвестные значения к дефолту', () => {
+    expect(getEditorPrefs()).toMatchObject({
+      fontFamily: 'literata',
+      fontSize: 16,
+      lineHeight: 1.85,
+    });
+    storage.setItem(
+      STORAGE_KEYS.editorPrefs,
+      JSON.stringify({ fontFamily: 'georgia', fontSize: 20, lineHeight: 1.7 })
+    );
+    expect(getEditorPrefs()).toMatchObject({
+      fontFamily: 'georgia',
+      fontSize: 20,
+      lineHeight: 1.7,
+    });
+    storage.setItem(
+      STORAGE_KEYS.editorPrefs,
+      JSON.stringify({ fontFamily: 'comic', fontSize: 99, lineHeight: 3 })
+    );
+    expect(getEditorPrefs()).toMatchObject({
+      fontFamily: 'literata',
+      fontSize: 16,
+      lineHeight: 1.85,
+    });
+  });
+
+  it('сохраняет выбранный шрифт рукописи', () => {
+    setEditorPref('fontFamily', 'inter');
+    setEditorPref('fontSize', 20);
+    setEditorPref('lineHeight', 2);
+    expect(getEditorPrefs()).toMatchObject({
+      fontFamily: 'inter',
+      fontSize: 20,
+      lineHeight: 2,
     });
   });
 

@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import type { EntityCrudTabConfig, EntityForm } from './EntityCrudTab';
 import { charactersFilter, itemsFilter, locationsFilter, plotLinesFilter } from './bibleFilters';
+import { CharacterHistoryList } from './CharacterHistoryList';
 import {
   CanonLoreDetail,
   CompactedBadge,
@@ -140,6 +141,7 @@ export const charactersTabConfig: EntityCrudTabConfig<Character> = {
     description: '',
     status: 'active',
     location: '',
+    firstAppearance: '',
     goals: '',
     fears: '',
     voice: '',
@@ -151,6 +153,9 @@ export const charactersTabConfig: EntityCrudTabConfig<Character> = {
     patronymic: '',
     addressFormsText: '',
     age: '',
+    appearance: '',
+    personality: '',
+    position: '',
     grade: '',
     school: '',
   }),
@@ -159,6 +164,10 @@ export const charactersTabConfig: EntityCrudTabConfig<Character> = {
     description: char.description,
     status: char.status,
     location: char.location || '',
+    appearance: char.appearance || '',
+    personality: char.personality || '',
+    position: char.position || '',
+    firstAppearance: char.firstAppearance || '',
     goals: char.goals || '',
     fears: char.fears || '',
     voice: char.voice || '',
@@ -178,6 +187,10 @@ export const charactersTabConfig: EntityCrudTabConfig<Character> = {
     description: form.description.trim(),
     status: form.status as EntityStatus,
     location: form.location.trim() || undefined,
+    appearance: String(form.appearance || '').trim() || undefined,
+    personality: String(form.personality || '').trim() || undefined,
+    position: String(form.position || '').trim() || undefined,
+    firstAppearance: String(form.firstAppearance || '').trim() || undefined,
     goals: form.goals.trim() || undefined,
     fears: form.fears.trim() || undefined,
     voice: String(form.voice || '').trim() || undefined,
@@ -194,6 +207,10 @@ export const charactersTabConfig: EntityCrudTabConfig<Character> = {
     description: form.description.trim(),
     status: form.status as EntityStatus,
     location: form.location.trim() || undefined,
+    appearance: String(form.appearance || '').trim() || undefined,
+    personality: String(form.personality || '').trim() || undefined,
+    position: String(form.position || '').trim() || undefined,
+    firstAppearance: String(form.firstAppearance || '').trim() || undefined,
     goals: form.goals.trim() || undefined,
     fears: form.fears.trim() || undefined,
     voice: String(form.voice || '').trim() || undefined,
@@ -245,6 +262,36 @@ export const charactersTabConfig: EntityCrudTabConfig<Character> = {
         />
       </div>
 
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="space-y-1">
+          <Label className="text-xs">Внешность</Label>
+          <Input
+            value={form.appearance || ''}
+            onChange={e => setForm({ ...form, appearance: e.target.value })}
+            placeholder="Высокий, седой, шрам через бровь"
+            className="rounded-xl text-xs"
+          />
+        </div>
+        <div className="space-y-1">
+          <Label className="text-xs">Характер</Label>
+          <Input
+            value={form.personality || ''}
+            onChange={e => setForm({ ...form, personality: e.target.value })}
+            placeholder="Сдержанный, упрямый, верный слову"
+            className="rounded-xl text-xs"
+          />
+        </div>
+      </div>
+      <div className="space-y-1">
+        <Label className="text-xs">Положение (роль, должность, статус)</Label>
+        <Input
+          value={form.position || ''}
+          onChange={e => setForm({ ...form, position: e.target.value })}
+          placeholder="Капитан корабля"
+          className="rounded-xl text-xs"
+        />
+      </div>
+
       <div className="space-y-2 rounded-xl border border-zinc-200 bg-zinc-50/60 p-3 dark:border-zinc-800 dark:bg-zinc-900/40">
         <div>
           <p className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -284,7 +331,7 @@ export const charactersTabConfig: EntityCrudTabConfig<Character> = {
             className="rounded-xl text-xs"
           />
         </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1">
             <Label className="text-xs">Возраст</Label>
             <Input
@@ -296,29 +343,45 @@ export const charactersTabConfig: EntityCrudTabConfig<Character> = {
             />
           </div>
           <div className="space-y-1">
-            <Label className="text-xs">Класс</Label>
+            <Label className="text-xs">Первое появление</Label>
             <Input
-              value={form.grade || ''}
-              onChange={e => setForm({ ...form, grade: e.target.value })}
-              placeholder="11-Б"
-              className="rounded-xl text-xs"
-            />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs">Школа</Label>
-            <Input
-              value={form.school || ''}
-              onChange={e => setForm({ ...form, school: e.target.value })}
-              placeholder="школа №6"
+              value={form.firstAppearance || ''}
+              onChange={e => setForm({ ...form, firstAppearance: e.target.value })}
+              placeholder="Глава 1 или пролог"
               className="rounded-xl text-xs"
             />
           </div>
         </div>
+        <details className="rounded-xl border border-zinc-200/80 p-2.5 text-xs dark:border-zinc-800">
+          <summary className="cursor-pointer text-muted-foreground">
+            Школа и класс (необязательно)
+          </summary>
+          <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <Label className="text-xs">Класс</Label>
+              <Input
+                value={form.grade || ''}
+                onChange={e => setForm({ ...form, grade: e.target.value })}
+                placeholder="11-Б"
+                className="rounded-xl text-xs"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Школа</Label>
+              <Input
+                value={form.school || ''}
+                onChange={e => setForm({ ...form, school: e.target.value })}
+                placeholder="школа №6"
+                className="rounded-xl text-xs"
+              />
+            </div>
+          </div>
+        </details>
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="space-y-1">
-          <Label className="text-xs">Текущая локация</Label>
+          <Label className="text-xs">Где сейчас</Label>
           <Input
             value={form.location}
             onChange={e => setForm({ ...form, location: e.target.value })}
@@ -427,6 +490,26 @@ export const charactersTabConfig: EntityCrudTabConfig<Character> = {
         </div>
       ) : null}
 
+      {(char.appearance || char.personality || char.position) && (
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          {char.appearance && (
+            <DetailField label="Внешность" icon={<User className="w-3.5 h-3.5 text-primary" />}>
+              {char.appearance}
+            </DetailField>
+          )}
+          {char.personality && (
+            <DetailField label="Характер" icon={<Heart className="w-3.5 h-3.5 text-primary" />}>
+              {char.personality}
+            </DetailField>
+          )}
+          {char.position && (
+            <DetailField label="Положение" icon={<Shield className="w-3.5 h-3.5 text-primary" />}>
+              {char.position}
+            </DetailField>
+          )}
+        </div>
+      )}
+
       {char.voice ? (
         <DetailField label="Голос и лексикон" icon={<MessageSquare className="w-3.5 h-3.5 text-primary" />}>
           {char.voice}
@@ -461,6 +544,7 @@ export const charactersTabConfig: EntityCrudTabConfig<Character> = {
       ) : null}
 
       <CanonLoreDetail entity={char} />
+      <CharacterHistoryList characterId={char.id} />
     </div>
   ),
 };
@@ -749,6 +833,7 @@ export const plotLinesTabConfig: EntityCrudTabConfig<PlotLine> = {
     description: '',
     status: 'in_progress',
     selectedCharIds: [],
+    selectedLocationIds: [],
     canonFactsText: '',
     details: '',
   }),
@@ -757,6 +842,7 @@ export const plotLinesTabConfig: EntityCrudTabConfig<PlotLine> = {
     description: plot.description,
     status: plot.status,
     selectedCharIds: plot.involvedCharacters || [],
+    selectedLocationIds: plot.involvedLocations || [],
     canonFactsText: factsToText(plot.canonFacts),
     details: plot.details || '',
   }),
@@ -765,6 +851,7 @@ export const plotLinesTabConfig: EntityCrudTabConfig<PlotLine> = {
     description: form.description.trim(),
     status: form.status as PlotLine['status'],
     involvedCharacters: form.selectedCharIds as string[],
+    involvedLocations: form.selectedLocationIds as string[],
     canonFacts: textToFacts(form.canonFactsText),
     details: String(form.details || '').trim(),
   }),
@@ -774,12 +861,14 @@ export const plotLinesTabConfig: EntityCrudTabConfig<PlotLine> = {
     description: form.description.trim(),
     status: form.status as PlotLine['status'],
     involvedCharacters: form.selectedCharIds as string[],
+    involvedLocations: form.selectedLocationIds as string[],
     canonFacts: textToFacts(form.canonFactsText),
     details: String(form.details || '').trim(),
   }),
   renderFormExtras: renderCanonLoreFields,
   renderForm: (form, setForm, ctx) => {
     const selectedCharIds: string[] = form.selectedCharIds || [];
+    const selectedLocationIds: string[] = form.selectedLocationIds || [];
 
     const toggleCharacter = (charId: string) => {
       setForm(prev => ({
@@ -787,6 +876,15 @@ export const plotLinesTabConfig: EntityCrudTabConfig<PlotLine> = {
         selectedCharIds: selectedCharIds.includes(charId)
           ? selectedCharIds.filter(id => id !== charId)
           : [...selectedCharIds, charId],
+      }));
+    };
+
+    const toggleLocation = (locationId: string) => {
+      setForm(prev => ({
+        ...prev,
+        selectedLocationIds: selectedLocationIds.includes(locationId)
+          ? selectedLocationIds.filter(id => id !== locationId)
+          : [...selectedLocationIds, locationId],
       }));
     };
 
@@ -855,6 +953,28 @@ export const plotLinesTabConfig: EntityCrudTabConfig<PlotLine> = {
             </div>
           </div>
         )}
+        {ctx.locations.length > 0 && (
+          <div className="space-y-1.5">
+            <Label className="text-xs">Где развивается линия (локации)</Label>
+            <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto p-2 border rounded-xl border-zinc-200 dark:border-zinc-800">
+              {ctx.locations.map(location => {
+                const isSelected = selectedLocationIds.includes(location.id);
+                return (
+                  <button
+                    key={location.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    data-testid={`plotline-location-${location.id}`}
+                    onClick={() => toggleLocation(location.id)}
+                    className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${selectableChipClass(isSelected)}`}
+                  >
+                    {location.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
     );
   },
@@ -867,6 +987,9 @@ export const plotLinesTabConfig: EntityCrudTabConfig<PlotLine> = {
   renderDetail: (line, ctx) => {
     const involved = (line.involvedCharacters || [])
       .map(id => ctx.characters.find(c => c.id === id))
+      .filter(Boolean);
+    const involvedPlaces = (line.involvedLocations || [])
+      .map(id => ctx.locations.find(location => location.id === id))
       .filter(Boolean);
 
     return (
@@ -901,6 +1024,24 @@ export const plotLinesTabConfig: EntityCrudTabConfig<PlotLine> = {
                   className="px-2 py-0.5 rounded-lg bg-primary/10 dark:bg-primary/15 text-primary dark:text-primary text-2xs font-medium"
                 >
                   {c!.name}
+                </span>
+              ))}
+            </div>
+          </DetailField>
+        ) : null}
+
+        {involvedPlaces.length > 0 ? (
+          <DetailField
+            label="Где развивается линия"
+            icon={<MapPin className="w-3.5 h-3.5 text-info" />}
+          >
+            <div className="flex flex-wrap gap-1.5">
+              {involvedPlaces.map(place => (
+                <span
+                  key={place!.id}
+                  className="px-2 py-0.5 rounded-lg bg-info/10 dark:bg-info/15 text-info text-2xs font-medium"
+                >
+                  {place!.name}
                 </span>
               ))}
             </div>

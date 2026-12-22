@@ -27,7 +27,7 @@ Russian: [`README.md`](README.md), [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) an
   live next to the text. Assistants — plan, prose, critique, revision, line edit,
   continuity, beta feedback and "World" — are opt-in.
 - **Three working modes.** **"I write myself"** (recommended): AI advises and
-  checks on request; the text and decisions are yours. **"Help me"**: AI develops
+  checks on request; the text and decisions are yours. **"AI helps me"**: AI develops
   a plan, checks the manuscript and proposes fixes. **"AI writes"**: AI drafts
   from your materials. The app never silently changes an existing project's mode.
 - **The bible is the memory.** Characters, places, items, plot lines and terms
@@ -42,7 +42,7 @@ Russian: [`README.md`](README.md), [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) an
 | Mode | Starting stages |
 |---|---|
 | **I write myself** (recommended) | "World" only: the bible updates from your text |
-| **Help me** | plan, critique, revision, world |
+| **AI helps me** | plan, critique, revision, world |
 | **AI writes** | plan, prose, critique, revision, world |
 
 Built-in pipeline presets: **Full**, **Draft**, **Extended**, **Authoring**,

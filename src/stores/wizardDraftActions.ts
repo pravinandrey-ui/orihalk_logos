@@ -25,10 +25,10 @@ import {
   deleteBookFromStorage,
   getBookById,
   getBookList,
-  saveBookToStorage,
 } from '../utils/storage';
+import { commitBook } from './commitBook';
 import { generateId } from '../utils/ids';
-import { normalizeBookKind } from '../data/workTypes';
+import { formFromBookKind, normalizeBookForm, normalizeBookKind } from '../data/workTypes';
 import { stampBookSchema } from '../data/bookSchema';
 import {
   UNTITLED_DRAFT_TITLE as UNTITLED,
@@ -76,6 +76,7 @@ function createDraftBook(draft: WizardDraft, now: number): Book {
     genre: draftGenre(draft),
     synopsis: draft.fields.synopsis,
     kind: normalizeBookKind(draft.fields.kind),
+    form: draft.fields.form ? normalizeBookForm(draft.fields.form) : formFromBookKind(draft.fields.kind),
     entities: { characters: [], locations: [], items: [], plotLines: [] },
     chapters: [
       {
@@ -121,16 +122,13 @@ export function createWizardDraftActions(
           genre: draftGenre(saved) || base.genre,
           synopsis: saved.fields.synopsis,
           kind: normalizeBookKind(saved.fields.kind),
+          form: saved.fields.form
+            ? normalizeBookForm(saved.fields.form)
+            : formFromBookKind(saved.fields.kind),
           updatedAt: now,
           wizardDraft: saved,
         };
-        saveBookToStorage(updated);
-        set({
-          // Открытая книга не меняется: черновик пишется «без шума».
-          ...(state.currentBook?.id === updated.id ? { currentBook: updated } : {}),
-          bookList: getBookList(),
-          wizardDraftBookId: updated.id,
-        });
+        commitBook(set, get, updated, { extra: { wizardDraftBookId: updated.id } });
         return updated.id;
       }
 
@@ -138,8 +136,10 @@ export function createWizardDraftActions(
       if (!hasWizardTitle(saved.fields)) return null;
 
       const created = createDraftBook(saved, now);
-      saveBookToStorage(created);
-      set({ bookList: getBookList(), wizardDraftBookId: created.id });
+      commitBook(set, get, created, {
+        keepCurrent: true,
+        extra: { wizardDraftBookId: created.id },
+      });
       return created.id;
     },
 
@@ -155,6 +155,9 @@ export function createWizardDraftActions(
         genre: setup.genre.trim() || base.genre,
         synopsis: setup.synopsis.trim(),
         kind: normalizeBookKind(setup.kind),
+        form: setup.form
+          ? normalizeBookForm(setup.form)
+          : base.form ?? formFromBookKind(setup.kind),
         updatedAt: Date.now(),
         ...(setup.styleConfig ? { styleConfig: setup.styleConfig } : {}),
         ...(setup.generationConfig ? { generationConfig: setup.generationConfig } : {}),
@@ -163,14 +166,14 @@ export function createWizardDraftActions(
         // Метка снимается здесь и только здесь: мастер завершён.
         wizardDraft: undefined,
       };
-      saveBookToStorage(updated);
-      set({
-        currentBook: updated,
-        activeChapterId: updated.chapters[0]?.id ?? null,
-        bookList: getBookList(),
-        // Снимок отмены принадлежит прежней книге — отменять его в новой нельзя.
-        lastEntityApply: null,
-        wizardDraftBookId: null,
+      commitBook(set, get, updated, {
+        forceCurrent: true,
+        extra: {
+          activeChapterId: updated.chapters[0]?.id ?? null,
+          // Снимок отмены принадлежит прежней книге — отменять его в новой нельзя.
+          lastEntityApply: null,
+          wizardDraftBookId: null,
+        },
       });
       return updated;
     },

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BookMarked,
   ExternalLink,
@@ -83,11 +83,14 @@ export const RunPauseCards: React.FC<{
   const pauseKey = pendingIdeas
     ? `${pendingIdeas.sourceChapterNumber}:${pendingIdeas.targetChapterNumber}`
     : '';
+  const pendingIdeasRef = useRef(pendingIdeas);
+  pendingIdeasRef.current = pendingIdeas;
   useEffect(() => {
-    if (!pendingIdeas) return;
-    setSelected(pendingIdeas.ideas);
+    if (!pauseKey) return;
+    const pending = pendingIdeasRef.current;
+    if (!pending) return;
+    setSelected(pending.ideas);
     setPassAll(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pauseKey]);
 
   const toggleIdea = (idea: string) =>

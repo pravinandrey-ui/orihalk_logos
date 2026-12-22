@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { AppHeader, AppTab } from '../components/layout/AppHeader';
 import { WritingWorkspace } from '../components/workspace/WritingWorkspace';
 import { WorkspaceSidebar, type WorkspaceSidebarView } from '../components/workspace/WorkspaceSidebar';
@@ -12,6 +12,9 @@ import { CommandPalette } from '../components/command/CommandPalette';
 import { ApiActivityOverlay } from '../components/workspace/ApiActivityOverlay';
 import { ConfirmDialogHost } from '../components/ui/ConfirmDialogHost';
 import { ScrollToTop } from '../components/ui/scroll-to-top';
+import { OnboardingSurveyDialog } from '../components/layout/OnboardingSurveyDialog';
+import { useInterfaceMode } from '../hooks/useInterfaceMode';
+import { readSidebarCollapsed, writeSidebarCollapsed } from '../utils/uiPrefs';
 // Хост мастера импорта подписан на шину команд, поэтому монтируется всегда: сам
 // он крошечный, а тяжёлый сеанс (каталог + мастер) грузится по первому открытию.
 import { LibraryImportHost } from '../components/agents-config/library/LibraryImportHost';
@@ -23,7 +26,7 @@ import { isTabVisible } from '../components/layout/appHeaderTabsConstants';
 import { useEverOpened } from '../hooks/useEverOpened';
 import { useChatDockLayout } from '../hooks/useChatDockLayout';
 import { useEmbeddedChatStore } from '../stores/useEmbeddedChatStore';
-import type { DetailsTab } from '../utils/commandBus';
+import { subscribeAppCommands, type DetailsTab } from '../utils/commandBus';
 import { requestWorkspaceLeave } from '../components/workspace/workspaceLeaveGuard';
 import type { PromptWorkshopRequest } from '../types/promptWorkshop';
 import { useAppCommands } from './useAppCommands';
@@ -36,42 +39,51 @@ import { useSampleBookSeed } from './useSampleBookSeed';
 import { isGlobalHotkeyBlocked } from '../utils/globalHotkeys';
 import { useAutoMirror } from '../hooks/useAutoMirror';
 import { useDailyWorkspaceCopy } from '../hooks/useWorkspaceCopies';
+import { useDailyProgress } from '../hooks/useDailyProgress';
+import { startAutoFolderSync } from '../stores/useSyncStore';
 import { useBookStore } from '../stores/useBookStore';
+import { retryableLazyLoader } from '../utils/lazyWithRetry';
 import type { ExportKind, TransferTab } from '../components/transfer/TransferWizard';
 import { WORKSPACE_DOCK_SLOT_ID } from '../components/workspace/workspaceChrome';
 
 // Тяжёлые разделы и модалки живут в отдельных чанках и грузятся по требованию.
-const BookBible = lazy(() =>
-  import('../components/bible/BookBible').then(module => ({ default: module.BookBible }))
-);
-const AnalyticsPanel = lazy(() =>
-  import('../components/analytics/AnalyticsPanel').then(module => ({ default: module.AnalyticsPanel }))
-);
-const AgentManager = lazy(() =>
-  import('../components/agents-config/AgentManager').then(module => ({ default: module.AgentManager }))
-);
-const ProjectManager = lazy(() =>
-  import('../components/projects/ProjectManager').then(module => ({ default: module.ProjectManager }))
-);
-const ApiSettingsModal = lazy(() =>
-  import('../components/settings/ApiSettingsModal').then(module => ({ default: module.ApiSettingsModal }))
-);
-const LocalModelsWebUi = lazy(() =>
-  import('../components/settings/LocalModelsWebUi').then(module => ({ default: module.LocalModelsWebUi }))
-);
-const ApiStatsDialog = lazy(() =>
-  import('../components/settings/ApiStatsDialog').then(module => ({ default: module.ApiStatsDialog }))
-);
-const TransferWizard = lazy(() =>
-  import('../components/transfer/TransferWizard').then(module => ({ default: module.TransferWizard }))
-);
-const CoverDialog = lazy(() =>
-  import('../components/cover/CoverDialog').then(module => ({ default: module.CoverDialog }))
-);
-const ModelDebugDialog = lazy(() =>
-  import('../components/debug/ModelDebugDialog').then(module => ({ default: module.ModelDebugDialog }))
-);
-const Settings = lazy(() => import('./Settings'));
+const BookBible = lazy(retryableLazyLoader(
+  () => import('../components/bible/BookBible').then(module => ({ default: module.BookBible })),
+  'bible'
+));
+const AnalyticsPanel = lazy(retryableLazyLoader(
+  () => import('../components/analytics/AnalyticsPanel').then(module => ({ default: module.AnalyticsPanel })),
+  'analytics'
+));
+const ProjectManager = lazy(retryableLazyLoader(
+  () => import('../components/projects/ProjectManager').then(module => ({ default: module.ProjectManager })),
+  'projects'
+));
+const ApiSettingsModal = lazy(retryableLazyLoader(
+  () => import('../components/settings/ApiSettingsModal').then(module => ({ default: module.ApiSettingsModal })),
+  'api-settings'
+));
+const LocalModelsWebUi = lazy(retryableLazyLoader(
+  () => import('../components/settings/LocalModelsWebUi').then(module => ({ default: module.LocalModelsWebUi })),
+  'local-models'
+));
+const ApiStatsDialog = lazy(retryableLazyLoader(
+  () => import('../components/settings/ApiStatsDialog').then(module => ({ default: module.ApiStatsDialog })),
+  'api-stats'
+));
+const TransferWizard = lazy(retryableLazyLoader(
+  () => import('../components/transfer/TransferWizard').then(module => ({ default: module.TransferWizard })),
+  'transfer'
+));
+const CoverDialog = lazy(retryableLazyLoader(
+  () => import('../components/cover/CoverDialog').then(module => ({ default: module.CoverDialog })),
+  'cover'
+));
+const ModelDebugDialog = lazy(retryableLazyLoader(
+  () => import('../components/debug/ModelDebugDialog').then(module => ({ default: module.ModelDebugDialog })),
+  'model-debug'
+));
+const Settings = lazy(retryableLazyLoader(() => import('./Settings'), 'settings'));
 
 const Index: React.FC = () => {
   // Раздел при загрузке — из сессии вкладки: F5 возвращает туда, где автор был,
@@ -100,7 +112,7 @@ const Index: React.FC = () => {
   // Глобальная компоновка: режим фокусировки и выдвижная панель контекста.
   const [zenMode, setZenMode] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
   // Активный раздел общей левой панели: «Главы» — первый, как и в рейле.
   const [sidebarView, setSidebarView] = useState<WorkspaceSidebarView>(
     initialSidebarViewFromSession
@@ -113,6 +125,7 @@ const Index: React.FC = () => {
   // Режим интерфейса: скрытые разделы недоступны и как цель перехода.
   // Открытая книга — адресат зеркала рукописи.
   const currentBookId = useBookStore(state => state.currentBook?.id ?? null);
+  const { showAi, allowAiConfig, showExpert } = useInterfaceMode();
 
   // Стабильные обработчики: без них React.memo на панелях не даёт эффекта.
   // Вкладку нормализуем: обработчик часто висит прямо на `onClick` и первым
@@ -123,12 +136,24 @@ const Index: React.FC = () => {
     setIsTransferOpen(true);
   }, []);
   const handleOpenImport = useCallback(() => handleOpenTransfer('import'), [handleOpenTransfer]);
-  const handleOpenApiSettings = useCallback(() => setIsApiSettingsOpen(true), []);
+  const handleOpenApiSettings = useCallback(() => {
+    if (allowAiConfig) setIsApiSettingsOpen(true);
+  }, [allowAiConfig]);
   const handleWorkshopRequestHandled = useCallback(() => setWorkshopRequest(null), []);
-  const handleOpenApiStats = useCallback(() => setIsApiStatsOpen(true), []);
+  const handleOpenApiStats = useCallback(() => {
+    if (showAi) setIsApiStatsOpen(true);
+  }, [showAi]);
   const handleToggleZen = useCallback(() => setZenMode(v => !v), []);
   const handleOpenChapterNav = useCallback(() => setMobileNavOpen(true), []);
-  const handleToggleSidebar = useCallback(() => setSidebarCollapsed(v => !v), []);
+  const handleToggleSidebar = useCallback(
+    () =>
+      setSidebarCollapsed(prev => {
+        const next = !prev;
+        writeSidebarCollapsed(next);
+        return next;
+      }),
+    []
+  );
   const handleOpenPalette = useCallback(() => setPaletteOpen(true), []);
 
   /**
@@ -148,6 +173,18 @@ const Index: React.FC = () => {
   );
 
   const handleBookSelected = useCallback(() => void changeTab('workspace'), [changeTab]);
+
+  // Переход «К главе» из аналитики и других разделов: вкладка «Написание» в этот
+  // момент может быть не смонтирована, поэтому команду слушает и оболочка.
+  useEffect(
+    () =>
+      subscribeAppCommands(command => {
+        if (command.type !== 'switch-chapter') return;
+        useBookStore.getState().setActiveChapter(command.chapterId);
+        void changeTab('workspace');
+      }),
+    [changeTab]
+  );
 
   // Нижние вкладки телефона: «Главы» и «Мир» сначала возвращают в рабочую зону,
   // иначе лист открывается поверх чужого раздела. Каждая вкладка — явный раздел,
@@ -215,21 +252,29 @@ const Index: React.FC = () => {
     coverBookId,
     debugProbesOpen, setDebugProbesOpen,
     localModelsOpen, setLocalModelsOpen,
+    bibleRequest,
   } = useAppCommands({
     onOpenDetails: (tab, workshop) => {
-      // Под-вкладку меняем только после реального перехода: иначе deep-link в
-      // скрытый раздел или отказ guard'а молча менял бы невидимое состояние.
-      void changeTab('details').then(ok => {
-        if (!ok) return;
-        setAgentTab(tab);
-        setWorkshopRequest(workshop);
-      });
+      // Под-вкладка «Для опытных» живёт внутри «Настроек»: открываем раздел
+      // настроек и передаём выбранную под-вкладку.
+      setAgentTab(tab);
+      setWorkshopRequest(workshop);
+      void changeTab('settings');
     },
     onMenuTab: next => void changeTab(next),
     onOpenTransfer: handleOpenTransfer,
     onOpenApiSettings: handleOpenApiSettings,
     onOpenApiStats: handleOpenApiStats,
   });
+
+  // При смене сложности/отключении ИИ закрываем технические диалоги, чтобы они
+  // не остались открытыми поверх «Лёгкого» интерфейса.
+  useEffect(() => {
+    if (!allowAiConfig) setIsApiSettingsOpen(false);
+    if (!showAi) setIsApiStatsOpen(false);
+    if (!showExpert) setLocalModelsOpen(false);
+    if (!showExpert) setDebugProbesOpen(false);
+  }, [allowAiConfig, showAi, showExpert, setLocalModelsOpen, setDebugProbesOpen]);
 
   // Панель локальных моделей грузится по первому открытию и остаётся смонтированной:
   // история тест-чата — сессионная и не должна теряться при закрытии модала.
@@ -250,6 +295,8 @@ const Index: React.FC = () => {
   // Суточная копия всего пространства в ту же папку: проверка «сегодня уже
   // снимали?» читается из папки, поэтому хук тихий и вызывается один раз.
   useDailyWorkspaceCopy();
+  useDailyProgress();
+  useEffect(() => startAutoFolderSync(), []);
 
   const showSidePanels = activeTab === 'workspace' && !zenMode;
   const chatDockOpen = useEmbeddedChatStore(
@@ -268,13 +315,12 @@ const Index: React.FC = () => {
           activeTab={activeTab}
           onTabChange={next => void changeTab(next)}
           onOpenTransfer={handleOpenTransfer}
-          onOpenApiSettings={handleOpenApiSettings}
-          onOpenApiStats={handleOpenApiStats}
           zenMode={zenMode}
           onToggleZen={handleToggleZen}
           onOpenChapterNav={handleOpenChapterNav}
           showChaptersButton={sidePanel.sidebar === 'overlay'}
           onOpenPalette={handleOpenPalette}
+          railAligned={showSidePanels && sidePanel.sidebar === 'inline' && !effectiveSidebarCollapsed}
         />
       )}
 
@@ -300,6 +346,7 @@ const Index: React.FC = () => {
               <WritingWorkspace
                 onOpenApiSettings={handleOpenApiSettings}
                 onOpenApiStats={handleOpenApiStats}
+                onOpenLibrary={() => void changeTab('projects')}
                 zenMode={zenMode}
                 onToggleZen={handleToggleZen}
                 openStyleSignal={styleSignal}
@@ -313,7 +360,10 @@ const Index: React.FC = () => {
             <Suspense fallback={<PanelFallback />}>
               {activeTab === 'bible' && (
                 <div className="flex-1 overflow-y-auto scrollbar-soft">
-                  <BookBible />
+                  <BookBible
+                    onOpenLibrary={() => void changeTab('projects')}
+                    request={bibleRequest}
+                  />
                   <ScrollToTop label="К началу раздела" />
                 </div>
               )}
@@ -321,17 +371,6 @@ const Index: React.FC = () => {
               {activeTab === 'analytics' && (
                 <div className="flex-1 overflow-y-auto scrollbar-soft">
                   <AnalyticsPanel focus={analyticsFocus} />
-                  <ScrollToTop label="К началу раздела" />
-                </div>
-              )}
-
-              {activeTab === 'details' && (
-                <div className="flex-1 overflow-y-auto scrollbar-soft">
-                  <AgentManager
-                    initialTab={agentTab ?? undefined}
-                    workshopRequest={workshopRequest}
-                    onWorkshopRequestHandled={handleWorkshopRequestHandled}
-                  />
                   <ScrollToTop label="К началу раздела" />
                 </div>
               )}
@@ -350,7 +389,7 @@ const Index: React.FC = () => {
                 </div>
               )}
 
-              {activeTab === 'settings' && (
+              {(activeTab === 'settings' || activeTab === 'details') && (
                 // `relative` — якорь для абсолютных потомков (вроде `sr-only`):
                 // без него они позиционируются относительно документа и
                 // растягивают `<html>`, создавая вторую полосу прокрутки.
@@ -359,8 +398,11 @@ const Index: React.FC = () => {
                     onOpenApiSettings={handleOpenApiSettings}
                     onOpenApiStats={handleOpenApiStats}
                     onOpenTransfer={() => handleOpenTransfer('export')}
-                    focus={settingsFocus}
+                    focus={activeTab === 'details' ? 'advanced' : settingsFocus}
                     focusEntry={settingsEntry}
+                    advancedTab={agentTab}
+                    workshopRequest={workshopRequest}
+                    onWorkshopRequestHandled={handleWorkshopRequestHandled}
                   />
                   <ScrollToTop label="К началу раздела" />
                 </div>
@@ -471,7 +513,7 @@ const Index: React.FC = () => {
       {/* Статус запросов к API вне рабочей зоны (мастер книги, саммари на
           «Проектах»): в ней оверлей смонтирован внутри `WritingWorkspace`,
           поэтому здесь он не дублируется. */}
-      {activeTab !== 'workspace' && (
+      {showAi && activeTab !== 'workspace' && (
         <ApiActivityOverlay onOpenApiStats={handleOpenApiStats} />
       )}
 
@@ -487,6 +529,7 @@ const Index: React.FC = () => {
         onOpenTransfer={handleOpenTransfer}
         onToggleZen={handleToggleZen}
       />
+      <OnboardingSurveyDialog />
     </div>
   );
 };

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Чтение истории релизов из `src/data/appReleases.ts`.
+ * Чтение истории релизов из `src/data/appReleaseHistory.ts`.
  *
  * Источник правды один — `APP_RELEASES` в коде приложения: версия, итерация,
  * дата и пункты «что нового» уже живут там и уже проверяются тестом. Скриптам
@@ -13,13 +13,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-export const RELEASES_SOURCE = 'src/data/appReleases.ts';
+export const RELEASES_SOURCE = 'src/data/appReleaseHistory.ts';
+export const VERSION_SOURCE = 'src/data/appReleases.ts';
 
 /** Значение `export const APP_VERSION = '…'`. */
 export function readAppVersion() {
-  const source = readFileSync(path.join(ROOT, RELEASES_SOURCE), 'utf8');
+  const source = readFileSync(path.join(ROOT, VERSION_SOURCE), 'utf8');
   const match = source.match(/export const APP_VERSION\s*=\s*'([^']+)'/);
-  if (!match) throw new Error(`${RELEASES_SOURCE}: не найден APP_VERSION`);
+  if (!match) throw new Error(`${VERSION_SOURCE}: не найден APP_VERSION`);
   return match[1];
 }
 
@@ -86,8 +87,8 @@ export function changelogMarkdown(releases) {
   return [
     '# История версий «Орихалк Логос»',
     '',
-    'Собрано из `src/data/appReleases.ts` — единственного источника правды. Руками не',
-    'правится: `npm run release:notes -- --changelog`.',
+    'Собрано из `src/data/appReleaseHistory.ts` — единственного источника правды. Руками не',
+    'правится: `pnpm run release:notes -- --changelog`.',
     '',
     ...releases.map(release => `${releaseMarkdown(release)}\n`),
   ].join('\n');

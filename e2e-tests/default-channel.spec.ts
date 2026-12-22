@@ -23,15 +23,12 @@ test('канал по умолчанию открывается из настр�
   await seedBook(page, BOOK);
   await gotoApp(page);
 
-  await page.getByRole('navigation').getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
   await page.getByTestId('settings-nav-advanced').click();
 
-  // Понятие не потеряно: запись «Канал по умолчанию» ведёт в «Пайплайны».
-  const entry = page.getByTestId('settings-entry-default-channel');
-  await expect(entry).toBeVisible();
-  await expect(entry).toContainText('Канал по умолчанию');
-  await entry.getByRole('button').first().click();
-  await expect(page.getByRole('tab', { name: 'Пайплайны' })).toHaveAttribute(
+  // «Для опытных» открывает вкладки помощников прямо в настройках.
+  await page.getByRole('tab', { name: 'Сценарии работы' }).click();
+  await expect(page.getByRole('tab', { name: 'Сценарии работы' })).toHaveAttribute(
     'aria-selected',
     'true'
   );

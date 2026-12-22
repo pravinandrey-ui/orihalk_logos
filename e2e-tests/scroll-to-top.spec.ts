@@ -30,7 +30,8 @@ async function openLibrary(page: Page): Promise<void> {
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedBook(page, BOOK);
   await gotoApp(page);
-  await page.getByRole('navigation').getByRole('button', { name: 'Детали', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
+  await page.getByTestId('settings-nav-advanced').click();
   await page.getByRole('tab', { name: 'Библиотека' }).click();
   // Длинный список — жанры: канонов и правок заметно больше, чем манер.
   await page.getByRole('button', { name: /^Жанры/ }).click();
@@ -58,6 +59,6 @@ test('длинный список возвращает к началу кноп�
   await expect(page.getByTestId('scroll-to-top')).toHaveCount(0);
 
   // В рабочей зоне такой кнопки нет: там прокрутку обслуживают индикатор и дерево.
-  await page.getByRole('navigation').getByRole('button', { name: 'Написание', exact: true }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Текст', exact: true }).click();
   await expect(page.getByTestId('scroll-to-top')).toHaveCount(0);
 });

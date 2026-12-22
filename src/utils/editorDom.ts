@@ -26,7 +26,7 @@ import {
   type InlineMarkId,
   type EditorSegment,
 } from './editorMarkup';
-import { parseFootnoteLine } from './footnotes';
+import { parseFootnoteLine, parseFootnotes } from './footnotes';
 
 /** Строчные марки → тег DOM. */
 const MARK_TAGS: Record<InlineMarkId, { tag: string; className?: string }> = {
@@ -68,7 +68,11 @@ function markInnerText(segment: EditorSegment, mark: InlineMarkId): string {
 }
 
 /** Строчные узлы для одной строки разметки (рекурсивно — вложенные марки тоже). */
-function inlineNodesFromText(doc: Document, text: string): Node[] {
+function inlineNodesFromText(
+  doc: Document,
+  text: string,
+  footnotes?: Map<number, string>
+): Node[] {
   const nodes: Node[] = [];
   for (const segment of parseEditorMarkup(text)) {
     if (segment.type === 'text') {
@@ -86,12 +90,14 @@ function inlineNodesFromText(doc: Document, text: string): Node[] {
       continue;
     }
     if (segment.type === 'footnote') {
-      // Метка сноски рисуется надстрочным номером, но **текстом** `[^1]`: только
-      // так она переживает обратную сборку в разметку. Полное редактирование
-      // сносок живёт в режиме «разметка видна», здесь метка — только показ.
+      // В WYSIWYG — как в Word: надстрочный номер. Исходный `[^1]` хранится в
+      // `data-footnote`, и обратная сборка возвращает его в разметку.
+      const number = Number(segment.text.replace(/[^\d]/g, '')) || 1;
       const sup = doc.createElement('sup');
       sup.className = 'footnote-ref';
-      sup.textContent = segment.text;
+      sup.setAttribute('data-footnote', String(number));
+      sup.title = footnotes?.get(number) || `Сноска ${number}`;
+      sup.textContent = String(number);
       nodes.push(sup);
       continue;
     }
@@ -99,7 +105,7 @@ function inlineNodesFromText(doc: Document, text: string): Node[] {
     const { tag, className } = MARK_TAGS[mark];
     const element = doc.createElement(tag);
     if (className) element.className = className;
-    for (const child of inlineNodesFromText(doc, markInnerText(segment, mark))) {
+    for (const child of inlineNodesFromText(doc, markInnerText(segment, mark), footnotes)) {
       element.appendChild(child);
     }
     nodes.push(element);
@@ -164,6 +170,7 @@ export function editorMarkupToFragment(
 ): DocumentFragment {
   const fragment = doc.createDocumentFragment();
   const lines = (text || '').split('\n');
+  const footnotes = new Map(parseFootnotes(text || '').footnotes.map(note => [note.number, note.text]));
 
   for (const line of lines) {
     const marker = parseImageMarker(line);
@@ -173,7 +180,7 @@ export function editorMarkupToFragment(
     }
     if (isQuoteLine(line)) {
       const quote = doc.createElement('blockquote');
-      for (const child of inlineNodesFromText(doc, line.replace(/^>\s?/, ''))) {
+      for (const child of inlineNodesFromText(doc, line.replace(/^>\s?/, ''), footnotes)) {
         quote.appendChild(child);
       }
       if (!quote.firstChild) quote.appendChild(doc.createElement('br'));
@@ -195,8 +202,10 @@ export function editorMarkupToFragment(
     // редактирование в contentEditable — источник тихих потерь текста, поэтому
     // правят сноски в режиме «разметка видна», а здесь видно их текст.
     if (parseFootnoteLine(line) !== null) {
+      // Определение живёт в DOM скрытым: так оно переживает обратную сборку
+      // разметки, но автор видит сноску в панели справа/снизу, как в Word.
       const note = doc.createElement('div');
-      note.className = 'footnote-line';
+      note.className = 'footnote-line hidden';
       note.setAttribute('contenteditable', 'false');
       note.textContent = line.trim();
       fragment.appendChild(note);
@@ -204,7 +213,7 @@ export function editorMarkupToFragment(
     }
 
     const block = doc.createElement('div');
-    for (const child of inlineNodesFromText(doc, line)) block.appendChild(child);
+    for (const child of inlineNodesFromText(doc, line, footnotes)) block.appendChild(child);
     if (!block.firstChild) block.appendChild(doc.createElement('br'));
     fragment.appendChild(block);
   }
@@ -228,6 +237,14 @@ function serializeInline(node: Node): string {
     }
     const inner = serializeInline(element);
     switch (element.tagName) {
+      case 'SUP':
+        if (element.classList.contains('footnote-ref')) {
+          const number = element.getAttribute('data-footnote') ?? (inner.match(/\d+/) ?? ['1'])[0];
+          out += `[^${number}]`;
+          break;
+        }
+        out += inner;
+        break;
       case 'STRONG':
       case 'B':
         out += `${INLINE_MARKERS.bold.open}${inner}${INLINE_MARKERS.bold.close}`;

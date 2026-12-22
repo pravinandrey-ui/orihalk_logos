@@ -1,6 +1,6 @@
 # Нативная оболочка и служба
 
-Актуально на: версия 0.6.24 (Electron 45, лаунчер-служба, Linux/Windows/macOS).
+Актуально на: версия 0.6.25 (Electron 45, лаунчер-служба, Linux/Windows/macOS).
 
 Приложение остаётся веб-сборкой: Electron-оболочка не переписывает интерфейс,
 а поднимает тот же локальный сервер (`dist` + `/api/*` из
@@ -186,7 +186,7 @@ renderer. Это тот же ручной контур, не автоматиз�
 
 ### Режим открытия
 
-В «Настройки → Интерфейс → Внешние чаты» выбирается способ для всех сервисов:
+В «Настройки → Вид и чтение → Для опытных: внешние чаты и браузер чатов» выбирается способ для всех сервисов:
 «В панели приложения» или «В системном браузере». Это глобальная настройка;
 кнопка «Открыть» в диалоге этапа даёт разовое переопределение через меню.
 
@@ -206,7 +206,7 @@ view, поэтому меню профиля и селект чата видны
 
 ### Представление браузера и входы
 
-В «Настройки → Интерфейс → Браузер чатов» и по шестерёнке в шапке чата:
+В «Настройки → Вид и чтение → Для опытных: браузер чатов» и по шестерёнке в шапке чата:
 
 - профиль представления: пресеты Windows/macOS/Chrome, platform, языки, locale,
   timezone, screen, `hardwareConcurrency`, `deviceMemory`, WebGL vendor/renderer;
@@ -262,7 +262,7 @@ view, поэтому меню профиля и селект чата видны
 |---|---|
 | `pnpm run lint:icons` — форматы и наборы размеров `favicon.ico`, `icon.ico`, `icon.icns`, `icons/*`, ссылки конфига и `desktop/main.ts` | Проверено локально, зелёное |
 | Linux: `.deb` и AppImage содержат 8 размеров hicolor, `.desktop` с `Icon=orichalc-logos` и `StartupWMClass=orichalc-logos`; AppImage `.DirIcon` ведёт на 512×512 | Проверено распаковкой артефактов, собранных 15.12.2026 |
-| Linux: живая пользовательская установка `.deb` через `node scripts/install.mjs --option electron --user` | Проверено 15.12.2026 на Ubuntu 26.04 x64: 8 иконок hicolor, `desktop-file-validate` без ошибок, `gtk-launch orichalc-logos` запускает приложение, `/api/health` отвечает, книги прежнего профиля видны; окно и док глазами не оценивались |
+| Linux: живая пользовательская установка `.deb` через `node scripts/install.mjs --option electron --user` | Проверено 15–16.12.2026 на Ubuntu 26.04 x64: 8 иконок hicolor, `desktop-file-validate` без ошибок, `gtk-launch orichalc-logos` запускает приложение, `/api/health` отвечает. 16.12.2026 исправлен запуск из `~/.local/opt`: обёртка добавляет `--no-sandbox`, когда `chrome-sandbox` не setuid-root; окно и док глазами не оценивались |
 | Windows: `electron-builder --win --dir` собирает `win-unpacked`; в ресурсах `.exe` один icon group с 16/24/32/48/64/128/256 | Проверено на Linux через `resedit` |
 | Windows: NSIS-установщик, чистая установка, ярлыки, панель задач, «Пуск», обновление поверх | **НЕ ПРОВЕРЕНО**; на Linux NSIS упирается в отсутствие `wine` — собирать на Windows (или в Windows CI) и проверять глазами |
 | macOS: `--mac --dir` собирает `.app`, `--mac zip` — `orichalc-logos-0.6.24-mac-x64.zip`; `Contents/Resources/icon.icns` совпадает с `public/icon.icns`, `Info.plist` содержит `CFBundleIconFile=icon.icns` и `CFBundleIdentifier=dev.pravinandrey.orichalclogos` | Проверено на Linux (включая содержимое zip) |

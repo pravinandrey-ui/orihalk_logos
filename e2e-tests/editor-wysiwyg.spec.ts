@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures/app';
 import { type Page } from '@playwright/test';
 import { gotoApp, seedBook, type BookFixture } from './fixtures/book';
-import { seedEditorPrefs } from './fixtures/editor';
+import { seedCounterFormats, seedEditorPrefs } from './fixtures/editor';
 
 /**
  * WYSIWYG-редактор главы (по умолчанию): маркеры авторской разметки не видны,
@@ -36,6 +36,7 @@ function richEditor(page: Page) {
 test('маркеры скрыты, курсив настоящий, объём не считает разметку', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedEditorPrefs(page, { mode: 'rich', railCollapsed: true });
+  await seedCounterFormats(page, ['authorSheets', 'words']);
   await seedBook(page, BOOK);
   await gotoApp(page);
 
@@ -59,6 +60,7 @@ test('маркеры скрыты, курсив настоящий, объём �
 test('пустые строки не размножаются при пересборке дерева', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedEditorPrefs(page, { mode: 'rich', railCollapsed: true });
+  await seedCounterFormats(page, ['authorSheets', 'words']);
   await seedBook(page, {
     ...BOOK,
     id: 'wysiwyg-paragraphs',
@@ -79,11 +81,9 @@ test('пустые строки не размножаются при перес�
   const tree = page.getByTestId('chapter-tree');
   // Блоки редактора — его прямые дети: строка = `<div>`, пустая строка = `<div><br></div>`.
   const blocks = () => editor.evaluate(el => el.children.length);
-  const words = () => page.getByTestId('counter-picker').textContent();
 
   // Абзацный разрыв — ровно один пустой блок между строками текста.
   await expect.poll(blocks).toBe(3);
-  const baselineWords = await words();
 
   for (let round = 0; round < 2; round++) {
     await editor.locator('div').first().click();
@@ -102,11 +102,11 @@ test('пустые строки не размножаются при перес�
     await expect(editor).toBeVisible();
     await expect.poll(blocks).toBe(3);
     // Объём не растёт от пересборки: набранный символ не добавил слова.
-    expect(await words()).toBe(baselineWords);
+    await expect(page.getByTestId('counter-picker')).toContainText('4 слова');
   }
 });
 
-test('рейл сворачивается и разворачивается, марка ставится на выделение', async ({ page }) => {
+test('верхняя панель всегда видна, марка ставится на выделение', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedEditorPrefs(page, { mode: 'rich', railCollapsed: true });
   const book: BookFixture = {
@@ -117,9 +117,10 @@ test('рейл сворачивается и разворачивается, м�
   await seedBook(page, book);
   await gotoApp(page);
 
-  // Свёрнутый рейл — одна кнопка `#`; она же разворачивает марки.
-  await page.getByTestId('format-rail-toggle').click();
+  // Верхняя панель видна сразу — без кнопки `#` и без раскрытия.
+  await expect(page.getByTestId('format-toolbar')).toBeVisible();
   await expect(page.getByTestId('editor-format-italic')).toBeVisible();
+  await expect(page.getByTestId('format-rail-toggle')).toHaveCount(0);
 
   const editor = richEditor(page);
   await editor.click();

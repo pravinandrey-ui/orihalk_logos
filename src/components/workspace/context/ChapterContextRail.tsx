@@ -157,7 +157,7 @@ export const ChapterContextRail: React.FC<ChapterContextRailProps> = ({
     >
       <div
         data-testid="context-rail-sections"
-        className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto py-2 scrollbar-soft"
+        className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto py-2 scrollbar-none"
       >
         {sections.map(section => (
           <RailButton

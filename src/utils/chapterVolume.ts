@@ -29,12 +29,15 @@ interface ChapterVolumePreset {
   max: number;
 }
 
-/** Быстрые пресеты объёма главы. «Своё» — не пресет, а состояние UI. */
+/**
+ * Быстрые пресеты объёма главы. Подписи описывают размер главы, а не формат
+ * произведения: повесть и роман больше не спорят, у кого глава длиннее.
+ * «Своё» — не пресет, а состояние UI.
+ */
 export const CHAPTER_VOLUME_PRESETS: ChapterVolumePreset[] = [
-  { id: 'story', label: 'Рассказ', min: 500, max: 1500 },
-  { id: 'novella', label: 'Повесть', min: 1500, max: 3000 },
-  { id: 'novel', label: 'Роман', min: 800, max: 1600 },
-  { id: 'epic', label: 'Эпопея', min: 2500, max: 5000 },
+  { id: 'short', label: 'Короткая', min: 1000, max: 2000 },
+  { id: 'medium', label: 'Средняя', min: 2000, max: 3500 },
+  { id: 'long', label: 'Длинная', min: 3500, max: 6000 },
 ];
 
 /** Дефолтный объём главы рассказа — используется, если пользователь выбрал «Рассказ». */
@@ -78,16 +81,37 @@ export function normalizeChapterWordRange(value: unknown): ChapterWordRange {
   return { min, max };
 }
 
-/** Диапазон книги: нормализованный из `generationConfig`, иначе дефолт. */
-export function resolveChapterWordRange(book: Book | null | undefined): ChapterWordRange {
+/**
+ * Явно заданный автором диапазон главы или `undefined`, если объём не задан.
+ * Нужен промптам: отсутствие ориентира не должно превращаться в скрытое
+ * «800–1600 слов».
+ */
+export function resolveOptionalChapterWordRange(
+  book: Book | null | undefined
+): ChapterWordRange | undefined {
   const raw = book?.generationConfig?.chapterWordRange;
-  if (!raw) return { ...DEFAULT_CHAPTER_WORD_RANGE };
+  if (!raw) return undefined;
   return normalizeChapterWordRange(raw);
+}
+
+/**
+ * Диапазон для оценок и подсказок: явный из книги, иначе мягкий расчётный
+ * дефолт. Для промптов используйте `resolveOptionalChapterWordRange`.
+ */
+export function resolveChapterWordRange(book: Book | null | undefined): ChapterWordRange {
+  return resolveOptionalChapterWordRange(book) ?? { ...DEFAULT_CHAPTER_WORD_RANGE };
 }
 
 /** Человекочитаемый диапазон: `800–1600 сл.`. */
 export function formatChapterWordRange(range: ChapterWordRange): string {
   return `${range.min}–${range.max} сл.`;
+}
+
+/** Подпись необязательного ориентира: число или честное «не задан». */
+export function formatOptionalChapterWordRange(
+  range: ChapterWordRange | undefined | null
+): string {
+  return range ? formatChapterWordRange(range) : 'не задан';
 }
 
 /** Число глав по умолчанию, если у книги нет настроек генерации. */
@@ -150,16 +174,16 @@ export interface PromptVariables {
 
 /** Плейсхолдеры книги: резолвятся из `generationConfig` (или дефолта). Никогда не бросает. */
 export function resolvePromptVariables(book: Book | null | undefined): PromptVariables {
-  const range = resolveChapterWordRange(book);
+  const range = resolveOptionalChapterWordRange(book);
   const count = resolveTargetChapterCount(book);
   const written = countWrittenChapters(book);
   // Рассказы есть только у сборника: у книги и рассказа одна «единица», поэтому
   // плейсхолдеры остаются осмысленными и не ломают старые промпты.
   const isCollection = book?.kind === 'collection';
   return {
-    chapterWords: `${range.min}–${range.max}`,
-    chapterWordMin: String(range.min),
-    chapterWordMax: String(range.max),
+    chapterWords: range ? `${range.min}–${range.max}` : 'не задан',
+    chapterWordMin: range ? String(range.min) : '',
+    chapterWordMax: range ? String(range.max) : '',
     chapterCount: String(count),
     chaptersToFinale: String(Math.max(0, count - written)),
     finaleChapter: String(count),

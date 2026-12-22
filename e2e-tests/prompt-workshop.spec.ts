@@ -16,7 +16,8 @@ async function openPromptWorkshop(page: import('@playwright/test').Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await gotoApp(page);
   // Вкладку берём именно из шапки: в дереве глав есть кнопка «Детали главы».
-  await page.getByRole('navigation').getByRole('button', { name: 'Детали', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
+  await page.getByTestId('settings-nav-advanced').click();
   // Под-вкладки раздела — сегменты с role="tab", а не кнопки.
   await page.getByRole('tab', { name: 'Промпт-мастерская' }).click();
   await expect(page.getByRole('tab', { name: 'Промпт-мастерская' })).toHaveAttribute('aria-selected', 'true');
@@ -132,6 +133,9 @@ test('предупреждает об опечатке в плейсхолдер
   // Черновик живёт пер-цель: переключение «Шаблон для» не сбрасывает правку.
   await page.getByTestId('external-prompt-target').click();
   await page.getByTestId('prompt-target-chat-deepseek').click();
+  // Даём выпадающему списку закрыться до повторного открытия: иначе
+  // параллельный прогон может поймать анимацию закрытия и не увидеть меню.
+  await expect(page.getByTestId('prompt-target-chat-deepseek')).toBeHidden();
   await page.getByTestId('external-prompt-target').click();
   await page.getByTestId('prompt-target-global').click();
 
@@ -216,9 +220,10 @@ test('«Настроить обёртку» из пайплайнов откры
   await seedBook(page, BOOK_WITH_EXTERNAL_STAGE);
   await page.setViewportSize({ width: 1440, height: 900 });
   await gotoApp(page);
-  await page.getByRole('navigation').getByRole('button', { name: 'Детали', exact: true }).click();
-  await page.getByRole('tab', { name: 'Пайплайны' }).click();
-  await expect(page.getByRole('tab', { name: 'Пайплайны' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByTestId('app-tab-settings').click();
+  await page.getByTestId('settings-nav-advanced').click();
+  await page.getByRole('tab', { name: 'Сценарии работы' }).click();
+  await expect(page.getByRole('tab', { name: 'Сценарии работы' })).toHaveAttribute('aria-selected', 'true');
 
   // Этап «Мир» идёт через внешний чат: у него есть обратная ссылка в мастерскую.
   await page.getByTestId('pipelines-configure-wrapper-world').click();
@@ -244,5 +249,5 @@ test('секция «Где используется» показывает вн
   await expect(usage).toContainText('DeepSeek');
 
   await page.getByRole('button', { name: /Открыть в пайплайнах/ }).click();
-  await expect(page.getByRole('tab', { name: 'Пайплайны' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Сценарии работы' })).toHaveAttribute('aria-selected', 'true');
 });

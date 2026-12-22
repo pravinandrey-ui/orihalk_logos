@@ -82,7 +82,7 @@ export const SettingsSearch: React.FC<SettingsSearchProps> = ({
         >
           {results.length === 0 ? (
             <p className="px-3 py-3 text-xs leading-relaxed text-muted-foreground">
-              Ничего не нашлось. Попробуйте «тема», «ключ» или «пайплайн».
+              Ничего не нашлось. Попробуйте «тема», «ключ» или «сохранение».
             </p>
           ) : (
             <ul>

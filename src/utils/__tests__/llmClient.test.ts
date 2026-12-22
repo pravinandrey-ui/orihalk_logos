@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { executeProviderCall, resetProxyHealth, isQuotaError } from '../llmClient';
-import { useSettingsStore } from '../../stores/useSettingsStore';
 import { stubWebStorage } from '../../test/helpers/storage';
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -44,8 +43,6 @@ describe('executeProviderCall transport selection', () => {
     );
 
   it('browser mode calls the provider directly and never touches the proxy', async () => {
-    useSettingsStore.getState().setConnectionMode('browser');
-
     const fetchMock = vi.fn(async (url: unknown) => {
       const u = String(url);
       if (u.includes('api.deepseek.com')) return providerOk();
@@ -62,8 +59,6 @@ describe('executeProviderCall transport selection', () => {
   });
 
   it('auto mode goes straight to the provider without a proxy health check', async () => {
-    useSettingsStore.getState().setConnectionMode('auto');
-
     const fetchMock = vi.fn(async (url: unknown) => {
       const u = String(url);
       if (u.includes('api.deepseek.com')) return providerOk();
@@ -81,8 +76,6 @@ describe('executeProviderCall transport selection', () => {
   });
 
   it('ignores the legacy proxy mode and calls the provider directly', async () => {
-    useSettingsStore.getState().setConnectionMode('proxy');
-
     const fetchMock = vi.fn(async (url: unknown) => {
       const u = String(url);
       if (u.includes('api.deepseek.com')) return providerOk();
@@ -99,8 +92,6 @@ describe('executeProviderCall transport selection', () => {
   });
 
   it('surfaces an upstream error as is, without a proxy retry', async () => {
-    useSettingsStore.getState().setConnectionMode('proxy');
-
     const fetchMock = vi.fn(async (url: unknown) => {
       const u = String(url);
       if (u.includes('api.deepseek.com')) return jsonResponse({ error: 'модель недоступна' }, 400);

@@ -1,5 +1,5 @@
 import { useMemo, useState, type Dispatch, type FC, type SetStateAction } from 'react';
-import { BookOpen, Feather, Layers, Lightbulb, Sparkles, Wand2, Wrench } from 'lucide-react';
+import { BookOpen, BookText, Feather, FileText, Layers, Lightbulb, Sparkles, Wand2, Wrench } from 'lucide-react';
 import { GenreProfileTile } from './GenreProfileTile';
 import { LoglineAssistantDialog } from './LoglineAssistantDialog';
 import { WizardAgeTile } from './WizardAgeTile';
@@ -18,13 +18,18 @@ import { Input } from '../../ui/input';
 import { Textarea } from '../../ui/textarea';
 import { chipClass } from '../../ui/selection';
 import { countLabel } from '../../../utils/pluralize';
-import { BookKind, TargetAudience } from '../../../types/book';
+import { BookForm, TargetAudience } from '../../../types/book';
 import { GenreChips, GenrePickerDialog } from '../../style/GenrePickerDialog';
 import { StylePickerDialog } from '../../style/StylePickerDialog';
 import { emitGenreEnrichment } from '../../../utils/libraryImportLauncher';
 import { useStylePresets } from '../../../hooks/useStylePresets';
 import type { MannerSelection } from '../../style/useMannerSelection';
-import { workTypeProfile } from '../../../data/workTypes';
+import {
+  BOOK_FORMS,
+  BOOK_FORM_LABELS,
+  BOOK_FORM_WIZARD,
+  formToBookKind,
+} from '../../../data/workTypes';
 import type { PromptSetId } from '../../../agents/prompts/sets/types';
 import { promptSetForGenres } from '../../../data/genreSets';
 import type { WizardMode } from './wizardMode';
@@ -33,9 +38,9 @@ import { useUiDensity } from '../../../hooks/useUiDensity';
 interface WizardStepIdeaStyleProps {
   title: string;
   setTitle: Dispatch<SetStateAction<string>>;
-  /** Тип произведения: книга (по умолчанию), рассказ или сборник. */
-  kind: BookKind;
-  setKind: Dispatch<SetStateAction<BookKind>>;
+  /** Авторский тип произведения: роман, повесть, рассказ, сборник, другое. */
+  form: BookForm;
+  setForm: Dispatch<SetStateAction<BookForm>>;
   synopsis: string;
   setSynopsis: Dispatch<SetStateAction<string>>;
   /** Целевая аудитория книги (необязательна). */
@@ -58,12 +63,14 @@ interface WizardStepIdeaStyleProps {
   onModeChange: (mode: WizardMode) => void;
 }
 
-/** Сегменты типа произведения: подписи — из профиля типа (`data/workTypes.ts`). */
-const KIND_SEGMENTS: Array<{ id: BookKind; icon: typeof Feather }> = [
-  { id: 'book', icon: BookOpen },
-  { id: 'story', icon: Feather },
-  { id: 'collection', icon: Layers },
-];
+/** Сегменты авторского типа произведения: подписи — из `data/workTypes.ts`. */
+const FORM_ICONS: Record<BookForm, typeof Feather> = {
+  novel: BookOpen,
+  novella: BookText,
+  story: Feather,
+  collection: Layers,
+  other: FileText,
+};
 
 /**
  * Шаг «Идея и стиль» — сетка плиток в порядке заполнения: название (вся строка) →
@@ -78,8 +85,8 @@ const KIND_SEGMENTS: Array<{ id: BookKind; icon: typeof Feather }> = [
 export const WizardStepIdeaStyle: FC<WizardStepIdeaStyleProps> = ({
   title,
   setTitle,
-  kind,
-  setKind,
+  form,
+  setForm,
   synopsis,
   setSynopsis,
   audience,
@@ -106,10 +113,10 @@ export const WizardStepIdeaStyle: FC<WizardStepIdeaStyleProps> = ({
     () => promptSetForGenres(manner.selectedGenres),
     [manner.selectedGenres]
   );
+  const kind = formToBookKind(form);
+  const formCopy = BOOK_FORM_WIZARD[form];
   // Сборник работает только на своём наборе: тексты рассказов держат дисциплину цикла.
   const promptSetLocked = kind === 'collection';
-
-  const profile = workTypeProfile(kind);
   const tone = manner.customToneInstructions;
   const expectation = audience.readerExpectation ?? '';
   const warnings = audience.contentWarnings ?? [];
@@ -128,7 +135,7 @@ export const WizardStepIdeaStyle: FC<WizardStepIdeaStyleProps> = ({
     : statusOf(false);
 
   const summaryItems: WizardSummaryItem[] = [
-    { label: profile.label },
+    { label: BOOK_FORM_LABELS[form] },
     { label: `Название — ${statusOf(title.trim().length > 0)}` },
     { label: genreSummary },
     { label: mannerSummary },
@@ -143,7 +150,7 @@ export const WizardStepIdeaStyle: FC<WizardStepIdeaStyleProps> = ({
         {/* 1. Название — вся строка: поле главное, усечение здесь недопустимо. */}
         <WizardTile
           icon={BookOpen}
-          title={profile.wizard.titleLabel}
+          title={formCopy.titleLabel}
           summary={statusOf(title.trim().length > 0)}
           span={2}
           collapsible={false}
@@ -156,7 +163,7 @@ export const WizardStepIdeaStyle: FC<WizardStepIdeaStyleProps> = ({
             onChange={event => setTitle(event.target.value)}
             className="h-11 w-full rounded-xl text-base font-semibold"
             autoFocus={!isCompact}
-            aria-label={profile.wizard.titleLabel}
+            aria-label={formCopy.titleLabel}
             data-testid="wizard-title-input"
           />
         </WizardTile>
@@ -204,23 +211,23 @@ export const WizardStepIdeaStyle: FC<WizardStepIdeaStyleProps> = ({
         <WizardTile
           icon={Layers}
           title="Тип произведения"
-          summary={profile.label}
+          summary={BOOK_FORM_LABELS[form]}
           span={1}
           collapsible={false}
           testId="wizard-tile-kind"
         >
-          <WizardOptionSegments<BookKind>
-            value={kind}
-            onChange={setKind}
+          <WizardOptionSegments<BookForm>
+            value={form}
+            onChange={setForm}
             ariaLabel="Тип произведения"
             testIdPrefix="wizard-kind"
             // Подсказка описывает **выбранный тип**, а не повторяет подпись поля
             // названия («Название рассказа» ничего не говорило о форме).
-            hint={profile.wizard.kindHint}
-            options={KIND_SEGMENTS.map(segment => ({
-              id: segment.id,
-              label: workTypeProfile(segment.id).label.replace(' рассказов', ''),
-              icon: segment.icon,
+            hint={formCopy.kindHint}
+            options={BOOK_FORMS.map(id => ({
+              id,
+              label: BOOK_FORM_LABELS[id],
+              icon: FORM_ICONS[id],
             }))}
           />
         </WizardTile>

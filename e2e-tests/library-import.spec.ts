@@ -63,7 +63,8 @@ const ENRICH_RESPONSE = JSON.stringify([
 async function openLibrary(page: Page): Promise<void> {
   await page.setViewportSize({ width: 1440, height: 900 });
   await gotoApp(page);
-  await page.getByRole('navigation').getByRole('button', { name: 'Детали', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
+  await page.getByTestId('settings-nav-advanced').click();
   await page.getByRole('tab', { name: 'Библиотека' }).click();
   await expect(page.getByRole('tab', { name: 'Библиотека' })).toHaveAttribute(
     'aria-selected',

@@ -21,7 +21,7 @@
  * среза, а `order` разрешает совпадение времени (срезы, записанные одной
  * операцией: миграция, откат сразу после правки).
  */
-import type { Book, Chapter, VersionSnapshot } from '../../types/book';
+import type { Book, Chapter, SceneVariant, VersionSnapshot } from '../../types/book';
 import type { EntitiesState } from '../../types/entities';
 import { bookKey } from '../storageKeys';
 import { remove } from '../localStore';
@@ -60,6 +60,7 @@ interface ChapterRecordVersion {
   contentUpdatedAt?: number;
   historyCount?: number;
   history: VersionSnapshot[] | null;
+  sceneVariants: SceneVariant[][] | null;
 }
 
 interface ChapterRecordCache {
@@ -98,6 +99,7 @@ function versionOf(chapter: Chapter): ChapterRecordVersion {
     contentUpdatedAt: chapter.contentUpdatedAt,
     historyCount: chapter.historyCount,
     history: historyOf(chapter),
+    sceneVariants: chapter.sceneVariants ?? null,
   };
 }
 
@@ -107,7 +109,8 @@ function sameVersion(a: ChapterRecordVersion, b: ChapterRecordVersion): boolean 
     a.wordCount === b.wordCount &&
     a.contentUpdatedAt === b.contentUpdatedAt &&
     a.historyCount === b.historyCount &&
-    a.history === b.history
+    a.history === b.history &&
+    a.sceneVariants === b.sceneVariants
   );
 }
 

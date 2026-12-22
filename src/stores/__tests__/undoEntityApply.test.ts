@@ -110,4 +110,39 @@ describe('useBookStore: отмена применения изменений м�
     useBookStore.getState().createNewBook('Вторая', 'Проза', 'Идея');
     expect(useBookStore.getState().undoLastEntityApply()).toBe(false);
   });
+
+  it('пишет историю изменений персонажа из «Мира» и откатывает её вместе с диффом', () => {
+    useBookStore.getState().createNewBook('Мир и история', 'Проза', 'Идея');
+    const chapterId = useBookStore.getState().currentBook!.chapters[0].id;
+    useBookStore.getState().addCharacter({ name: 'Ивар', description: 'Моряк.', status: 'active' });
+
+    const diff: ExtractedEntityDiff = {
+      ...diffWithCharacter('Мира'),
+      charactersToCreate: [],
+      charactersToUpdate: [
+        {
+          name: 'Ивар',
+          appearance: 'Седой',
+          age: 42,
+          personality: 'Суровый',
+          position: 'Капитан',
+          location: 'Порт',
+          addedInventory: [],
+          removedInventory: [],
+          canonFacts: [],
+          sourceQuote: '',
+        },
+      ],
+    };
+    useBookStore.getState().applyEntityDiff(chapterId, diff);
+
+    const withHistory = useBookStore.getState().currentBook!;
+    expect(withHistory.characterHistory).toHaveLength(1);
+    expect(withHistory.characterHistory![0].source).toBe('world');
+    expect(withHistory.characterHistory![0].changes).toHaveLength(5);
+    expect(withHistory.entities.characters.find(c => c.name === 'Ивар')?.appearance).toBe('Седой');
+
+    expect(useBookStore.getState().undoLastEntityApply()).toBe(true);
+    expect(useBookStore.getState().currentBook?.characterHistory).toBeUndefined();
+  });
 });

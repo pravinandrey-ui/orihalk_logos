@@ -339,7 +339,7 @@ export function buildSeriesSourceDigest(book: Book): string {
     if (text) parts.push(`${tail.title}: ${text}`);
   }
   for (const chapter of book.chapters) {
-    const text = chapter.summary?.trim();
+    const text = chapter.summaryStale ? '' : chapter.summary?.trim();
     if (text) parts.push(`${chapter.title}: ${text}`);
   }
   return parts.join('\n');

@@ -19,9 +19,10 @@ const BOOK: BookFixture = {
 };
 
 async function openServiceSection(page: import('@playwright/test').Page) {
-  await page.getByRole('navigation').getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
   await page.getByTestId('settings-nav-service').click();
   await expect(page.getByTestId('settings-service')).toBeVisible();
+  await page.getByTestId('settings-expert-service-toggle').click();
 }
 
 test('режим отладки включается в настройках, очередь проб пуста, отметки переживают перезагрузку', async ({

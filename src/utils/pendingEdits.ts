@@ -15,36 +15,47 @@
  */
 type ContentFlusher = () => void;
 
-let activeFlusher: ContentFlusher | null = null;
-let activeDraftFlusher: ContentFlusher | null = null;
+/**
+ * Несколько одновременно открытых редакторов (режим двух глав) не должны
+ * затирать регистрации друг друга: ключ — стабильный id экземпляра редактора.
+ * Без ключа используется `default` — прежнее поведение одиночного редактора.
+ */
+const contentFlushers = new Map<string, ContentFlusher>();
+const draftFlushers = new Map<string, ContentFlusher>();
 
-export function registerContentFlusher(fn: ContentFlusher | null): void {
-  activeFlusher = fn;
+export function registerContentFlusher(fn: ContentFlusher | null, key = 'default'): void {
+  if (fn) contentFlushers.set(key, fn);
+  else contentFlushers.delete(key);
 }
 
-/** Регистрация синхронной записи аварийного черновика активного редактора. */
-export function registerEmergencyDraftFlusher(fn: ContentFlusher | null): void {
-  activeDraftFlusher = fn;
+/** Регистрация синхронной записи аварийного черновика редактора. */
+export function registerEmergencyDraftFlusher(fn: ContentFlusher | null, key = 'default'): void {
+  if (fn) draftFlushers.set(key, fn);
+  else draftFlushers.delete(key);
 }
 
-/** Принудительно применяет отложенные правки редактора (если редактор открыт). */
+/** Принудительно применяет отложенные правки всех открытых редакторов. */
 export function flushPendingContent(): void {
-  try {
-    activeFlusher?.();
-  } catch {
-    /* игнорируем: флаш не должен ломать запуск агента */
+  for (const flusher of [...contentFlushers.values()]) {
+    try {
+      flusher();
+    } catch {
+      /* игнорируем: флаш одного редактора не должен ломать остальные */
+    }
   }
 }
 
 /**
- * Пишет аварийный черновик на закрытии/уходе в фон. Вызывается после основного
- * флашера, поэтому в черновике лежит актуальный текст даже если запись в
- * драйвер ещё не подтверждена.
+ * Пишет аварийные черновики всех открытых редакторов на закрытии/уходе в фон.
+ * Вызывается после основного флашера, поэтому в черновике лежит актуальный
+ * текст даже если запись в драйвер ещё не подтверждена.
  */
 export function flushEmergencyDraft(): void {
-  try {
-    activeDraftFlusher?.();
-  } catch {
-    /* черновик — страховка: его отказ не должен ломать закрытие */
+  for (const flusher of [...draftFlushers.values()]) {
+    try {
+      flusher();
+    } catch {
+      /* черновик — страховка: его отказ не должен ломать закрытие */
+    }
   }
 }

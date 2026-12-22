@@ -2,6 +2,7 @@ import type { Dispatch, FC, SetStateAction } from 'react';
 import { AlignLeft, BookOpen, ListChecks, Sparkles } from 'lucide-react';
 import { Input } from '../../ui/input';
 import { Label } from '../../ui/label';
+import { Checkbox } from '../../ui/checkbox';
 import { ChapterVolumeFields } from '../../workspace/ChapterVolumeFields';
 import { WizardOptionSegments } from './WizardOptionSegments';
 import { WizardTile, WizardTileGrid } from './WizardTile';
@@ -32,6 +33,8 @@ interface WizardStepScopeProps {
   setOutlineMode: Dispatch<SetStateAction<'agent' | 'manual'>>;
   chapterWordRange: ChapterWordRange;
   setChapterWordRange: Dispatch<SetStateAction<ChapterWordRange>>;
+  limitChapterVolume: boolean;
+  setLimitChapterVolume: Dispatch<SetStateAction<boolean>>;
   /** Сборник: сколько рассказов и сколько глав в рассказе. */
   storyCount: number;
   setStoryCount: Dispatch<SetStateAction<number>>;
@@ -43,6 +46,8 @@ interface WizardStepScopeProps {
    * тот же расчёт, что видит автор на «Запуске».
    */
   tokenEstimate: ChapterTokenEstimate;
+  /** Нужно ли спрашивать число глав: в авторском/ручном потоке оно не нужно. */
+  askChapterCount?: boolean;
 }
 
 /**
@@ -61,11 +66,14 @@ export const WizardStepScope: FC<WizardStepScopeProps> = ({
   setOutlineMode,
   chapterWordRange,
   setChapterWordRange,
+  limitChapterVolume,
+  setLimitChapterVolume,
   storyCount,
   setStoryCount,
   chaptersPerStory,
   setChaptersPerStory,
   tokenEstimate,
+  askChapterCount = true,
 }) => {
   const isStory = kind === 'story';
   const isCollection = kind === 'collection';
@@ -73,6 +81,7 @@ export const WizardStepScope: FC<WizardStepScopeProps> = ({
     Math.min(max, Math.max(min, parseInt(value, 10) || fallback));
   const totalChapters = isCollection ? storyCount * chaptersPerStory : targetChapterCount;
   const planAvailable = !isStory && !isCollection;
+  const showChapterCount = askChapterCount || isCollection;
 
   /**
    * Производные цифры того же шага — справа от числа глав.
@@ -97,13 +106,19 @@ export const WizardStepScope: FC<WizardStepScopeProps> = ({
       <WizardTile
         icon={BookOpen}
         title={
-          isCollection
-            ? 'Рассказы'
-            : isStory
-              ? 'Сколько глав в рассказе'
-              : 'Сколько глав планируется в книге'
+          !showChapterCount
+            ? 'Число глав'
+            : isCollection
+              ? 'Рассказы'
+              : isStory
+                ? 'Сколько глав в рассказе'
+                : 'Сколько глав планируется в книге'
         }
-        summary={countLabel(totalChapters, ['глава', 'главы', 'глав'])}
+        summary={
+          showChapterCount
+            ? countLabel(totalChapters, ['глава', 'главы', 'глав'])
+            : 'не задано'
+        }
         span={2}
         collapsible={false}
         testId="wizard-tile-volume"
@@ -155,6 +170,13 @@ export const WizardStepScope: FC<WizardStepScopeProps> = ({
               Каждый рассказ — законченная история: свои герои, своя развязка.
             </p>
           </div>
+        ) : !showChapterCount ? (
+          <p
+            data-testid="wizard-chapter-count-unspecified"
+            className="text-2xs leading-relaxed text-muted-foreground"
+          >
+            Число глав не задаём заранее — главы и планы строятся по ходу письма.
+          </p>
         ) : (
           // Число глав и его производные стоят рядом: поле перестало быть
           // одиноким, а ответ «сколько это по объёму» — на том же экране.
@@ -187,12 +209,21 @@ export const WizardStepScope: FC<WizardStepScopeProps> = ({
               </p>
             </div>
 
-            <DerivedVolume
-              testId="wizard-scope-derived"
-              words={`${formatGrouped(wordsMin)}–${formatGrouped(wordsMax)}`}
-              sheets={`${sheetsMin}–${sheetsMax}`}
-              tokens={`≈ ${runTokens}`}
-            />
+            {limitChapterVolume ? (
+              <DerivedVolume
+                testId="wizard-scope-derived"
+                words={`${formatGrouped(wordsMin)}–${formatGrouped(wordsMax)}`}
+                sheets={`${sheetsMin}–${sheetsMax}`}
+                tokens={`≈ ${runTokens}`}
+              />
+            ) : (
+              <p
+                data-testid="wizard-scope-unlimited"
+                className="max-w-xs text-2xs leading-snug text-muted-foreground"
+              >
+                Объём главы не задан: модель следует плану и сценам, а не числу слов.
+              </p>
+            )}
           </div>
         )}
       </WizardTile>
@@ -201,15 +232,35 @@ export const WizardStepScope: FC<WizardStepScopeProps> = ({
       <WizardTile
         icon={AlignLeft}
         title="Объём главы"
-        summary={formatChapterWordRange(chapterWordRange)}
+        summary={limitChapterVolume ? formatChapterWordRange(chapterWordRange) : 'не задан'}
         span={planAvailable ? 1 : 2}
         collapsible={false}
         testId="wizard-tile-chapter-volume"
       >
-        <ChapterVolumeFields value={chapterWordRange} onChange={setChapterWordRange} />
-        <p className="text-2xs leading-snug text-muted-foreground">
-          Целевой диапазон слов — попадает в задания Мастера прозы и Редактора (включая внешний чат).
-        </p>
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl px-1 py-1 text-xs">
+          <Checkbox
+            checked={limitChapterVolume}
+            onCheckedChange={value => setLimitChapterVolume(value === true)}
+            data-testid="wizard-limit-chapter-volume"
+            className="mt-0.5"
+          />
+          <span>
+            <span className="font-medium text-zinc-800 dark:text-zinc-100">
+              Ограничивать объём главы
+            </span>
+            <span className="mt-0.5 block text-2xs leading-snug text-muted-foreground">
+              Необязательно. Без ограничения помощники сами определят длину по плану и сценам.
+            </span>
+          </span>
+        </label>
+        {limitChapterVolume && (
+          <>
+            <ChapterVolumeFields value={chapterWordRange} onChange={setChapterWordRange} />
+            <p className="text-2xs leading-snug text-muted-foreground">
+              Мягкий ориентир в словах для Мастера прозы и Редактора. Его можно изменить позже.
+            </p>
+          </>
+        )}
       </WizardTile>
 
       {planAvailable && (
@@ -243,30 +294,46 @@ export const WizardStepScope: FC<WizardStepScopeProps> = ({
       <WizardTile
         icon={ListChecks}
         title="Итог"
-        summary={`≈ ${countLabel(totalChapters, ['глава', 'главы', 'глав'])} · ${formatChapterWordRange(
-          chapterWordRange
-        )} · ≈ ${sheetsMin}–${sheetsMax} а.л.`}
+        summary={
+          !showChapterCount
+            ? limitChapterVolume
+              ? `объём главы ${formatChapterWordRange(chapterWordRange)}`
+              : 'число глав не задано'
+            : limitChapterVolume
+              ? `≈ ${countLabel(totalChapters, ['глава', 'главы', 'глав'])} · ${formatChapterWordRange(
+                  chapterWordRange
+                )} · ≈ ${sheetsMin}–${sheetsMax} а.л.`
+              : `≈ ${countLabel(totalChapters, ['глава', 'главы', 'глав'])} · объём не задан`
+        }
         span={2}
         collapsible={false}
         testId="wizard-tile-total"
       >
         <p className="text-2xs leading-snug text-muted-foreground" data-testid="wizard-collection-total">
-          {isCollection
-            ? `Структура: ${countLabel(storyCount, ['рассказ', 'рассказа', 'рассказов'])}, в каждом ${countLabel(
-                chaptersPerStory,
-                ['глава', 'главы', 'глав']
-              )} — у рассказа свой финал. `
-            : 'Структура книги собирается из этих глав, '}
-          длина одного прогона — {countLabel(totalChapters, ['глава', 'главы', 'глав'])}, а{' '}
-          контекст следующей главы растёт вместе с написанным: длинная книга дороже не только
-          объёмом, но и историей перед каждой сценой.
+          {!showChapterCount
+            ? 'Число глав не задано заранее — структура и объём определятся по ходу письма.'
+            : isCollection
+              ? `Структура: ${countLabel(storyCount, ['рассказ', 'рассказа', 'рассказов'])}, в каждом ${countLabel(
+                  chaptersPerStory,
+                  ['глава', 'главы', 'глав']
+                )} — у рассказа свой финал. `
+              : 'Структура книги собирается из этих глав, '}
+          {showChapterCount && (
+            <>
+              длина одного прогона — {countLabel(totalChapters, ['глава', 'главы', 'глав'])}, а{' '}
+              контекст следующей главы растёт вместе с написанным: длинная книга дороже не только
+              объёмом, но и историей перед каждой сценой.
+            </>
+          )}
         </p>
-        {/* Основание цифры. Авторский лист — 40 000 знаков **с пробелами**, и это
-            единственный перевод, который здесь используется (`AUTHOR_SHEET_CHARS`). */}
-        <p className="text-2xs leading-snug text-muted-foreground">
-          1 а.л. = {formatGrouped(AUTHOR_SHEET_CHARS)} знаков с пробелами; знаки считаются по
-          плановому числу слов, поэтому подпись начинается с «≈».
-        </p>
+        {(showChapterCount || limitChapterVolume) && (
+          /* Основание цифры. Авторский лист — 40 000 знаков **с пробелами**, и это
+              единственный перевод, который здесь используется (`AUTHOR_SHEET_CHARS`). */
+          <p className="text-2xs leading-snug text-muted-foreground">
+            1 а.л. = {formatGrouped(AUTHOR_SHEET_CHARS)} знаков с пробелами; знаки считаются по
+            плановому числу слов, поэтому подпись начинается с «≈».
+          </p>
+        )}
       </WizardTile>
     </WizardTileGrid>
   );

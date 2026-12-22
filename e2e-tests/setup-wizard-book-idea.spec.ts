@@ -62,7 +62,9 @@ const MODEL_ANSWER = JSON.stringify({
 async function openWizard(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Книги', exact: true }).click();
   await page.getByRole('button', { name: 'Создать книгу', exact: true }).click();
-  await expect(page.getByRole('button', { name: /Шаг 1 из 4/ })).toBeVisible();
+  await page.getByTestId('create-book-mode-wizard').click();
+  await page.getByTestId('create-book-open-wizard').click();
+  await expect(page.getByTestId('wizard-title-input')).toBeVisible();
 }
 
 test('«Придумать с ИИ»: разбор ответа чата заполняет мастер', async ({ page }) => {
@@ -120,7 +122,7 @@ test('«Придумать с ИИ»: разбор ответа чата зап�
   await page.getByTestId('book-idea-apply').click();
 
   // Мастер вернулся на первый шаг и заполнен идеей.
-  await expect(page.getByRole('button', { name: /Шаг 1 из 4/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Шаг 1 из 1/ })).toBeVisible();
   await expect(page.getByTestId('wizard-title-input')).toHaveValue('Архив тишины');
   const kindGroup = page.getByRole('radiogroup', { name: 'Тип произведения' });
   await expect(kindGroup.getByRole('radio', { name: 'Рассказ' })).toHaveAttribute(
@@ -128,7 +130,8 @@ test('«Придумать с ИИ»: разбор ответа чата зап�
     'true'
   );
 
-  // Объём тоже приехал: рассказ сжат до трёх глав.
+  // Объём тоже приехал: в полном режиме рассказ сжат до трёх глав.
+  await page.getByTestId('wizard-mode-ai').click();
   await page.getByRole('button', { name: 'Далее' }).click();
   await expect(page.getByTestId('wizard-chapter-count')).toHaveValue('3');
 });

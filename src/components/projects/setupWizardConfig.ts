@@ -1,6 +1,6 @@
-import { Layers, Rocket, Server, Sparkles } from 'lucide-react';
+import { BookOpen, Layers, Rocket, Server, Sparkles } from 'lucide-react';
 import { AgentId, BuiltInAgentId } from '../../types/agent';
-import { BookKind, GenerationStepId } from '../../types/book';
+import { BookForm, BookKind, GenerationStepId } from '../../types/book';
 import type { WizardStageModePreset } from '../../types/wizardDraft';
 import { PipelineStageIcon, PipelineStageKind, StageMode } from '../../types/pipeline';
 import { BUILTIN_PIPELINES } from '../../data/pipelines';
@@ -21,7 +21,23 @@ export const WIZARD_STEPS = [
   { id: 'launch', title: 'Запуск', icon: Rocket },
 ] as const;
 
-type WizardStepId = (typeof WIZARD_STEPS)[number]['id'];
+/** Короткий авторский мастер: один экран «О книге» без ИИ-опросов. */
+export const WIZARD_SELF_STEPS = [
+  { id: 'about', title: 'О книге', icon: BookOpen },
+] as const;
+
+export type WizardStepId = (typeof WIZARD_STEPS)[number]['id'];
+
+export interface WizardFlowStep {
+  id: string;
+  title: string;
+  icon: typeof BookOpen;
+}
+
+/** Шаги мастера по режиму написания: у «Я пишу сам» один короткий экран. */
+export function wizardFlowSteps(mode: 'self' | 'assist' | 'ai'): readonly WizardFlowStep[] {
+  return mode === 'self' ? WIZARD_SELF_STEPS : WIZARD_STEPS;
+}
 
 /** Короткое описание цели каждого шага — общий заголовок шага в мастере. */
 export const WIZARD_STEP_DESCRIPTIONS: Record<WizardStepId, string> = {
@@ -193,14 +209,13 @@ export function mergeGenreStageHint(
 }
 
 /**
- * Можно ли завершить мастер: название и хотя бы один этап.
- *
- * Пустой пайплайн — не «стартовое состояние», а сломанная книга: глава не
- * проходит ни одного шага, и «Создать книгу» создала бы её молча. Правило одно
- * на подвал и на `finishWizard` (защитная проверка внутри сценария).
+ * Завершить мастер можно всегда: название необязательно (подставится «Новая
+ * книга»), а пустой набор этапов означает ручное письмо и при завершении
+ * получает безопасный минимум «Мир». Настройка не должна держать автора в
+ * тупике из-за необязательного поля.
  */
-export function canFinishWizard(title: string, steps: GenerationStepId[]): boolean {
-  return title.trim().length > 0 && steps.length > 0;
+export function canFinishWizard(_title: string, _steps: GenerationStepId[]): boolean {
+  return true;
 }
 
 interface StageModePreset {
@@ -294,10 +309,18 @@ export function applyStageModePreset(
 export function finishButtonLabel(
   kind: BookKind,
   isCreating: boolean,
-  resuming = false
+  resuming = false,
+  form?: BookForm
 ): string {
   if (resuming) return isCreating ? 'Завершаем настройку...' : 'Завершить настройку';
-  if (kind === 'collection') return isCreating ? 'Создаём сборник...' : 'Создать сборник';
-  if (kind === 'story') return isCreating ? 'Создаём рассказ...' : 'Создать рассказ';
-  return isCreating ? 'Создаём книгу...' : 'Создать книгу';
+  const resolvedForm: BookForm =
+    form ?? (kind === 'collection' ? 'collection' : kind === 'story' ? 'story' : 'novel');
+  const labels: Record<BookForm, [string, string]> = {
+    novel: ['Создаём роман...', 'Создать роман'],
+    novella: ['Создаём повесть...', 'Создать повесть'],
+    story: ['Создаём рассказ...', 'Создать рассказ'],
+    collection: ['Создаём сборник...', 'Создать сборник'],
+    other: ['Создаём произведение...', 'Создать произведение'],
+  };
+  return labels[resolvedForm][isCreating ? 0 : 1];
 }

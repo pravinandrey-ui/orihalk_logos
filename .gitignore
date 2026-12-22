@@ -62,12 +62,17 @@ dist-ssr
 /RELEASE_PLAN.md
 /REVIEW_FINDINGS.md
 /HANDOFF.md
+/AUDIT_REPORT.md
+/FEEDBACK_RELEASE_*.md
 
 # Локальные эксперименты и мост к OpenCode: по решению автора остаются на
 # машине, но не попадают в публичный репозиторий (проверены на секреты — их нет,
 # файлы не удаляем). EXPERIMENTS содержит черновики рукописи.
 /experiments/
 /scripts/opencode-bridge.mjs
+# Локальные материалы для публикаций и разовый локальный тест: не часть репозитория.
+/docs/promo/
+/src/__tests__/novelPromptExport.test.ts
 
 # Локальное состояние цикла аудита — машина, а не проект (ранее только в
 # `.git/info/exclude`, поэтому не переживало чистую копию репозитория).

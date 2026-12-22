@@ -34,6 +34,11 @@ interface ManuscriptExportOptions {
   /** Индекс (с 1) для уникализации имени файла при пакетной выгрузке. */
   index?: number;
   /**
+   * Печатать ли сноски (HTML/PDF). По умолчанию `true`; `false` убирает метки и
+   * блок сносок — выбор автора в «Печать / PDF».
+   */
+  includeFootnotes?: boolean;
+  /**
    * Вложения книги: иллюстрации глав и обложка. Необязательны — без них
    * выгрузка остаётся текстовой, а маркеры иллюстраций превращаются в пометки.
    * Собирает их `buildManuscriptExportWithAssets` (чтение асинхронное).
@@ -134,6 +139,7 @@ export function buildManuscriptExport(
       const base = exportBookAsHtml(source, {
         assets: options.assets,
         coverUri: options.coverUri,
+        includeFootnotes: options.includeFootnotes,
       });
       const content = options.includeBible
         ? base.replace('</main>', `${bibleHtml(book)}  </main>`)

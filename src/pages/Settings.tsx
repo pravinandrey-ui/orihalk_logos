@@ -6,9 +6,11 @@ import { SettingsSections } from '../components/settings/SettingsSections';
 import { useErrorLogEntries } from '../hooks/useErrorLogEntries';
 import { useSettingsSearch, type SettingsSearchResult } from '../hooks/useSettingsSearch';
 import { countLabel } from '../utils/pluralize';
-import { emitAppCommand, type SettingsSection } from '../utils/commandBus';
+import { emitAppCommand, type DetailsTab, type SettingsSection } from '../utils/commandBus';
+import type { PromptWorkshopRequest } from '../types/promptWorkshop';
 import { APP_STAGE_LABEL, APP_VERSION } from '../data/appReleases';
-import { SETTINGS_SECTIONS, findSettingsEntry, type SettingsEntry } from '../data/settingsRegistry';
+import { SETTINGS_SECTIONS, findSettingsEntry, isSettingsEntryVisible, isSettingsSectionVisible, type SettingsEntry } from '../data/settingsRegistry';
+import { useInterfaceMode } from '../hooks/useInterfaceMode';
 import { useUpdateStore } from '../stores/useUpdateStore';
 import { BRAND } from '../utils/brand';
 import { cn } from '@/lib/utils';
@@ -33,6 +35,9 @@ export interface SettingsProps {
    * в реестре, а не в команде.
    */
   focusEntry?: string | null;
+  advancedTab?: DetailsTab | null;
+  workshopRequest?: PromptWorkshopRequest | null;
+  onWorkshopRequestHandled?: () => void;
 }
 
 /** Сколько держится кольцо подсветки после перехода из поиска. */
@@ -53,14 +58,26 @@ const Settings: React.FC<SettingsProps> = ({
   onOpenTransfer,
   focus,
   focusEntry,
+  advancedTab,
+  workshopRequest,
+  onWorkshopRequestHandled,
 }) => {
   const errors = useErrorLogEntries();
+  const { allowAiConfig, showAi, showExpert, complexity } = useInterfaceMode();
+  const visibility = useMemo(
+    () => ({ complex: complexity !== 'light', allowAiConfig, showAi, showExpert }),
+    [complexity, allowAiConfig, showAi, showExpert]
+  );
   const [activeSection, setActiveSection] = useState<SettingsSection>(focus ?? 'interface');
   const [query, setQuery] = useState('');
   const [highlight, setHighlight] = useState<string | null>(null);
   const [pendingAnchor, setPendingAnchor] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
-  const results = useSettingsSearch(query);
+  const rawResults = useSettingsSearch(query);
+  const results = useMemo(
+    () => rawResults.filter(result => isSettingsEntryVisible(result.entry, visibility)),
+    [rawResults, visibility]
+  );
   // Точка на бейдже версии: новая версия есть и автор её ещё не отложил.
   const updateAvailable = useUpdateStore(
     state => state.status === 'available' && state.info?.version !== state.skippedVersion
@@ -78,6 +95,7 @@ const Settings: React.FC<SettingsProps> = ({
    * второй список «куда вести» разошёлся бы с реестром на первой же карточке.
    */
   const focusCard = useCallback((entry: SettingsEntry) => {
+    if (!isSettingsEntryVisible(entry, visibility)) return;
     if (entry.route.kind !== 'anchor') return;
     const anchor = entry.route.anchor;
     setActiveSection(entry.section);
@@ -87,12 +105,24 @@ const Settings: React.FC<SettingsProps> = ({
       () => setHighlight(current => (current === anchor ? null : current)),
       HIGHLIGHT_MS
     );
-  }, []);
+  }, [visibility]);
+
+  // Сложность интерфейса могла смениться, пока открыт технический раздел:
+  // уводим в «Вид и чтение», а не оставляем пустую страницу.
+  useEffect(() => {
+    if (!isSettingsSectionVisible(activeSection, { allowAiConfig, showExpert })) {
+      setActiveSection('interface');
+    }
+  }, [activeSection, allowAiConfig, showExpert]);
 
   // Deep-link `open-settings` с `section`: открываем нужный раздел и подводим
   // к нему. Один и тот же эффект обслуживает и палитру, и «показать настройку».
   useEffect(() => {
     if (!focus) return;
+    if (!isSettingsSectionVisible(focus, { allowAiConfig, showExpert })) {
+      setActiveSection('interface');
+      return;
+    }
     setActiveSection(focus);
     const timer = window.setTimeout(() => {
       document
@@ -100,7 +130,7 @@ const Settings: React.FC<SettingsProps> = ({
         ?.scrollIntoView({ block: 'start', behavior: 'smooth' });
     }, 120);
     return () => window.clearTimeout(timer);
-  }, [focus]);
+  }, [focus, allowAiConfig, showExpert]);
 
   // Deep-link из палитры команд: `entry` — id записи реестра. Раздел и якорь
   // выводит реестр, поэтому добавили карточку — она нашлась и там, и тут.
@@ -191,8 +221,13 @@ const Settings: React.FC<SettingsProps> = ({
             </span>
           </>
         }
-        hint={`${BRAND.name} · интерфейс, сервис и журнал ошибок — общие для всего приложения · поиск по настройкам — клавиша «/», палитра команд — Ctrl/Cmd+K`}
+        hint={
+          complexity === 'light'
+            ? `${BRAND.name} · тема, шрифт рукописи и сохранение книг · поиск — клавиша «/»`
+            : `${BRAND.name} · как выглядит приложение, сохранение книг${allowAiConfig ? ' и настройки ИИ' : ''} · поиск — «/», быстрый переход — Ctrl/Cmd+K`
+        }
         actions={
+          showExpert || errors.length > 0 ? (
           <span
             data-testid="settings-errors-badge"
             className={
@@ -213,6 +248,7 @@ const Settings: React.FC<SettingsProps> = ({
               ? `В журнале ${countLabel(errors.length, ['запись', 'записи', 'записей'])} за сессию`
               : 'Ошибок за сессию нет'}
           </span>
+          ) : undefined
         }
       />
 
@@ -247,6 +283,9 @@ const Settings: React.FC<SettingsProps> = ({
               onOpenApiSettings={onOpenApiSettings}
               onOpenApiStats={onOpenApiStats}
               onOpenTransfer={onOpenTransfer}
+              advancedTab={advancedTab}
+              workshopRequest={workshopRequest}
+              onWorkshopRequestHandled={onWorkshopRequestHandled}
             />
           </section>
 

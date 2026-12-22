@@ -26,7 +26,7 @@ test('карточка суточной копии говорит правду �
   await seedBook(page, BOOK);
   await gotoApp(page);
 
-  await page.getByRole('navigation').getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
   // Настройки открываются на «Интерфейсе»: раздел выбирается явно, а не по
   // порядку карточек в разметке.
   await page

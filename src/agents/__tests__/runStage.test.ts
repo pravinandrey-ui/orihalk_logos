@@ -46,7 +46,6 @@ beforeEach(() => {
   stubWebStorage();
   // «Primary provider failed» и квотные фолбэки — сценарии этих кейсов, а не сигнал.
   silenceConsole();
-  useSettingsStore.getState().setConnectionMode('browser');
   consumeQuotaFallback();
 });
 

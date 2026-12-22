@@ -88,8 +88,9 @@ export async function runWriter(
   // это не «модель не справилась», а несколько дозапросов с последнего абзаца.
   // Продолжение идёт тем же маршрутом и тем же системным промптом, поэтому
   // провенанс и расход остаются у этапа «Текст».
-  const explicitMin = book.generationConfig?.chapterWordRange?.min;
-  const targetMin = explicitMin ?? 800;
+  // Без явного ориентира не требуем добивать главу до придуманного числа:
+  // продолжаем только оборванную фразу.
+  const targetMin = book.generationConfig?.chapterWordRange?.min ?? 0;
   const targetMax = book.generationConfig?.chapterWordRange?.max;
   let prose = first.prose;
   // Продолжаем не только пока мало слов, но и пока ответ не закончен. Иначе
@@ -137,7 +138,7 @@ export async function runWriter(
   // главу несохранённой и повторить этап, чем отдать автору огрызок.
   const finalMin = Math.max(1, Math.round(targetMin * 0.7));
   const finalWords = countWords(prose);
-  if (explicitMin && countWords(first.prose) > 0 && finalWords < finalMin) {
+  if (targetMin > 0 && countWords(first.prose) > 0 && finalWords < finalMin) {
     throw new Error(
       `Мастер прозы: глава слишком короткая (${finalWords} слов из минимума ${targetMin}) — нужна дозапись.`
     );

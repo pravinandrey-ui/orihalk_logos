@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import { cn } from '@/lib/utils';
 import type { EditorMarkId } from '../../../utils/editorMarkup';
+import type { TextSelection } from '../../../utils/chapterScenes';
 import {
   createImageFigure,
   domToEditorMarkup,
@@ -134,6 +135,8 @@ export interface RichEditorApi {
   focus: () => void;
   /** Текст текущего выделения внутри редактора (`''` — выделения нет). */
   getSelectionText: () => string;
+  /** Выделение с номером вхождения в видимом тексте (для разреза по разметке). */
+  getSelection: () => TextSelection;
   /** Выделить фрагмент по тексту — подсветка цитаты из правой панели. */
   focusQuote: (quote: string) => void;
   /** Вставить иллюстрацию отдельным блоком после абзаца с кареткой. */
@@ -149,6 +152,8 @@ export interface RichEditorApi {
    * подсветки не того места.
    */
   highlightMatch: (probe: string, occurrence?: number, caseSensitive?: boolean) => boolean;
+  /** Выделить весь текст главы. */
+  selectAll: () => void;
 }
 
 /** Ближайший блочный ребёнок корня: картинка встаёт блоком, а не внутрь абзаца. */
@@ -156,6 +161,19 @@ function rootChildOf(node: Node, root: HTMLElement): HTMLElement | null {
   let current: Node | null = node;
   while (current && current.parentNode !== root) current = current.parentNode;
   return current && current.nodeType === Node.ELEMENT_NODE ? (current as HTMLElement) : null;
+}
+
+/** Сколько раз `needle` встречается в `haystack` без перекрытий. */
+function countTextOccurrences(haystack: string, needle: string): number {
+  if (!needle) return 0;
+  let count = 0;
+  let from = 0;
+  for (;;) {
+    const at = haystack.indexOf(needle, from);
+    if (at < 0) return count;
+    count += 1;
+    from = at + Math.max(1, needle.length);
+  }
 }
 
 /** Первый текстовый узел редактора, в котором встречается начало цитаты. */
@@ -323,6 +341,28 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   }, []);
 
   /**
+   * Выделение с номером вхождения в видимом тексте до начала выделения.
+   * По нему `chapterScenes` находит то же вхождение в исходной разметке, не
+   * путая повторяющиеся фразы.
+   */
+  const getSelection = useCallback((): TextSelection => {
+    const root = rootRef.current;
+    const selection = window.getSelection();
+    if (!root || !selection || selection.rangeCount === 0) return { text: '' };
+    const range = selection.getRangeAt(0);
+    if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) {
+      return { text: '' };
+    }
+    const text = selection.toString().trim();
+    if (!text) return { text: '' };
+    const beforeRange = document.createRange();
+    beforeRange.selectNodeContents(root);
+    beforeRange.setEnd(range.startContainer, range.startOffset);
+    const before = beforeRange.toString();
+    return { text, occurrence: countTextOccurrences(before, text) };
+  }, []);
+
+  /**
    * Подсветка цитаты: ищем начало фрагмента по текстовым узлам (цитата может
    * пересекать границу абзаца), выделяем и прокручиваем к нему.
    */
@@ -411,21 +451,34 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     []
   );
 
+  const selectAll = useCallback(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    root.focus();
+    const range = document.createRange();
+    range.selectNodeContents(root);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }, []);
+
   useEffect(() => {
     if (!apiRef) return;
     apiRef.current = {
       applyMark,
       focus: () => rootRef.current?.focus(),
       getSelectionText,
+      getSelection,
       focusQuote,
       insertImage,
       focusImage,
       highlightMatch,
+      selectAll,
     };
     return () => {
       apiRef.current = null;
     };
-  }, [apiRef, applyMark, getSelectionText, focusQuote, insertImage, focusImage, highlightMatch]);
+  }, [apiRef, applyMark, getSelectionText, getSelection, focusQuote, insertImage, focusImage, highlightMatch, selectAll]);
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     const mark = resolveMarkShortcut(event);
@@ -461,7 +514,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
         {value.trim() === '' && placeholder && (
           <p
             aria-hidden
-            className="pointer-events-none absolute inset-x-0 top-0 select-none font-sans text-base leading-[1.85] text-muted-foreground"
+            className="manuscript-text pointer-events-none absolute inset-x-0 top-0 select-none text-muted-foreground"
           >
             {placeholder}
           </p>
@@ -478,6 +531,17 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           onInput={emitChange}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
+          onClick={event => {
+            const target = event.target as HTMLElement | null;
+            const sup = target?.closest?.('sup.footnote-ref') as HTMLElement | null;
+            if (!sup) return;
+            const number = Number(sup.getAttribute('data-footnote'));
+            if (number > 0) {
+              window.dispatchEvent(
+                new CustomEvent('orichalc-focus-footnote', { detail: { number } })
+              );
+            }
+          }}
           className={cn(
             RICH_TEXT_CLASS,
             textAlignClass(textAlign),

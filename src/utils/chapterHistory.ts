@@ -144,6 +144,10 @@ interface PushSnapshotInput {
   wordCount: number;
   description?: string;
   source?: VersionSnapshot['source'];
+  /** Итог главы на момент среза (сохраняется при разделении главы). */
+  summary?: string;
+  /** План главы на момент среза (сохраняется при разделении главы). */
+  plan?: string;
   id: string;
   timestamp?: number;
   /**
@@ -159,7 +163,18 @@ interface PushSnapshotInput {
  * полный срез. Возвращает **новый** массив (история не мутируется).
  */
 export function pushSnapshot(input: PushSnapshotInput): VersionSnapshot[] {
-  const { history, content, wordCount, description, source, id, timestamp, historyCount } = input;
+  const {
+    history,
+    content,
+    wordCount,
+    description,
+    source,
+    summary,
+    plan,
+    id,
+    timestamp,
+    historyCount,
+  } = input;
   const stamp = timestamp ?? Date.now();
 
   // Полная цепочка или только «хвост»? Если журнал в памяти короче счётчика,
@@ -176,6 +191,8 @@ export function pushSnapshot(input: PushSnapshotInput): VersionSnapshot[] {
     wordCount,
     ...(description ? { description } : {}),
     ...(source ? { source } : {}),
+    ...(summary ? { summary } : {}),
+    ...(plan ? { plan } : {}),
   };
 
   let snapshot: VersionSnapshot;

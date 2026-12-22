@@ -45,8 +45,9 @@ async function openPipelineCopy(page: Page): Promise<void> {
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedBook(page, BOOK);
   await gotoApp(page);
-  await page.getByRole('navigation').getByRole('button', { name: 'Детали', exact: true }).click();
-  await page.getByRole('tab', { name: 'Пайплайны' }).click();
+  await page.getByTestId('app-tab-settings').click();
+  await page.getByTestId('settings-nav-advanced').click();
+  await page.getByRole('tab', { name: 'Сценарии работы' }).click();
   await expect(page.getByTestId('pipelines-builtin-badge')).toBeVisible({ timeout: 30_000 });
   await page.getByTestId('pipelines-copy-builtin').click();
   await expect(page.getByTestId('pipelines-builtin-badge')).toHaveCount(0);

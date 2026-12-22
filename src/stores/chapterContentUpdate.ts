@@ -70,7 +70,9 @@ export function applyContentUpdate(chapter: Chapter, update: ContentUpdateInput)
       : normalizeChapterTitle(chapter.title, chapter.title);
 
   const meta: Partial<Chapter> = {
-    ...(update.summary !== undefined ? { summary: update.summary } : {}),
+    ...(update.summary !== undefined
+      ? { summary: update.summary, summaryStale: undefined }
+      : {}),
     ...(update.continuationSuggestions !== undefined
       ? { continuationSuggestions: update.continuationSuggestions }
       : {}),

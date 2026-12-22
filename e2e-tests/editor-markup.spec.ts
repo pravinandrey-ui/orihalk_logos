@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures/app';
 import { type Page } from '@playwright/test';
 import { gotoApp, seedBook, type BookFixture } from './fixtures/book';
-import { seedEditorPrefs } from './fixtures/editor';
+import { seedCounterFormats, seedEditorPrefs } from './fixtures/editor';
 
 /**
  * Разметка текста главы: панель над текстом вставляет маркеры, подсветка живёт
@@ -32,6 +32,7 @@ test('панель форматирования оборачивает выде�
   // Режим «разметка видна» и развёрнутый рейл: спека проверяет поле ввода
   // и символы марок. WYSIWYG проверяется в `editor-wysiwyg.spec.ts`.
   await seedEditorPrefs(page, { mode: 'markup', railCollapsed: false });
+  await seedCounterFormats(page, ['authorSheets', 'words']);
   await seedBook(page, BOOK);
   await gotoApp(page);
 
@@ -69,43 +70,27 @@ test('жирный по тексту внутри марки снимает её
   await expect(field).not.toHaveValue(/\*\*\*\*/);
 });
 
-test('рейл `#` не сдвигает текст при раскрытии и облегает набор инструментов', async ({
-  page,
-}) => {
+test('верхняя панель форматирования видна сразу, без кнопки `#`', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedEditorPrefs(page, { mode: 'markup', railCollapsed: true });
   await seedBook(page, BOOK);
   await gotoApp(page);
 
-  const rail = page.getByTestId('format-rail');
+  const toolbar = page.getByTestId('format-toolbar');
   const field = editorField(page);
 
-  // Свёрнутый рейл — одна кнопка `#`.
-  await expect(page.getByTestId('editor-format-bold')).toHaveCount(0);
-  const collapsedRail = (await rail.boundingBox())!;
-  const collapsedField = (await field.boundingBox())!;
-
-  // Рамка рейла невидима в покое: виден только `#`.
-  const idleBorder = await rail.evaluate(element => getComputedStyle(element).borderTopColor);
-  expect(idleBorder).toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
-
-  await page.getByTestId('format-rail-toggle').click();
+  // Инструменты всегда наверху: свёрнутого рейла `#` больше нет.
+  await expect(toolbar).toBeVisible();
+  await expect(toolbar).toHaveAttribute('data-orientation', 'top');
   await expect(page.getByTestId('editor-format-bold')).toBeVisible();
+  await expect(page.getByTestId('format-rail-toggle')).toHaveCount(0);
+  await expect(page.getByTestId('format-rail')).toHaveCount(0);
 
-  const expandedRail = (await rail.boundingBox())!;
-  const expandedField = (await field.boundingBox())!;
-
-  // Ширина постоянная: текст не сдвигается при раскрытии.
-  expect(Math.round(expandedRail.width)).toBe(Math.round(collapsedRail.width));
-  expect(Math.round(expandedField.x)).toBe(Math.round(collapsedField.x));
-
-  // Рамка облегает набор инструментов, а не тянется на высоту колонки текста.
-  expect(expandedRail.height).toBeLessThan(expandedField.height);
-
-  // При наведении рамка проявляется — тот же тон, что у текста главы.
-  await rail.hover();
-  const hoverBorder = await rail.evaluate(element => getComputedStyle(element).borderTopColor);
-  expect(hoverBorder).not.toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
+  const toolbarBox = await toolbar.boundingBox();
+  const fieldBox = await field.boundingBox();
+  expect(toolbarBox, 'панель должна быть видна').not.toBeNull();
+  expect(fieldBox, 'поле должно быть видно').not.toBeNull();
+  expect(toolbarBox!.y + toolbarBox!.height).toBeLessThanOrEqual(fieldBox!.y + 1);
 });
 
 test('горячие клавиши ставят цитату и системный блок', async ({ page }) => {

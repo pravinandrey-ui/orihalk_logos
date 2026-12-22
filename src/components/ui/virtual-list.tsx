@@ -259,13 +259,14 @@ export function VirtualList<T>({
   }, [scrollTo, rowHeight]);
 
   // Восстановление места чтения при появлении списка (переключение вида).
+  const initialScrollTopRef = useRef(initialScrollTop);
   useEffect(() => {
     const element = containerRef.current;
-    if (!element || !initialScrollTop) return;
-    element.scrollTop = initialScrollTop;
-    setScrollTop(initialScrollTop);
+    const restore = initialScrollTopRef.current;
+    if (!element || !restore) return;
+    element.scrollTop = restore;
+    setScrollTop(restore);
     // Только при монтировании: дальше позицией управляет якорь.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const virtualize = items.length > threshold;

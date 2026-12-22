@@ -10,10 +10,12 @@ import { countCompletedChapters } from '../../utils/chapterProgress';
 import { emitAppCommand } from '../../utils/commandBus';
 import { useBookStore } from '../../stores/useBookStore';
 import { countLabel } from '../../utils/pluralize';
+import { useInterfaceMode } from '../../hooks/useInterfaceMode';
+import { filterIssuesForInterface } from '../../utils/interfaceMode';
 import type { Book } from '../../types/book';
 
 /**
- * «Причины» в диалоге: тот же реестр, что в Аналитике, но без ухода из рабочей
+ * «Причины уведомлений» в диалоге: тот же реестр, что в Аналитике, но без ухода из рабочей
  * зоны.
  *
  * В простом режиме Аналитика скрыта — бейдж предупреждений вёл «в никуда»:
@@ -36,6 +38,7 @@ export const BookIssuesDialog: React.FC<{
   book: Book | null;
 }> = ({ open, onOpenChange, book }) => {
   const extra = useDiagnosticsExtra(book);
+  const { showAi } = useInterfaceMode();
   const [showIgnored, setShowIgnored] = useState(false);
   const ignoreIssue = useBookStore(state => state.ignoreIssue);
   const ignoreIssues = useBookStore(state => state.ignoreIssues);
@@ -45,7 +48,7 @@ export const BookIssuesDialog: React.FC<{
     if (!book) {
       return { groups: [], written: 0, activeIssues: [], ignoredCount: 0, total: 0 };
     }
-    const issues = collectBookIssues(book, extra);
+    const issues = filterIssuesForInterface(collectBookIssues(book, extra), showAi);
     const active = filterIgnoredIssues(issues, book.ignoredIssueKeys);
     const visible = showIgnored ? issues : active;
     return {
@@ -55,7 +58,7 @@ export const BookIssuesDialog: React.FC<{
       ignoredCount: issues.length - active.length,
       total: active.length,
     };
-  }, [book, extra, showIgnored]);
+  }, [book, extra, showIgnored, showAi]);
 
   return (
     <ModalShell
@@ -65,7 +68,7 @@ export const BookIssuesDialog: React.FC<{
       testId="book-issues-dialog"
       icon={<AlertTriangle className="h-5 w-5" />}
       iconTone="warning"
-      title="Причины"
+      title="Причины уведомлений"
       description={
         total === 0
           ? ignoredCount > 0

@@ -15,6 +15,7 @@ import { MobileSheet } from '../ui/mobile-sheet';
 import { navRowClass } from '../ui/selection';
 import { visibleTabs, type AppTab } from './appHeaderTabsConstants';
 import { WORKSPACE_TOP_ROW } from '../workspace/workspaceChrome';
+import { useInterfaceMode } from '../../hooks/useInterfaceMode';
 
 interface MobileTabBarProps {
   activeTab: AppTab;
@@ -66,11 +67,13 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({
   onOpenApiStats,
 }) => {
   const [moreOpen, setMoreOpen] = useState(false);
+  const { allowAiConfig, showAi, showExpert } = useInterfaceMode();
+  const tabOptions = { showExpert };
 
   const isWorkspace = activeTab === 'workspace';
   // Активная вкладка «Ещё» говорит названием раздела, в котором мы находимся:
   // реестр шапки — единственный источник подписей, как и в листе «Ещё».
-  const activeTabLabel = visibleTabs().find(tab => tab.id === activeTab)?.label ?? 'Ещё';
+  const activeTabLabel = visibleTabs(tabOptions).find(tab => tab.id === activeTab)?.label ?? 'Ещё';
 
   const tabs: TabButton[] = [
     {
@@ -109,12 +112,14 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({
 
   /** Сервисные входы листа «Ещё»: те же диалоги, что и в меню профиля. */
   const actions: Array<{ id: string; label: string; icon: LucideIcon; onClick: () => void }> = [
-    { id: 'api', label: 'Ключи и модели API', icon: KeyRound, onClick: onOpenApiSettings },
-    // Статистика токенов — тот же диалог, что и в меню профиля.
-    ...(onOpenApiStats
-      ? [{ id: 'stats', label: 'Статистика токенов', icon: BarChart3, onClick: onOpenApiStats }]
+    ...(allowAiConfig
+      ? [{ id: 'api', label: 'Ключи и модели API', icon: KeyRound, onClick: onOpenApiSettings }]
       : []),
-    { id: 'transfer', label: 'Импорт и экспорт', icon: ArrowDownUp, onClick: onOpenTransfer },
+    // Статистика токенов — только когда ИИ действительно подключён.
+    ...(onOpenApiStats && showAi
+      ? [{ id: 'stats', label: 'Расход ИИ', icon: BarChart3, onClick: onOpenApiStats }]
+      : []),
+    { id: 'transfer', label: 'Файлы', icon: ArrowDownUp, onClick: onOpenTransfer },
   ];
 
   return (
@@ -164,7 +169,7 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({
         description="Разделы приложения и сервисные входы"
       >
         <div className="space-y-1">
-          {visibleTabs()
+          {visibleTabs(tabOptions)
             .filter(tab => tab.id !== 'workspace')
             .map(tab => {
               const Icon = tab.icon;

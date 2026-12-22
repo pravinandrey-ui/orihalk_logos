@@ -60,6 +60,74 @@ export function setSectionCollapsed(sectionId: string, collapsed: boolean): void
  * Последний выбранный канал мастера импорта Библиотеки. `null` — пользователь ещё
  * не выбирал: тогда канал решает `resolveImportChannel` (API при наличии ключа).
  */
+/** Свёрнутость левой панели рабочей зоны — запоминается на устройстве. */
+export function readSidebarCollapsed(): boolean {
+  return getBoolPref(STORAGE_KEYS.workspaceSidebarCollapsed, false);
+}
+
+export function writeSidebarCollapsed(collapsed: boolean): void {
+  setBoolPref(STORAGE_KEYS.workspaceSidebarCollapsed, collapsed);
+}
+
+// ── Ширины панелей рабочей зоны ────────────────────────────────────────────
+
+export const WORKSPACE_SIDEBAR_WIDTH_MIN = 200;
+export const WORKSPACE_SIDEBAR_WIDTH_MAX = 440;
+export const WORKSPACE_SIDEBAR_WIDTH_DEFAULT = 256;
+export const NOTES_PANEL_WIDTH_MIN = 240;
+export const NOTES_PANEL_WIDTH_MAX = 440;
+export const NOTES_PANEL_WIDTH_DEFAULT = 288;
+
+export function clampWorkspaceSidebarWidth(value: number): number {
+  if (!Number.isFinite(value)) return WORKSPACE_SIDEBAR_WIDTH_DEFAULT;
+  return Math.min(
+    WORKSPACE_SIDEBAR_WIDTH_MAX,
+    Math.max(WORKSPACE_SIDEBAR_WIDTH_MIN, Math.round(value))
+  );
+}
+
+export function clampNotesPanelWidth(value: number): number {
+  if (!Number.isFinite(value)) return NOTES_PANEL_WIDTH_DEFAULT;
+  return Math.min(NOTES_PANEL_WIDTH_MAX, Math.max(NOTES_PANEL_WIDTH_MIN, Math.round(value)));
+}
+
+export interface WorkspacePanelWidths {
+  sidebar: number;
+  notes: number;
+}
+
+export function getWorkspacePanelWidths(): WorkspacePanelWidths {
+  const raw = getString(STORAGE_KEYS.workspacePanelWidths);
+  if (!raw) {
+    return {
+      sidebar: WORKSPACE_SIDEBAR_WIDTH_DEFAULT,
+      notes: NOTES_PANEL_WIDTH_DEFAULT,
+    };
+  }
+  try {
+    const parsed = JSON.parse(raw) as Partial<WorkspacePanelWidths> | null;
+    return {
+      sidebar: clampWorkspaceSidebarWidth(Number(parsed?.sidebar ?? WORKSPACE_SIDEBAR_WIDTH_DEFAULT)),
+      notes: clampNotesPanelWidth(Number(parsed?.notes ?? NOTES_PANEL_WIDTH_DEFAULT)),
+    };
+  } catch {
+    return {
+      sidebar: WORKSPACE_SIDEBAR_WIDTH_DEFAULT,
+      notes: NOTES_PANEL_WIDTH_DEFAULT,
+    };
+  }
+}
+
+export function setWorkspaceSidebarWidth(width: number): void {
+  const next = { ...getWorkspacePanelWidths(), sidebar: clampWorkspaceSidebarWidth(width) };
+  setString(STORAGE_KEYS.workspacePanelWidths, JSON.stringify(next));
+}
+
+export function setNotesPanelWidth(width: number): void {
+  const next = { ...getWorkspacePanelWidths(), notes: clampNotesPanelWidth(width) };
+  setString(STORAGE_KEYS.workspacePanelWidths, JSON.stringify(next));
+}
+
 export function getLibraryImportChannel(): LibraryImportChannel | null {
   const raw = getString(STORAGE_KEYS.libraryImportMode);
   return raw === 'api' || raw === 'external' ? raw : null;
@@ -286,6 +354,31 @@ const META_ROW_PREFS: readonly MetaRowPref[] = ['auto', 'always', 'hidden'];
  */
 export type EditorTextAlign = 'left' | 'justify';
 
+/** Гарнитура рукописи: книжная с засечками, без засечек или системная Georgia. */
+export type EditorFontFamily = 'literata' | 'inter' | 'georgia';
+export type EditorFontSize = 16 | 18 | 20 | 22;
+export type EditorLineHeight = 1.5 | 1.7 | 1.85 | 2;
+
+export const EDITOR_FONT_FAMILIES: readonly EditorFontFamily[] = [
+  'literata',
+  'inter',
+  'georgia',
+];
+export const EDITOR_FONT_SIZES: readonly EditorFontSize[] = [16, 18, 20, 22];
+export const EDITOR_LINE_HEIGHTS: readonly EditorLineHeight[] = [1.5, 1.7, 1.85, 2];
+
+export const EDITOR_FONT_FAMILY_LABELS: Record<EditorFontFamily, string> = {
+  literata: 'Литерата',
+  inter: 'Inter',
+  georgia: 'Georgia',
+};
+
+const EDITOR_FONT_FAMILY_STACKS: Record<EditorFontFamily, string> = {
+  literata: '"Literata Variable", "Literata", "Merriweather", Georgia, serif',
+  inter: '"Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif',
+  georgia: 'Georgia, "Times New Roman", serif',
+};
+
 export interface EditorPrefs {
   mode: EditorPaneMode;
   /** Выравнивание прозы: по ширине (по умолчанию) или слева. */
@@ -300,7 +393,17 @@ export interface EditorPrefs {
   metaRow: MetaRowPref;
   /** Собирать название, итог и идеи главы отдельным микро-запросом после прозы. */
   metaAfterProse: boolean;
+  /** Гарнитура текста рукописи (только редактор и предпросмотры прозы). */
+  fontFamily: EditorFontFamily;
+  /** Кегль рукописи в px; в CSS переводится в rem и следует масштабу интерфейса. */
+  fontSize: EditorFontSize;
+  /** Межстрочный интервал рукописи. */
+  lineHeight: EditorLineHeight;
+  /** Где показывать сноски главы: справа от текста (по умолчанию) или внизу. */
+  footnotes: FootnotePlacement;
 }
+
+export type FootnotePlacement = 'right' | 'bottom';
 
 /** По умолчанию — WYSIWYG, свёрнутый рейл `#` и строка объёма только на полной плотности. */
 const DEFAULT_EDITOR_PREFS: EditorPrefs = {
@@ -310,7 +413,24 @@ const DEFAULT_EDITOR_PREFS: EditorPrefs = {
   railCollapsed: true,
   metaRow: 'auto',
   metaAfterProse: true,
+  fontFamily: 'literata',
+  fontSize: 16,
+  lineHeight: 1.85,
+  footnotes: 'right',
 };
+
+/**
+ * Применить типографику рукописи к документу: CSS-переменные читает класс
+ * `.manuscript-text` в `globals.css` (редактор, слой подсветки, предпросмотр).
+ * Интерфейс остаётся на Inter — настройка меняет только текст рукописи.
+ */
+export function applyEditorTypography(prefs: EditorPrefs = getEditorPrefs()): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  root.style.setProperty('--editor-font-family', EDITOR_FONT_FAMILY_STACKS[prefs.fontFamily]);
+  root.style.setProperty('--editor-font-size', `${prefs.fontSize / 16}rem`);
+  root.style.setProperty('--editor-line-height', String(prefs.lineHeight));
+}
 
 type EditorPrefsListener = (prefs: EditorPrefs) => void;
 const editorPrefsListeners = new Set<EditorPrefsListener>();
@@ -330,7 +450,17 @@ export function getEditorPrefs(): EditorPrefs {
       ? (parsed?.metaRow as MetaRowPref)
       : DEFAULT_EDITOR_PREFS.metaRow;
     const textAlignExplicit = parsed?.textAlignExplicit === true;
+    const fontFamily = EDITOR_FONT_FAMILIES.includes(parsed?.fontFamily as EditorFontFamily)
+      ? (parsed?.fontFamily as EditorFontFamily)
+      : DEFAULT_EDITOR_PREFS.fontFamily;
+    const fontSize = EDITOR_FONT_SIZES.includes(parsed?.fontSize as EditorFontSize)
+      ? (parsed?.fontSize as EditorFontSize)
+      : DEFAULT_EDITOR_PREFS.fontSize;
+    const lineHeight = EDITOR_LINE_HEIGHTS.includes(parsed?.lineHeight as EditorLineHeight)
+      ? (parsed?.lineHeight as EditorLineHeight)
+      : DEFAULT_EDITOR_PREFS.lineHeight;
     return {
+      footnotes: parsed?.footnotes === 'bottom' ? 'bottom' : 'right',
       mode: parsed?.mode === 'markup' ? 'markup' : 'rich',
       // Явный `left` уважаем только с флагом: иначе это дефолт прошлой
       // итерации, и возврат к выключке не случился бы на уже сохранённых данных.
@@ -345,6 +475,9 @@ export function getEditorPrefs(): EditorPrefs {
         typeof parsed?.metaAfterProse === 'boolean'
           ? parsed.metaAfterProse
           : DEFAULT_EDITOR_PREFS.metaAfterProse,
+      fontFamily,
+      fontSize,
+      lineHeight,
     };
   } catch {
     return { ...DEFAULT_EDITOR_PREFS };
@@ -370,6 +503,7 @@ export function setEditorPref<K extends keyof EditorPrefs>(key: K, value: Editor
   // считается легаси-дефолтом и переживает перезагрузку.
   if (key === 'textAlign') next.textAlignExplicit = true;
   setString(STORAGE_KEYS.editorPrefs, JSON.stringify(next));
+  applyEditorTypography(next);
   for (const listener of [...editorPrefsListeners]) listener(next);
 }
 
@@ -379,4 +513,20 @@ export function subscribeEditorPrefs(listener: EditorPrefsListener): () => void 
   return () => {
     editorPrefsListeners.delete(listener);
   };
+}
+
+
+// ── Экспорт и сноски ────────────────────────────────────────────────────────
+
+/**
+ * Вариантные главы при выгрузке рукописи: экспертный параметр, живёт в
+ * настройках, а не в основном сценарии экспорта. По умолчанию выключен —
+ * «одна история, один финал».
+ */
+export function getExportVariants(): boolean {
+  return getBoolPref('orichalc.exportVariants', false);
+}
+
+export function setExportVariants(value: boolean): void {
+  setBoolPref('orichalc.exportVariants', value);
 }

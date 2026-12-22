@@ -68,10 +68,19 @@ export interface Character extends EntityCanonFields {
   patronymic?: string;
   addressForms?: string[];
   age?: number;
+  /** Внешность персонажа: необязательное описываемое поле. */
+  appearance?: string;
+  /** Характер и манера держаться: необязательное описываемое поле. */
+  personality?: string;
+  /** Положение в мире: роль, должность, социальный статус. */
+  position?: string;
   grade?: string;
   school?: string;
   class?: string;
+  /** Где персонаж находится сейчас (по последней написанной главе). */
   location?: string;
+  /** Первое появление в тексте: глава, сцена или короткая пометка. */
+  firstAppearance?: string;
   inventory?: string[];          // IDs предметов или названия
   relationships?: {              // Связи с другими персонажами
     characterId: string;
@@ -140,6 +149,8 @@ export interface PlotLine extends EntityCanonFields, PlotLineObligations {
   /** id рассказа сборника (нет — общий канон сборника или книга без рассказов). */
   storyId?: string;
   involvedCharacters?: string[]; // IDs связанных персонажей
+  /** IDs связанных локаций: где линия развивается (аддитивное поле). */
+  involvedLocations?: string[];
   /**
    * Глава, в которой линия закрыта по тексту (факт, а не план).
    *

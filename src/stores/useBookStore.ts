@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import {
   Book,
+  BookForm,
   BookGenerationConfig,
   BookKind,
   BookMetadata,
@@ -12,19 +13,14 @@ import {
   VersionSnapshot,
 } from '../types/book';
 import type { BookTerm, BookTermKind } from '../types/glossary';
-import { Character, Location, Item, PlotLine, isPlotLineClosedStatus } from '../types/entities';
-import { ChapterRunInfo, ChapterStageRun } from '../types/analysis';
-import { resolveChapterWordRange } from '../utils/chapterVolume';
+import { Character, Location, Item, PlotLine, isPlotLineClosedStatus, type EntitiesState } from '../types/entities';
+import { ChapterStageRun } from '../types/analysis';
 import { resolveBookPipeline } from '../utils/pipelineResolve';
-import { buildStyleFingerprint } from '../utils/styleFingerprint';
 import { FinaleConfig, FinalePlanResult } from '../types/finale';
 import type { BookCover } from '../types/cover';
 import { CreativeBrief } from '../types/creativeBrief';
 import type { ScenePlan } from '../types/scenePlan';
 import type { BookAct } from '../types/plotLine';
-import { rebaseReviewComments } from '../utils/reviewComments';
-import { commentsFromCritique } from '../utils/reviewCommentsFromCritique';
-import { tryParseCritique } from '../utils/revisionBrief';
 import type { ReviewComment, ReviewCommentStatus } from '../types/reviewComment';
 import { BriefSeed } from '../utils/briefSeed';
 import { applyBriefSeedToBook } from '../utils/briefSeedApply';
@@ -51,8 +47,16 @@ import {
 import {
   clearPersistError,
   flushStorage as flushPersistence,
+  getStorageInitResult,
 } from '../utils/storage/index';
 import { invalidateContextCache } from '../utils/contextBuilder';
+import type { TextSelection } from '../utils/chapterScenes';
+import { commitBook } from './commitBook';
+import {
+  clearLocalBookDeletion,
+  markBookDeletedForSync,
+  stripLocalBookkeeping,
+} from '../utils/sync';
 import { normalizeBookTitle } from '../utils/bookTitle';
 import {
   importPresetName,
@@ -61,18 +65,18 @@ import {
 import { renameProfileAuthor } from '../components/style/styleOperators';
 import { showInfo } from '../utils/toast';
 import { normalizeChapterTitle } from '../utils/chapterTitle';
-import { isDefaultChapterTitle, pickChapterTitle } from '../utils/chapterAutoTitle';
-import { materializeSnapshot } from '../utils/chapterHistory';
-import { mergePlanBlock } from '../utils/chapterPlan';
 import { normalizeResolutionSummary } from '../utils/entityFields';
 import { EntityApplySnapshot } from '../utils/entityDiffMerge';
+import {
+  appendCharacterHistory,
+  characterHistoryChanges,
+} from '../utils/characterHistory';
+import { generateId } from '../utils/ids';
 import { applyFinalePlanToChapters } from '../utils/finalePlanChapters';
-import { normalizeMetaText } from '../utils/proseCleaner';
-import { normalizeIdeas, reconcileIdeasInWork } from '../utils/chapterIdeas';
 import { createStageMarkActions, type StageMarkActions } from './bookStageMarks';
-import { applyContentUpdate } from './chapterContentUpdate';
-import { applyStyleFeedbackUpdate, type StyleFeedbackUpdater } from './chapterStyleFeedback';
+import type { StyleFeedbackUpdater } from './chapterStyleFeedback';
 import { createProvenanceActions, type ProvenanceActions } from './chapterProvenance';
+import { createWorldBoardActions, type WorldBoardActions } from './bookWorldBoardActions';
 import { createWizardDraftActions, type WizardDraftActions } from './wizardDraftActions';
 import {
   createBookContinuationActions,
@@ -82,45 +86,42 @@ import { createChapterHistoryActions, type ChapterHistoryActions } from './chapt
 import { createCopyActions, type CopyActions } from './bookCopyActions';
 import { normalizeLoadedBook, stampBookSchema } from '../data/bookSchema';
 import { normalizePromptSetId, type PromptSetId } from '../agents/prompts/sets/types';
-import { generateId } from '../utils/ids';
 import { prepareBookFromJson } from '../utils/bookJsonTransfer';
 import { buildImportedBook, describeImportedBook } from '../utils/bookImport/apply';
 import type { ImportedBookPayload, ImportedBookResult } from '../types/bookImport';
 import type { HumanizationLevel } from '../utils/humanizationLevel';
-import { normalizeBookKind, resolvePromptSetId } from '../data/workTypes';
+import { formToBookKind, normalizeBookForm, normalizeBookKind, resolvePromptSetId } from '../data/workTypes';
 import { createEntityActions } from './bookEntityActions';
 import { createTermActions } from './bookTermActions';
-import {
-  ChapterAnalysisPayloadPatch,
-  mergeChapterAnalysisPayload,
-} from '../utils/chapterAnalysisPayload';
+import { createGoalActions, type GoalActions } from './bookGoalActions';
+import { createSceneActions } from './bookSceneActions';
+import { createChapterPlanActions } from './bookChapterPlanActions';
+import { createChapterContentActions } from './bookChapterContentActions';
+import { createChapterLifecycleActions } from './bookChapterLifecycleActions';
+import { createReviewActions } from './bookReviewActions';
+import type { ChapterAnalysisPayloadPatch } from '../utils/chapterAnalysisPayload';
 import {
   StoryOutlineInput,
   addChapterToBook,
   addStoryToBook,
   applyCollectionOutlineToBook,
-  deleteChapterKeepingStories,
   deleteStoryFromBook,
-  reorderChaptersKeepingStories,
   updateCollectionFrameInBook,
   updateStoryInBook,
 } from './bookStoryActions';
 import { targetStoryId } from '../utils/storyStructure';
-import {
-  addVariantToBook,
-  removeBranchFromBook,
-  setChapterPov as setChapterPovInBook,
-  setChapterPredecessors as setChapterPredecessorsInBook,
-} from '../utils/narrativeGraph';
 
 export interface BookState
   extends
+    GoalActions,
     StageMarkActions,
     ProvenanceActions,
     WizardDraftActions,
     ChapterHistoryActions,
     CopyActions,
-    BookContinuationActions {
+    BookContinuationActions,
+    // Мир сцен: связи, перестановка и перенос сцен между главами (moveScene).
+    WorldBoardActions {
   currentBook: Book | null;
   bookList: BookMetadata[];
   activeChapterId: string | null;
@@ -154,8 +155,14 @@ export interface BookState
     generationConfig?: BookGenerationConfig,
     creativeBrief?: CreativeBrief,
     targetAudience?: TargetAudience,
-    kind?: BookKind
+    kind?: BookKind,
+    options?: { form?: BookForm; blankChapter?: boolean }
   ) => Book;
+  /**
+   * Быстрый старт: книга с названием и одной пустой главой в авторском режиме,
+   * без мастера и без ИИ. Идёт через тот же `createNewBook`.
+   */
+  createQuickBook: (title: string, form?: BookForm) => Book;
   /**
    * Открыть книгу. Асинхронно: документ читается через слой хранения (сейчас —
    * из in-memory кэша, в exe-сборке — из файловой системы), поэтому вызывающий
@@ -301,6 +308,8 @@ export interface BookState
   ) => void;
   deleteBook: (id: string) => void;
   importBookFromJson: (jsonStr: string) => { success: boolean; error?: string; book?: Book };
+  /** Применить книгу, приехавшую синхронизацией. `false` — сохранить не удалось. */
+  applySyncedBook: (book: Book) => boolean;
   /**
    * Единственная запись импортированной сторонней книги: главы + Библия из
    * диффов + провенанс импорта. Новая книга становится текущей.
@@ -330,6 +339,8 @@ export interface BookState
   addReviewComment: (chapterId: string, comment: ReviewComment) => void;
   /** Удалить комментарий насовсем (редактор списка). */
   removeReviewComment: (chapterId: string, commentId: string) => void;
+  /** Правка текста заметки/комментария главы. */
+  updateReviewCommentText: (chapterId: string, commentId: string, text: string) => void;
   /** Ручной режим сущности в контексте: закрепить, исключить или вернуть авто. */
   setEntityContextMode: (entityId: string, mode: 'auto' | 'pinned' | 'excluded') => void;
   /**
@@ -357,7 +368,44 @@ export interface BookState
    */
   addChapterVariant: (chapterId: string, title?: string) => string | null;
   /** Точка зрения главы; `null` — третье лицо (поле снимается). */
+  /** Применить Библию из рецензионной копии (отдельно от текста). */
+  applyReviewEntities: (entities: EntitiesState) => void;
+  /** Записать временную линию событий произведения. */
+  setBookTimeline: (events: NonNullable<Book['timeline']>) => void;
+  /** Точка зрения произведения по умолчанию (наследуется главами и сценами). */
+  setBookPov: (pov: string | null) => void;
   setChapterPov: (chapterId: string, pov: string | null) => void;
+  /** Начать новую сцену перед выделенным фрагментом текста. */
+  startSceneBeforeSelection: (chapterId: string, selection: string | TextSelection) => boolean;
+  /** Объединить сцену с следующей, убрав разрыв после неё. */
+  mergeSceneWithNext: (chapterId: string, sceneIndex: number) => boolean;
+  /** Точка зрения сцены; `null` возвращает наследование от главы. */
+  setScenePov: (chapterId: string, sceneIndex: number, pov: string | null) => boolean;
+  /** Разделить главу перед выделенным фрагментом на две главы. */
+  splitChapterAtSelection: (chapterId: string, selection: string | TextSelection) => string | null;
+  /** Сохранить текущий текст сцены как альтернативный вариант. */
+  addSceneVariant: (
+    chapterId: string,
+    sceneIndex: number,
+    title?: string
+  ) => { ok: boolean; error?: string; variantId?: string };
+  updateSceneVariant: (
+    chapterId: string,
+    sceneIndex: number,
+    variantId: string,
+    patch: { title?: string; text?: string }
+  ) => { ok: boolean; error?: string; variantId?: string };
+  deleteSceneVariant: (
+    chapterId: string,
+    sceneIndex: number,
+    variantId: string
+  ) => { ok: boolean; error?: string };
+  /** Применить вариант к сцене: обычная запись главы со срезом истории. */
+  applySceneVariant: (
+    chapterId: string,
+    sceneIndex: number,
+    variantId: string
+  ) => { ok: boolean; error?: string };
   /** Явные предки главы: слияние веток в графе повествования. */
   setChapterPredecessors: (chapterId: string, ids: string[]) => void;
   /**
@@ -533,12 +581,7 @@ function patchStoredBook(id: string, patch: Partial<Book>): Book | null {
   if (!base) return null;
 
   const updated: Book = { ...base, ...patch, updatedAt: Date.now() };
-  saveBookToStorage(updated);
-
-  useBookStore.setState({
-    ...(state.currentBook?.id === id ? { currentBook: updated } : {}),
-    bookList: getBookList(),
-  });
+  commitBook(useBookStore.setState, useBookStore.getState, updated);
   return updated;
 }
 
@@ -581,8 +624,10 @@ function replaceEntityFor(
   kind: 'characters' | 'locations' | 'items' | 'plotLines',
   entity: { id: string }
 ): void {
-  const entities = storedEntities(bookId);
-  if (!entities) return;
+  const state = useBookStore.getState();
+  const book = state.currentBook?.id === bookId ? state.currentBook : getBookById(bookId);
+  const entities = book?.entities ?? storedEntities(bookId);
+  if (!book || !entities) return;
   const list = (entities[kind] as Array<{ id: string }>).map(item =>
     item.id === entity.id ? entity : item
   );
@@ -590,38 +635,33 @@ function replaceEntityFor(
   // мимо действий `updateCharacter`/`updateLocation` и их инвалидации. Без этого
   // кэш отдал бы старый контекст — в том числе после сжатия описаний.
   invalidateContextCache(bookId);
-  patchStoredBook(bookId, { entities: { ...entities, [kind]: list } as Book['entities'] });
-}
-
-/**
- * Согласовать «идеи в работу» с новым паспортом главы.
- *
- * `undefined` — подсказки не приходили, старый выбор не трогаем (сценарий
- * «идеи взяты в работу»). Если набор тот же — тоже не трогаем: перегенерация
- * паспорта с теми же идеями не должна сбрасывать выбор автора. Меняется набор —
- * из `ideasInWork` уходят идеи, которых больше нет среди подсказок модели и идей
- * автора; пустой остаток снимает поле целиком.
- */
-function withReconciledIdeas(
-  ch: Chapter,
-  nextSuggestions: string[] | undefined,
-  previousSuggestions: string[] | undefined
-): Chapter {
-  if (nextSuggestions === undefined) return ch;
-  const before = normalizeIdeas(previousSuggestions);
-  const unchanged =
-    before.length === nextSuggestions.length &&
-    before.every((idea, index) => idea === nextSuggestions[index]);
-  if (unchanged) return ch;
-
-  const kept = reconcileIdeasInWork(ch, nextSuggestions);
-  if (kept.length === 0) {
-    if (!ch.ideasInWork) return ch;
-    const { ideasInWork: _cleared, ...rest } = ch;
-    return rest;
+  let nextBook: Book = {
+    ...book,
+    entities: { ...entities, [kind]: list } as Book['entities'],
+  };
+  if (kind === 'characters') {
+    const before = entities.characters.find(item => item.id === entity.id);
+    const after = entity as unknown as Character;
+    const changes = characterHistoryChanges(before, after);
+    if (changes.length > 0) {
+      const activeChapter =
+        state.currentBook?.id === bookId
+          ? state.currentBook.chapters.find(ch => ch.id === state.activeChapterId)
+          : undefined;
+      nextBook = appendCharacterHistory(nextBook, [
+        {
+          id: generateId(),
+          characterId: after.id,
+          characterName: after.name,
+          ...(activeChapter ? { chapterId: activeChapter.id, chapterNumber: activeChapter.number } : {}),
+          timestamp: Date.now(),
+          source: 'manual',
+          changes,
+        },
+      ]);
+    }
   }
-  if (normalizeIdeas(ch.ideasInWork).join('\u0001') === kept.join('\u0001')) return ch;
-  return { ...ch, ideasInWork: kept };
+  patchStoredBook(bookId, { entities: nextBook.entities, characterHistory: nextBook.characterHistory });
 }
 
 export const useBookStore = create<BookState>((set, get) => ({
@@ -633,7 +673,7 @@ export const useBookStore = create<BookState>((set, get) => ({
   // а не на каждую мутацию, иначе квота пересчитывалась бы на каждый символ текста.
   storageStatus: getStorageStatus(),
   lastQuotaError: null,
-  lastStorageError: null,
+  lastStorageError: getStorageInitResult()?.error ?? null,
   lastEntityApply: null,
 
   clearQuotaError: () => {
@@ -690,8 +730,17 @@ export const useBookStore = create<BookState>((set, get) => ({
     generationConfig,
     creativeBrief,
     targetAudience,
-    kind
+    kind,
+    options
   ) => {
+    const normalizedKind = normalizeBookKind(kind);
+    const form = options?.form
+      ? normalizeBookForm(options.form)
+      : normalizedKind === 'story'
+        ? 'story'
+        : normalizedKind === 'collection'
+          ? 'collection'
+          : 'novel';
     // Штамп схемы — на создании: книга сразу записана тем форматом, который
     // приложение понимает, и при чтении ничего преобразовывать не нужно.
     const newBook: Book = stampBookSchema({
@@ -699,7 +748,8 @@ export const useBookStore = create<BookState>((set, get) => ({
       title: title.trim() || 'Новая книга',
       genre: genre.trim() || 'Художественная проза',
       synopsis: synopsis.trim(),
-      kind: normalizeBookKind(kind),
+      kind: normalizedKind,
+      form,
       ...(styleConfig ? { styleConfig } : {}),
       ...(generationConfig ? { generationConfig } : {}),
       ...(creativeBrief ? { creativeBrief } : {}),
@@ -714,8 +764,10 @@ export const useBookStore = create<BookState>((set, get) => ({
         {
           id: generateId(),
           number: 1,
-          title: 'Глава 1: Пролог',
-          plan: 'Вводная сцена: знакомство с героем и исходной ситуацией.',
+          title: options?.blankChapter ? 'Глава 1' : 'Глава 1: Пролог',
+          plan: options?.blankChapter
+            ? ''
+            : 'Вводная сцена: знакомство с героем и исходной ситуацией.',
           content: '',
           entitiesChanged: [],
           contentHistory: [],
@@ -727,16 +779,37 @@ export const useBookStore = create<BookState>((set, get) => ({
       bibleUpdatedAt: Date.now(),
     });
 
-    const saveRes = saveBookToStorage(newBook);
-    set({
-      currentBook: newBook,
-      activeChapterId: newBook.chapters[0].id,
-      bookList: getBookList(),
-      lastQuotaError: saveRes.isQuotaExceeded ? saveRes.error || null : null,
-      // Снимок отмены принадлежит прежней книге — отменять его в новой нельзя.
-      lastEntityApply: null,
+    commitBook(set, get, newBook, {
+      forceCurrent: true,
+      extra: {
+        activeChapterId: newBook.chapters[0].id,
+        // Снимок отмены принадлежит прежней книге — отменять его в новой нельзя.
+        lastEntityApply: null,
+      },
     });
     return newBook;
+  },
+
+  createQuickBook: (title, form) => {
+    const normalizedForm = normalizeBookForm(form ?? 'novel');
+    const kind = formToBookKind(normalizedForm);
+    const normalizedTitle = normalizeBookTitle(title) || 'Новая книга';
+    const book = get().createNewBook(
+      normalizedTitle,
+      '',
+      '',
+      undefined,
+      {
+        steps: ['world'],
+        targetChapterCount: 5,
+        pauseBetweenChapters: false,
+      },
+      undefined,
+      undefined,
+      kind,
+      { form: normalizedForm, blankChapter: true }
+    );
+    return get().currentBook ?? book;
   },
 
   selectBook: async id => {
@@ -761,12 +834,21 @@ export const useBookStore = create<BookState>((set, get) => ({
     // Схема v5 — базовая точка: при чтении только штамп и след в журнале, без
     // цепочки преобразований (молчаливая «починка» документа и была вторым путём записи).
     const book = normalizeLoadedBook(loaded);
-    if (book !== loaded) saveBookToStorage(book);
-    set({
-      currentBook: book,
-      activeChapterId: book.chapters[0]?.id || null,
-      lastEntityApply: null,
-    });
+    if (book !== loaded) {
+      commitBook(set, get, book, {
+        forceCurrent: true,
+        extra: {
+          activeChapterId: book.chapters[0]?.id || null,
+          lastEntityApply: null,
+        },
+      });
+    } else {
+      set({
+        currentBook: book,
+        activeChapterId: book.chapters[0]?.id || null,
+        lastEntityApply: null,
+      });
+    }
     return true;
   },
 
@@ -810,12 +892,7 @@ export const useBookStore = create<BookState>((set, get) => ({
       updatedAt: Date.now(),
     };
     invalidateContextCache(current.id);
-    const res = saveBookToStorage(updated);
-    set({
-      currentBook: updated,
-      bookList: getBookList(),
-      lastQuotaError: res.isQuotaExceeded ? res.error || null : null,
-    });
+    commitBook(set, get, updated);
   },
 
   setHumanizationLevel: level => {
@@ -829,12 +906,7 @@ export const useBookStore = create<BookState>((set, get) => ({
     // Уровень меняет system-промпты, собранные для этой книги: кэш контекста
     // держал бы старый префикс.
     invalidateContextCache(current.id);
-    const res = saveBookToStorage(updated);
-    set({
-      currentBook: updated,
-      bookList: getBookList(),
-      lastQuotaError: res.isQuotaExceeded ? res.error || null : null,
-    });
+    commitBook(set, get, updated);
   },
 
   setBookCover: cover => {
@@ -850,6 +922,7 @@ export const useBookStore = create<BookState>((set, get) => ({
   },
 
   deleteBook: id => {
+    markBookDeletedForSync(id);
     deleteBookFromStorage(id);
     const remaining = getBookList();
     const current = get().currentBook;
@@ -875,6 +948,7 @@ export const useBookStore = create<BookState>((set, get) => ({
     if (!res.success) {
       return { success: false, error: res.error };
     }
+    clearLocalBookDeletion(prepared.book.id);
     set({
       currentBook: prepared.book,
       activeChapterId: prepared.book.chapters[0]?.id || null,
@@ -883,10 +957,44 @@ export const useBookStore = create<BookState>((set, get) => ({
     return { success: true, book: prepared.book };
   },
 
+  applySyncedBook: incoming => {
+    const current = get().currentBook;
+    const existing = current?.id === incoming.id ? current : getBookById(incoming.id);
+    // Локальная бухгалтерия дней принадлежит устройству: не берём её из
+    // входящего файла и не теряем собственную при обновлении книги.
+    const normalized = normalizeLoadedBook(stripLocalBookkeeping(incoming));
+    const book: Book = { ...normalized };
+    if (existing?.dailyProgress) book.dailyProgress = existing.dailyProgress;
+    else delete book.dailyProgress;
+    if (existing?.dailyHistory) book.dailyHistory = existing.dailyHistory;
+    else delete book.dailyHistory;
+    if (existing?.dailyChapterHistory) book.dailyChapterHistory = existing.dailyChapterHistory;
+    else delete book.dailyChapterHistory;
+    const res = saveBookToStorage(book);
+    if (!res.success) return false;
+    invalidateContextCache(book.id);
+    const isCurrent = current?.id === book.id;
+    const activeId = isCurrent ? get().activeChapterId : null;
+    set({
+      ...(isCurrent
+        ? {
+            currentBook: book,
+            activeChapterId: book.chapters.some(chapter => chapter.id === activeId)
+              ? activeId
+              : book.chapters[0]?.id ?? null,
+          }
+        : {}),
+      bookList: getBookList(),
+      lastQuotaError: res.isQuotaExceeded ? res.error || null : null,
+    });
+    return true;
+  },
+
   applyImportedBook: payload => {
     const book = buildImportedBook(payload);
     const res = saveBookToStorage(book);
     if (!res.success) return { success: false, error: res.error };
+    clearLocalBookDeletion(book.id);
     set({
       currentBook: book,
       activeChapterId: book.chapters[0]?.id || null,
@@ -912,411 +1020,8 @@ export const useBookStore = create<BookState>((set, get) => ({
     const newChapter = updated.chapters[updated.chapters.length - 1];
 
     invalidateContextCache(current.id);
-    const res = saveBookToStorage(updated);
-    set({
-      currentBook: updated,
-      activeChapterId: newChapter.id,
-      bookList: getBookList(),
-      lastQuotaError: res.isQuotaExceeded ? res.error || null : null,
-    });
+    commitBook(set, get, updated, { extra: { activeChapterId: newChapter.id } });
     return newChapter;
-  },
-
-  updateChapterPlan: (chapterId, plan, scenePlan) => {
-    const current = get().currentBook;
-    if (!current) return;
-
-    const chapters = current.chapters.map(ch => {
-      if (ch.id !== chapterId) return ch;
-      if (scenePlan === undefined) return { ...ch, plan };
-      if (scenePlan === null) {
-        const { scenePlan: _drop, ...rest } = ch;
-        return { ...rest, plan } as Chapter;
-      }
-      return { ...ch, plan, scenePlan };
-    });
-
-    const updated: Book = { ...current, chapters, updatedAt: Date.now() };
-    invalidateContextCache(current.id);
-    const res = saveBookToStorage(updated);
-    set({
-      currentBook: updated,
-      bookList: getBookList(),
-      lastQuotaError: res.isQuotaExceeded ? res.error || null : null,
-    });
-  },
-
-  addReviewComment: (chapterId, comment) => {
-    const current = get().currentBook;
-    if (!current) return;
-    const chapters = current.chapters.map(ch =>
-      ch.id === chapterId
-        ? { ...ch, reviewComments: [...(ch.reviewComments ?? []), comment] }
-        : ch
-    );
-    const updated: Book = { ...current, chapters, updatedAt: Date.now() };
-    const res = saveBookToStorage(updated);
-    set({
-      currentBook: updated,
-      bookList: getBookList(),
-      lastQuotaError: res.isQuotaExceeded ? res.error || null : null,
-    });
-  },
-
-  setReviewCommentStatus: (chapterId, commentId, status) => {
-    const current = get().currentBook;
-    if (!current) return;
-    const chapters = current.chapters.map(ch =>
-      ch.id === chapterId && ch.reviewComments?.length
-        ? {
-            ...ch,
-            reviewComments: ch.reviewComments.map(comment =>
-              comment.id === commentId ? { ...comment, status } : comment
-            ),
-          }
-        : ch
-    );
-    const updated: Book = { ...current, chapters, updatedAt: Date.now() };
-    const res = saveBookToStorage(updated);
-    set({
-      currentBook: updated,
-      bookList: getBookList(),
-      lastQuotaError: res.isQuotaExceeded ? res.error || null : null,
-    });
-  },
-
-  removeReviewComment: (chapterId, commentId) => {
-    const current = get().currentBook;
-    if (!current) return;
-    const chapters = current.chapters.map(ch => {
-      if (ch.id !== chapterId || !ch.reviewComments?.length) return ch;
-      const reviewComments = ch.reviewComments.filter(comment => comment.id !== commentId);
-      if (reviewComments.length > 0) return { ...ch, reviewComments };
-      const { reviewComments: _drop, ...rest } = ch;
-      return rest as Chapter;
-    });
-    const updated: Book = { ...current, chapters, updatedAt: Date.now() };
-    const res = saveBookToStorage(updated);
-    set({
-      currentBook: updated,
-      bookList: getBookList(),
-      lastQuotaError: res.isQuotaExceeded ? res.error || null : null,
-    });
-  },
-
-  setEntityContextMode: (entityId, mode) => {
-    const current = get().currentBook;
-    if (!current) return;
-    const pinned = new Set(current.contextOverrides?.pinned ?? []);
-    const excluded = new Set(current.contextOverrides?.excluded ?? []);
-    pinned.delete(entityId);
-    excluded.delete(entityId);
-    if (mode === 'pinned') pinned.add(entityId);
-    if (mode === 'excluded') excluded.add(entityId);
-    const overrides =
-      pinned.size > 0 || excluded.size > 0
-        ? {
-            ...(pinned.size > 0 ? { pinned: [...pinned] } : {}),
-            ...(excluded.size > 0 ? { excluded: [...excluded] } : {}),
-          }
-        : undefined;
-    const updated: Book = { ...current, updatedAt: Date.now() };
-    if (overrides) updated.contextOverrides = overrides;
-    else delete updated.contextOverrides;
-    invalidateContextCache(current.id);
-    saveBookToStorage(updated);
-    set({ currentBook: updated, bookList: getBookList() });
-  },
-
-  appendChapterPlan: (chapterId, block) => {
-    const current = get().currentBook;
-    if (!current) return;
-
-    const incoming = (block || '').trim();
-    if (!incoming) return;
-
-    const chapters = current.chapters.map(ch => {
-      if (ch.id !== chapterId) return ch;
-      // Слияние, а не дописывание: повторный перенос тех же идей не плодит
-      // второй такой же блок, а свободный текст плана остаётся нетронутым.
-      return { ...ch, plan: mergePlanBlock(ch.plan || '', incoming) };
-    });
-
-    const updated: Book = { ...current, chapters, updatedAt: Date.now() };
-    invalidateContextCache(current.id);
-    const res = saveBookToStorage(updated);
-    set({
-      currentBook: updated,
-      bookList: getBookList(),
-      lastQuotaError: res.isQuotaExceeded ? res.error || null : null,
-    });
-  },
-
-  addChapterVariant: (chapterId, title) => {
-    const current = get().currentBook;
-    if (!current) return null;
-    const updated = addVariantToBook(current, chapterId, title);
-    if (!updated) return null;
-    invalidateContextCache(current.id);
-    const res = saveBookToStorage(updated);
-    set({
-      currentBook: updated,
-      bookList: getBookList(),
-      lastQuotaError: res.isQuotaExceeded ? res.error || null : null,
-    });
-    const created = updated.chapters.find(
-      chapter => !current.chapters.some(previous => previous.id === chapter.id)
-    );
-    return created?.id ?? null;
-  },
-
-  setChapterPov: (chapterId, pov) => {
-    const current = get().currentBook;
-    if (!current) return;
-    const updated = setChapterPovInBook(current, chapterId, pov);
-    if (updated === current) return;
-    invalidateContextCache(current.id);
-    const res = saveBookToStorage(updated);
-    set({
-      currentBook: updated,
-      bookList: getBookList(),
-      lastQuotaError: res.isQuotaExceeded ? res.error || null : null,
-    });
-  },
-
-  setChapterPredecessors: (chapterId, ids) => {
-    const current = get().currentBook;
-    if (!current) return;
-    const updated = setChapterPredecessorsInBook(current, chapterId, ids);
-    if (updated === current) return;
-    invalidateContextCache(current.id);
-    const res = saveBookToStorage(updated);
-    set({
-      currentBook: updated,
-      bookList: getBookList(),
-      lastQuotaError: res.isQuotaExceeded ? res.error || null : null,
-    });
-  },
-
-  removeBranch: branchId => {
-    const current = get().currentBook;
-    if (!current) return;
-    const updated = removeBranchFromBook(current, branchId);
-    // `null` — ветка была последней главой книги: удалять нечего.
-    if (!updated) return;
-    invalidateContextCache(current.id);
-    const res = saveBookToStorage(updated);
-    const activeId = get().activeChapterId;
-    set({
-      // Активная глава могла уехать вместе с веткой — открываем первую.
-      activeChapterId: updated.chapters.some(ch => ch.id === activeId)
-        ? activeId
-        : updated.chapters[0]?.id ?? null,
-      currentBook: updated,
-      bookList: getBookList(),
-      lastQuotaError: res.isQuotaExceeded ? res.error || null : null,
-    });
-  },
-
-  updateChapterContent: (
-    chapterId,
-    content,
-    saveSnapshot = false,
-    snapshotDesc,
-    summary,
-    continuationSuggestions,
-    suggestedTitle,
-    snapshotSource
-  ) => {
-    const current = get().currentBook;
-    if (!current) return;
-
-    // BUG-1: чистим ведущие `:`/`-`/`•`/нумерацию на границе записи — иначе
-    // символы просачиваются в UI из любого источника (в т.ч. внешнего чата).
-    const cleanSummary = summary !== undefined ? normalizeMetaText(summary) : undefined;
-    const cleanSuggestions =
-      continuationSuggestions !== undefined ? normalizeIdeas(continuationSuggestions) : undefined;
-
-    // Один timestamp на всю запись: по нему же сверяется провенанс прогона.
-    const stamp = Date.now();
-    // Правило записи (версия текста, провенанс, срез истории, автоназвание) —
-    // `stores/chapterContentUpdate.ts`: стор только нормализует и сохраняет.
-    const chapters = current.chapters.map(ch => {
-      if (ch.id !== chapterId) return ch;
-      const update = withReconciledIdeas(
-        applyContentUpdate(ch, {
-          content,
-          stamp,
-          saveSnapshot,
-          snapshotDesc,
-          summary: cleanSummary,
-          continuationSuggestions: cleanSuggestions,
-          suggestedTitle,
-          snapshotSource,
-        }),
-        cleanSuggestions,
-        ch.continuationSuggestions
-      );
-      // Якоря комментариев пересчитываются на каждой записи текста: правка выше
-      // не должна уводить замечание, а исчезнувшая цитата — терять его.
-      if (update.reviewComments?.length) {
-        update.reviewComments = rebaseReviewComments(update.content, update.reviewComments);
-      }
-      return update;
-    });
-
-    const updated: Book = { ...current, chapters, updatedAt: stamp };
-    invalidateContextCache(current.id);
-    const res = saveBookToStorage(updated);
-    set({
-      currentBook: updated,
-      bookList: getBookList(),
-      lastQuotaError: res.isQuotaExceeded ? res.error || null : null,
-    });
-  },
-
-  updateChapterSummaryAndSuggestions: (chapterId, summary, continuationSuggestions, suggestedTitle) => {
-    const current = get().currentBook;
-    if (!current) return;
-
-    const cleanSummary = summary !== undefined ? normalizeMetaText(summary) : undefined;
-    const cleanSuggestions =
-      continuationSuggestions !== undefined ? normalizeIdeas(continuationSuggestions) : undefined;
-
-    const chapters = current.chapters.map(ch => {
-      if (ch.id !== chapterId) return ch;
-      // Правило названия — то же, что при записи прозы: заглушку («Глава 4»)
-      // заменяем осмысленным именем, авторское название не трогаем.
-      const autoTitle = suggestedTitle
-        ? pickChapterTitle({
-            suggested: suggestedTitle,
-            plan: ch.plan,
-            prose: ch.content,
-            number: ch.number,
-          })
-        : '';
-      const title =
-        autoTitle && !ch.titleLocked && isDefaultChapterTitle(ch.title, ch.number)
-          ? autoTitle
-          : normalizeChapterTitle(ch.title, ch.title);
-      return withReconciledIdeas(
-        {
-          ...ch,
-          title,
-          summary: cleanSummary ?? ch.summary,
-          continuationSuggestions: cleanSuggestions ?? ch.continuationSuggestions,
-        },
-        cleanSuggestions,
-        ch.continuationSuggestions
-      );
-    });
-
-    const updated: Book = { ...current, chapters, updatedAt: Date.now() };
-    saveBookToStorage(updated);
-    set({ currentBook: updated });
-  },
-
-  setChapterAnalysisPayload: (chapterId, patch) => {
-    const current = get().currentBook;
-    if (!current) return;
-    if (Object.keys(patch).length === 0) return;
-
-    let found = false;
-    const chapters = current.chapters.map(ch => {
-      if (ch.id !== chapterId) return ch;
-      found = true;
-      const merged = {
-        ...ch,
-        analysisPayload: mergeChapterAnalysisPayload(ch.analysisPayload, patch),
-      };
-      // Жанровые нарушения с цитатой становятся якорными комментариями; без
-      // цитаты остаются только в «Замечаниях», чтобы не плодить осиротевшие.
-      const added = commentsFromCritique(
-        merged.content,
-        tryParseCritique(merged.analysisPayload.critic ?? ''),
-        merged.reviewComments
-      );
-      return added.length > 0
-        ? { ...merged, reviewComments: [...(merged.reviewComments ?? []), ...added] }
-        : merged;
-    });
-    if (!found) return;
-
-    const updated: Book = { ...current, chapters, updatedAt: Date.now() };
-    saveBookToStorage(updated);
-    set({ currentBook: updated });
-  },
-
-  recordIdeasInWork: (chapterId, ideas) => {
-    const current = get().currentBook;
-    if (!current) return;
-
-    const clean = normalizeIdeas(ideas);
-    const chapters = current.chapters.map(ch => {
-      if (ch.id !== chapterId) return ch;
-      if (clean.length === 0) {
-        // Пустой выбор = «в работу ничего не взято»: поле снимается целиком,
-        // чтобы в документе книги не оставалось пустого массива.
-        const { ideasInWork: _cleared, ...rest } = ch;
-        return rest;
-      }
-      return { ...ch, ideasInWork: clean };
-    });
-
-    const updated: Book = { ...current, chapters, updatedAt: Date.now() };
-    saveBookToStorage(updated);
-    set({ currentBook: updated });
-  },
-
-  addAuthorIdea: (chapterId, text) => {
-    const current = get().currentBook;
-    if (!current) return;
-
-    const idea = normalizeIdeas([text])[0];
-    if (!idea) return;
-
-    let changed = false;
-    const chapters = current.chapters.map(ch => {
-      if (ch.id !== chapterId) return ch;
-      const before = normalizeIdeas(ch.authorIdeas);
-      const after = normalizeIdeas([...before, idea]);
-      // Такая идея уже есть — дубль не повод переписывать книгу.
-      if (after.length === before.length) return ch;
-      changed = true;
-      return { ...ch, authorIdeas: after };
-    });
-    if (!changed) return;
-
-    const updated: Book = { ...current, chapters, updatedAt: Date.now() };
-    saveBookToStorage(updated);
-    set({ currentBook: updated });
-  },
-
-  removeAuthorIdea: (chapterId, text) => {
-    const current = get().currentBook;
-    if (!current) return;
-
-    const key = normalizeIdeas([text])[0]?.toLowerCase();
-    if (!key) return;
-
-    let changed = false;
-    const chapters: Chapter[] = current.chapters.map(ch => {
-      if (ch.id !== chapterId) return ch;
-      const before = normalizeIdeas(ch.authorIdeas);
-      const after = before.filter(item => item.toLowerCase() !== key);
-      if (after.length === before.length) return ch;
-      changed = true;
-      if (after.length === 0) {
-        const { authorIdeas: _cleared, ...rest } = ch;
-        return rest as Chapter;
-      }
-      return { ...ch, authorIdeas: after };
-    });
-    if (!changed) return;
-
-    const updated: Book = { ...current, chapters, updatedAt: Date.now() };
-    saveBookToStorage(updated);
-    set({ currentBook: updated });
   },
 
   updateBookStyle: styleConfig => {
@@ -1328,8 +1033,7 @@ export const useBookStore = create<BookState>((set, get) => ({
       styleConfig,
       updatedAt: Date.now(),
     };
-    saveBookToStorage(updated);
-    set({ currentBook: updated });
+    commitBook(set, get, updated, { skipBookList: true });
   },
 
   updateGenerationConfig: config => {
@@ -1341,41 +1045,7 @@ export const useBookStore = create<BookState>((set, get) => ({
       generationConfig: config,
       updatedAt: Date.now(),
     };
-    saveBookToStorage(updated);
-    set({ currentBook: updated });
-  },
-
-  replaceChapterContents: entries => {
-    const current = get().currentBook;
-    if (!current || entries.length === 0) return;
-    const byId = new Map(entries.map(entry => [entry.chapterId, entry] as const));
-    const stamp = Date.now();
-    let touched = false;
-    const chapters = current.chapters.map(ch => {
-      const entry = byId.get(ch.id);
-      if (!entry) return ch;
-      touched = true;
-      const update = applyContentUpdate(ch, {
-        content: entry.content,
-        stamp,
-        saveSnapshot: entry.saveSnapshot !== false,
-        snapshotDesc: entry.snapshotDesc,
-        snapshotSource: 'ai',
-      });
-      if (update.reviewComments?.length) {
-        update.reviewComments = rebaseReviewComments(update.content, update.reviewComments);
-      }
-      return update;
-    });
-    if (!touched) return;
-    const updated: Book = { ...current, chapters, updatedAt: stamp };
-    invalidateContextCache(current.id);
-    const res = saveBookToStorage(updated);
-    set({
-      currentBook: updated,
-      bookList: getBookList(),
-      lastQuotaError: res.isQuotaExceeded ? res.error || null : null,
-    });
+    commitBook(set, get, updated, { skipBookList: true });
   },
 
   setBookTokenBudget: tokens => {
@@ -1388,8 +1058,7 @@ export const useBookStore = create<BookState>((set, get) => ({
     const updated: Book = { ...current, updatedAt: Date.now() };
     if (value === undefined) delete updated.tokenBudget;
     else updated.tokenBudget = value;
-    saveBookToStorage(updated);
-    set({ currentBook: updated });
+    commitBook(set, get, updated, { skipBookList: true });
   },
 
   updateFinaleConfig: patch => {
@@ -1401,8 +1070,7 @@ export const useBookStore = create<BookState>((set, get) => ({
       finaleConfig: { ...(current.finaleConfig || {}), ...patch },
       updatedAt: Date.now(),
     };
-    saveBookToStorage(updated);
-    set({ currentBook: updated });
+    commitBook(set, get, updated, { skipBookList: true });
   },
 
   applyFinalePlan: (plan, opts) => {
@@ -1428,14 +1096,12 @@ export const useBookStore = create<BookState>((set, get) => ({
 
     const prevActiveId = get().activeChapterId;
     invalidateContextCache(current.id);
-    const res = saveBookToStorage(updated);
-    set({
-      currentBook: updated,
-      activeChapterId: chapters.some(ch => ch.id === prevActiveId)
-        ? prevActiveId
-        : chapters[0]?.id || null,
-      bookList: getBookList(),
-      lastQuotaError: res.isQuotaExceeded ? res.error || null : null,
+    commitBook(set, get, updated, {
+      extra: {
+        activeChapterId: chapters.some(ch => ch.id === prevActiveId)
+          ? prevActiveId
+          : chapters[0]?.id || null,
+      },
     });
   },
 
@@ -1467,8 +1133,7 @@ export const useBookStore = create<BookState>((set, get) => ({
       updatedAt: Date.now(),
     };
     invalidateContextCache(current.id);
-    saveBookToStorage(updated);
-    set({ currentBook: updated });
+    commitBook(set, get, updated, { skipBookList: true });
   },
 
   setBookPipeline: pipeline => {
@@ -1481,8 +1146,7 @@ export const useBookStore = create<BookState>((set, get) => ({
     } else {
       delete updated.pipeline;
     }
-    saveBookToStorage(updated);
-    set({ currentBook: updated });
+    commitBook(set, get, updated, { skipBookList: true });
   },
 
   setBookPromptSet: setId => {
@@ -1502,8 +1166,7 @@ export const useBookStore = create<BookState>((set, get) => ({
     } else {
       updated.promptSetId = normalizePromptSetId(setId);
     }
-    saveBookToStorage(updated);
-    set({ currentBook: updated });
+    commitBook(set, get, updated, { skipBookList: true });
   },
 
   setCreativeBrief: brief => {
@@ -1520,8 +1183,7 @@ export const useBookStore = create<BookState>((set, get) => ({
     delete updated.creativeBriefDismissed;
     // Бриф изменился — прежняя структура устарела, отметка применения снимается.
     delete updated.briefSeedAppliedAt;
-    saveBookToStorage(updated);
-    set({ currentBook: updated });
+    commitBook(set, get, updated, { skipBookList: true });
   },
 
   setCreativeBriefDismissed: dismissed => {
@@ -1534,8 +1196,7 @@ export const useBookStore = create<BookState>((set, get) => ({
     } else {
       delete updated.creativeBriefDismissed;
     }
-    saveBookToStorage(updated);
-    set({ currentBook: updated });
+    commitBook(set, get, updated, { skipBookList: true });
   },
 
   saveBookSummaries: (bookId, summaries) => {
@@ -1579,11 +1240,8 @@ export const useBookStore = create<BookState>((set, get) => ({
       continuedFrom: seed.continuedFrom,
       updatedAt: Date.now(),
     };
-    saveBookToStorage(updated);
-    set({
-      currentBook: updated,
-      activeChapterId: updated.chapters[0]?.id || null,
-      bookList: getBookList(),
+    commitBook(set, get, updated, {
+      extra: { activeChapterId: updated.chapters[0]?.id || null },
     });
     return updated;
   },
@@ -1611,8 +1269,7 @@ export const useBookStore = create<BookState>((set, get) => ({
     if (!current) return;
     const updated: Book = { ...current, bibleUpdatedAt: Date.now() };
     invalidateContextCache(current.id);
-    saveBookToStorage(updated);
-    set({ currentBook: updated });
+    commitBook(set, get, updated, { skipBookList: true });
   },
 
   markBibleCompacted: chapterNumber => {
@@ -1622,8 +1279,7 @@ export const useBookStore = create<BookState>((set, get) => ({
       ...current,
       lastCompactedChapter: Math.max(current.lastCompactedChapter ?? 0, chapterNumber),
     };
-    saveBookToStorage(updated);
-    set({ currentBook: updated });
+    commitBook(set, get, updated, { skipBookList: true });
   },
 
   applyBookOutline: (outline, acts) => {
@@ -1650,13 +1306,7 @@ export const useBookStore = create<BookState>((set, get) => ({
     };
 
     invalidateContextCache(current.id);
-    const res = saveBookToStorage(updated);
-    set({
-      currentBook: updated,
-      activeChapterId: chapters[0].id,
-      bookList: getBookList(),
-      lastQuotaError: res.isQuotaExceeded ? res.error || null : null,
-    });
+    commitBook(set, get, updated, { extra: { activeChapterId: chapters[0].id } });
   },
 
   applyCollectionOutline: outline => {
@@ -1664,12 +1314,8 @@ export const useBookStore = create<BookState>((set, get) => ({
     if (!current || outline.length === 0) return;
     const updated = applyCollectionOutlineToBook(current, outline);
     invalidateContextCache(current.id);
-    const res = saveBookToStorage(updated);
-    set({
-      currentBook: updated,
-      activeChapterId: updated.chapters[0]?.id || null,
-      bookList: getBookList(),
-      lastQuotaError: res.isQuotaExceeded ? res.error || null : null,
+    commitBook(set, get, updated, {
+      extra: { activeChapterId: updated.chapters[0]?.id || null },
     });
   },
 
@@ -1679,12 +1325,10 @@ export const useBookStore = create<BookState>((set, get) => ({
     const updated = addStoryToBook(current, input);
     const created = updated.stories?.[updated.stories.length - 1] ?? null;
     invalidateContextCache(current.id);
-    const res = saveBookToStorage(updated);
-    set({
-      currentBook: updated,
-      activeChapterId: updated.chapters[updated.chapters.length - 1]?.id || null,
-      bookList: getBookList(),
-      lastQuotaError: res.isQuotaExceeded ? res.error || null : null,
+    commitBook(set, get, updated, {
+      extra: {
+        activeChapterId: updated.chapters[updated.chapters.length - 1]?.id || null,
+      },
     });
     return created;
   },
@@ -1696,8 +1340,7 @@ export const useBookStore = create<BookState>((set, get) => ({
     if (updated === current) return;
     // Название рассказа попадает в промпт и в контекст — кэш сбрасывается.
     invalidateContextCache(current.id);
-    saveBookToStorage(updated);
-    set({ currentBook: updated, bookList: getBookList() });
+    commitBook(set, get, updated);
   },
 
   deleteStory: storyId => {
@@ -1707,13 +1350,12 @@ export const useBookStore = create<BookState>((set, get) => ({
     if (!updated || updated === current) return;
     const activeId = get().activeChapterId;
     invalidateContextCache(current.id);
-    saveBookToStorage(updated);
-    set({
-      currentBook: updated,
-      activeChapterId: updated.chapters.some(ch => ch.id === activeId)
-        ? activeId
-        : updated.chapters[0]?.id || null,
-      bookList: getBookList(),
+    commitBook(set, get, updated, {
+      extra: {
+        activeChapterId: updated.chapters.some(ch => ch.id === activeId)
+          ? activeId
+          : updated.chapters[0]?.id || null,
+      },
     });
   },
 
@@ -1722,8 +1364,7 @@ export const useBookStore = create<BookState>((set, get) => ({
     if (!current) return;
     const updated = updateCollectionFrameInBook(current, canon);
     invalidateContextCache(current.id);
-    saveBookToStorage(updated);
-    set({ currentBook: updated });
+    commitBook(set, get, updated, { skipBookList: true });
   },
 
   applyBriefSeed: (seed, opts) => {
@@ -1734,141 +1375,22 @@ export const useBookStore = create<BookState>((set, get) => ({
     // случае кладёт «Архитектор книги» (мастер настройки).
     const updated = applyBriefSeedToBook(current, seed, { chapters: opts?.chapters });
     invalidateContextCache(current.id);
-    const res = saveBookToStorage(updated);
-    set({
-      currentBook: updated,
-      activeChapterId: updated.chapters[0]?.id || null,
-      bookList: getBookList(),
-      lastQuotaError: res.isQuotaExceeded ? res.error || null : null,
+    commitBook(set, get, updated, {
+      extra: { activeChapterId: updated.chapters[0]?.id || null },
     });
-  },
-
-  revertChapterVersion: (chapterId, snapshotId) => {
-    const current = get().currentBook;
-    if (!current) return;
-
-    const targetChapter = current.chapters.find(ch => ch.id === chapterId);
-    if (!targetChapter) return;
-
-    const snapshot = targetChapter.contentHistory.find(s => s.id === snapshotId);
-    if (!snapshot) return;
-
-    // Срез может быть патчем — текст собираем по цепочке. Обрыв цепочки
-    // означает «версия недоступна»: откатывать нечего, молча пишем мусор нельзя.
-    const text = materializeSnapshot(targetChapter.contentHistory, snapshotId);
-    if (text === null) return;
-
-    // Текущий текст становится срезом, затем пишем текст выбранной версии.
-    get().updateChapterContent(
-      chapterId,
-      text,
-      true,
-      `Откат к версии от ${new Date(snapshot.timestamp).toLocaleTimeString()}`,
-      undefined,
-      undefined,
-      undefined,
-      'revert'
-    );
-  },
-
-  deleteChapter: chapterId => {
-    const current = get().currentBook;
-    // У сборника удаление проходит через структуру рассказов: последняя глава
-    // рассказа уносит рассказ целиком, а последний рассказ удалить нельзя.
-    const updated = current?.stories?.length
-      ? deleteChapterKeepingStories(current, chapterId)
-      : current && current.chapters.length > 1
-        ? {
-            ...current,
-            chapters: current.chapters
-              .filter(ch => ch.id !== chapterId)
-              .map((ch, idx) => ({ ...ch, number: idx + 1 })),
-            updatedAt: Date.now(),
-          }
-        : null;
-    if (!current || !updated) return;
-
-    const nextActiveId =
-      get().activeChapterId === chapterId
-        ? updated.chapters[0]?.id || null
-        : get().activeChapterId;
-
-    invalidateContextCache(current.id);
-    saveBookToStorage(updated);
-    set({
-      currentBook: updated,
-      activeChapterId: nextActiveId,
-      bookList: getBookList(),
-    });
-  },
-
-  updateChapterTitle: (chapterId, title, options) => {
-    const current = get().currentBook;
-    if (!current) return;
-
-    const chapters = current.chapters.map(ch => {
-      if (ch.id !== chapterId) return ch;
-      // Авторское название — контракт: Plan/World могут предложить своё, но не
-      // перезаписать уже выбранное. Правка автором снова разрешает и фиксирует.
-      if (options?.source === 'ai' && ch.titleLocked) return ch;
-      return {
-        ...ch,
-        title: normalizeChapterTitle(title, ch.title),
-        ...(options?.source === 'author' ? { titleLocked: true } : {}),
-      };
-    });
-
-    const updated: Book = { ...current, chapters, updatedAt: Date.now() };
-    saveBookToStorage(updated);
-    set({ currentBook: updated });
-  },
-
-  reorderChapters: (fromIndex, toIndex) => {
-    const current = get().currentBook;
-    if (!current) return;
-
-    // Сборник: перенос главы меняет рассказ по соседям, иначе границы рассказа
-    // разорвались бы (группировка идёт по смежным главам).
-    if (current.stories?.length) {
-      const reordered = reorderChaptersKeepingStories(current, fromIndex, toIndex);
-      if (reordered === current) return;
-      const activeId = get().activeChapterId;
-      invalidateContextCache(current.id);
-      saveBookToStorage(reordered);
-      set({
-        currentBook: reordered,
-        activeChapterId: reordered.chapters.some(ch => ch.id === activeId)
-          ? activeId
-          : reordered.chapters[0]?.id || null,
-        bookList: getBookList(),
-      });
-      return;
-    }
-
-    const chapters = [...current.chapters];
-    if (
-      fromIndex < 0 ||
-      toIndex < 0 ||
-      fromIndex >= chapters.length ||
-      toIndex >= chapters.length ||
-      fromIndex === toIndex
-    ) {
-      return;
-    }
-
-    const [moved] = chapters.splice(fromIndex, 1);
-    chapters.splice(toIndex, 0, moved);
-    const renumbered = chapters.map((ch, idx) => ({ ...ch, number: idx + 1 }));
-
-    const updated: Book = { ...current, chapters: renumbered, updatedAt: Date.now() };
-    saveBookToStorage(updated);
-    set({ currentBook: updated });
   },
 
   ...createEntityActions(set, get),
+  ...createGoalActions(set, get),
+  ...createSceneActions(set, get),
+  ...createChapterPlanActions(set, get),
+  ...createChapterContentActions(set, get),
+  ...createChapterLifecycleActions(set, get),
+  ...createReviewActions(set, get),
   ...createTermActions(set, get),
   ...createStageMarkActions(set, get),
   ...createProvenanceActions(set, get),
+  ...createWorldBoardActions(set, get),
   ...createWizardDraftActions(set, get),
   ...createBookContinuationActions(set, get),
   ...createChapterHistoryActions(set, get),
@@ -1887,53 +1409,6 @@ export const useBookStore = create<BookState>((set, get) => ({
    *  - иначе pending сбрасывается, `run` не трогается: ручная правка видна как
    *    `run.textUpdatedAt !== contentUpdatedAt` и попадает в «Ограничения».
    */
-  recordStageRun: (chapterId, entry, options) => {
-    const current = get().currentBook;
-    if (!current) return;
-    const chapter = current.chapters.find(ch => ch.id === chapterId);
-    if (!chapter) return;
-
-    // Версия, из которой стартовал прогон: у отложенного применения (предложение
-    // редактуры) это версия на старте, а не текущая на момент записи.
-    const textVersion = options?.textUpdatedAt ?? chapter.contentUpdatedAt;
-    const prev = chapter.pendingRun;
-    const sameTextVersion = prev?.textUpdatedAt === textVersion;
-    // Первый этап фиксирует условия прогона; дальше они не перезаписываются.
-    const base: ChapterRunInfo =
-      sameTextVersion && prev
-        ? prev
-        : {
-            textUpdatedAt: textVersion,
-            stages: [],
-            styleFingerprint: buildStyleFingerprint(current),
-            wordRange: resolveChapterWordRange(current),
-            pipelineId: resolveBookPipeline(current).id,
-          };
-
-    const pendingRun: ChapterRunInfo = {
-      ...base,
-      stages: [...base.stages.filter(stage => stage.agentId !== entry.agentId), entry],
-    };
-
-    const chapters = current.chapters.map(ch =>
-      ch.id === chapterId ? { ...ch, pendingRun } : ch
-    );
-    const updated: Book = { ...current, chapters, updatedAt: Date.now() };
-    saveBookToStorage(updated);
-    set({ currentBook: updated });
-  },
-
-  updateChapterStyleFeedback: (chapterId, updater) => {
-    const current = get().currentBook;
-    if (!current) return;
-    const chapters = current.chapters.map(ch =>
-      ch.id === chapterId ? applyStyleFeedbackUpdate(ch, updater) : ch
-    );
-    const updated: Book = { ...current, chapters, updatedAt: Date.now() };
-    saveBookToStorage(updated);
-    set({ currentBook: updated });
-  },
-
   undoLastEntityApply: () => {
     const snapshot = get().lastEntityApply;
     const current = get().currentBook;
@@ -1953,6 +1428,7 @@ export const useBookStore = create<BookState>((set, get) => ({
     const updated: Book = {
       ...current,
       entities: snapshot.entities,
+      characterHistory: snapshot.characterHistory,
       chapters,
       bibleUpdatedAt: snapshot.bibleUpdatedAt,
       bibleActualizedThroughChapter: snapshot.bibleActualizedThroughChapter,
@@ -1961,8 +1437,7 @@ export const useBookStore = create<BookState>((set, get) => ({
     };
 
     invalidateContextCache(current.id);
-    saveBookToStorage(updated);
-    set({ currentBook: updated, lastEntityApply: null });
+    commitBook(set, get, updated, { skipBookList: true, extra: { lastEntityApply: null } });
     return true;
   },
 }));

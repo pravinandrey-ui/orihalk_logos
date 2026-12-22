@@ -45,19 +45,14 @@ const BOOK: BookFixture = {
 };
 
 async function openProjects(page: Page): Promise<void> {
-  await page
-    .getByRole('navigation')
-    .getByRole('button', { name: 'Книги', exact: true })
-    .click();
+  await page.getByRole('button', { name: 'К списку книг' }).click();
   await expect(page.getByRole('heading', { name: 'Мои книги и рассказы' })).toBeVisible();
 }
 
 async function openPipelines(page: Page): Promise<void> {
-  await page
-    .getByRole('navigation')
-    .getByRole('button', { name: 'Детали', exact: true })
-    .click();
-  await page.getByRole('tab', { name: 'Пайплайны' }).click();
+  await page.getByTestId('app-tab-settings').click();
+  await page.getByTestId('settings-nav-advanced').click();
+  await page.getByRole('tab', { name: 'Сценарии работы' }).click();
   await expect(page.getByTestId('pipeline-stage-plan')).toBeVisible({ timeout: 30_000 });
 }
 
@@ -85,6 +80,7 @@ test('плашка хранилища: две колонки на 900/1280 и с
 
   const status = page.getByTestId('storage-status');
   await expect(status).toBeVisible();
+  await page.getByTestId('storage-details-toggle').click();
 
   // Длинное слово — то, что раньше раздвигало карточку: переносится по словам,
   // а не уходит за правый край. Сид меняется редко, повторяем перед каждым замером.
@@ -161,6 +157,7 @@ test('раскрытая разбивка хранилища не добавля
   await gotoApp(page);
   await openProjects(page);
 
+  await page.getByTestId('storage-details-toggle').click();
   await page.getByTestId('storage-breakdown-toggle').click();
   await expect(page.getByTestId('storage-breakdown')).toBeVisible();
 
@@ -259,12 +256,10 @@ test('встроенный этап: сводка и подвал выровне
 test('настройки: один внутренний скролл, документ не двигается, навигатор липкий', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  // Окно ниже содержимого раздела: проверяем именно один внутренний скролл.
+  await page.setViewportSize({ width: 1440, height: 560 });
   await gotoApp(page);
-  await page
-    .getByRole('navigation')
-    .getByRole('button', { name: 'Настройки', exact: true })
-    .click();
+  await page.getByTestId('app-tab-settings').click();
   await expect(page.getByTestId('settings-interface')).toBeVisible();
 
   const metrics = () =>

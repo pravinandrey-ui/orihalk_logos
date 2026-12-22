@@ -78,7 +78,7 @@ export const FileStep: React.FC<FileStepProps> = ({
           {file ? file.name : 'Перетащите файл рукописи или выберите его'}
         </p>
         <p className="mt-1 text-2xs text-muted-foreground">
-          Поддерживаются TXT, Markdown, HTML, FB2, EPUB и DOCX · до{' '}
+          Поддерживаются TXT, Markdown, HTML, FB2, EPUB, DOCX, DOC, ODT и PDF · до{' '}
           {formatCharLimit(BOOK_IMPORT_LIMITS.maxTextChars)} знаков
         </p>
         {/* Честность про форматирование: конкуренты теряют отступы и таблицы

@@ -1,4 +1,5 @@
 import { EntitiesState } from './entities';
+import type { TimelineEvent } from './timeline';
 import { CreativeBrief } from './creativeBrief';
 import { Pipeline } from './pipeline';
 import { FinaleConfig } from './finale';
@@ -13,6 +14,7 @@ import type { PromptSetId } from '../agents/prompts/sets/types';
 import type { HumanizationLevel } from '../utils/humanizationLevel';
 import type { BookCover } from './cover';
 import type { BookTerm } from './glossary';
+import type { CharacterHistoryEntry } from './characterHistory';
 
 /**
  * Глава и её журнал живут в `types/chapter.ts` (бюджет файла), но публичный
@@ -25,6 +27,7 @@ export type {
   ChapterStageMarks,
   ChapterEpigraph,
   ChapterAnalysisPayload,
+  SceneVariant,
   Chapter,
 } from './chapter';
 
@@ -186,6 +189,15 @@ export interface BookGenerationConfig {
 export type BookKind = 'book' | 'story' | 'collection';
 
 /**
+ * Тип произведения для автора: роман, повесть, рассказ, сборник или другое.
+ *
+ * Технический `BookKind` остаётся профилем структуры и промптов; `BookForm`
+ * хранит пользовательский выбор и не ломает старые книги. Соответствие —
+ * в `data/workTypes.ts`.
+ */
+export type BookForm = 'novel' | 'novella' | 'story' | 'collection' | 'other';
+
+/**
  * Ветка нелинейного сюжета: вариант развития событий от главы-развилки.
  *
  * Живёт в книге рядом с главами, а не отдельным хранилищем: ветка — часть
@@ -200,6 +212,29 @@ export interface NarrativeBranch {
   forkChapterId: string;
   /** Короткая пометка тона для графа и промпта. */
   tone?: string;
+}
+
+/** Пометка дня в календаре планирования. */
+export type CalendarDayMark = 'weekend' | 'vacation' | 'holiday';
+
+/** Формат цели: общий объём, темп в день/неделю или срок. */
+export type GoalMode = 'total' | 'daily' | 'weekly' | 'deadline';
+
+/**
+ * План цели. В `targetChars` — целевой объём книги/фрагмента для `total` и
+ * `deadline` либо норма за день/неделю для `daily`/`weekly` (внутренний объём
+ * в знаках с пробелами; в интерфейсе основной счётчик — авторские листы).
+ * `dailyOverrides` хранит ручные поправки по дням, `scope` — явную область
+ * публикационного фрагмента (`selected` сохраняется даже при пустом списке глав),
+ * `chapterIds` — выбранные главы.
+ */
+export interface GoalPlan {
+  mode?: GoalMode;
+  targetChars?: number;
+  deadline?: string;
+  dailyOverrides?: Record<string, number>;
+  scope?: 'book' | 'selected';
+  chapterIds?: string[];
 }
 
 export interface Book {
@@ -220,6 +255,8 @@ export interface Book {
   schemaVersion?: number;
   /** Тип проекта: книга (по умолчанию), рассказ или сборник рассказов. */
   kind?: BookKind;
+  /** Авторский тип произведения: роман, повесть, рассказ, сборник, другое. */
+  form?: BookForm;
   /**
    * Набор промптов книги (`agents/prompts/sets/types.ts`).
    *
@@ -250,6 +287,34 @@ export interface Book {
    * и паузы прогона.
    */
   tokenBudget?: number;
+  /** Начало дневного прироста: локальный день и объём книги на его начало (знаки). */
+  dailyProgress?: {
+    day: string;
+    startChars: number;
+    /** Объём каждой главы на начало дня — для целей по выбранным главам. */
+    chapterStartChars?: Record<string, number>;
+  };
+  /**
+   * История завершённых дней: `YYYY-MM-DD` → чистый прирост в знаках за день.
+   * Местная бухгалтерия устройства, как и `dailyProgress`: в отпечаток
+   * синхронизации не входит, нужна для календаря и серии дней.
+   */
+  dailyHistory?: Record<string, number>;
+  /** Дневной прирост по главам: `YYYY-MM-DD` → id главы → прирост. */
+  dailyChapterHistory?: Record<string, Record<string, number>>;
+  /**
+   * Пометки планирования в календаре: `YYYY-MM-DD` → выходной / отпуск / праздник.
+   * Необязательны; обычные выходные (сб/вс) считаются по дате и не хранятся.
+   */
+  calendarMarks?: Record<string, CalendarDayMark>;
+  /** План письма и публикационная цель. */
+  writingGoal?: GoalPlan;
+  /** Публикационный фрагмент: цель по всей книге или по выбранным главам. */
+  publicationGoal?: GoalPlan;
+  /** Временная линия событий произведения (отдельно от сюжетных линий). */
+  timeline?: TimelineEvent[];
+  /** Книга — копия рецензионной копии: к какой исходной книге она вернётся. */
+  reviewOrigin?: { baseBookId: string; baseTitle: string; exportedAt: number };
   /**
    * Ручные исключения/закрепления сущностей в контексте.
    *
@@ -313,6 +378,8 @@ export interface Book {
    * книги нет словаря; нормализация — в `data/bookSchema.ts`.
    */
   terms?: BookTerm[];
+  /** История изменений ключевых полей персонажей (внешность, возраст, характер, положение). */
+  characterHistory?: CharacterHistoryEntry[];
   /** Когда Библия (сущности) обновлялась в последний раз. */
   bibleUpdatedAt?: number;
   /**
@@ -396,6 +463,8 @@ export interface BookMetadata {
   synopsis: string;
   /** Тип проекта: книга, рассказ или сборник (нормализуется в `'book'`). */
   kind?: BookKind;
+  /** Авторский тип произведения для подписи карточки. */
+  form?: BookForm;
   /** Цикл, к которому относится книга: карточка показывает метку «цикл». */
   seriesId?: string;
   chapterCount: number;

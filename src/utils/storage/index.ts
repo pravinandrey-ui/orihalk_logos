@@ -21,6 +21,7 @@ export * from './types';
 export {
   DEFAULT_WRITE_DEBOUNCE_MS,
   DOCUMENT_WRITE_DEBOUNCE_MS,
+  beginBookWrite,
   cacheEntries,
   cacheGet,
   cacheHas,
@@ -29,6 +30,7 @@ export {
   cacheRemove,
   cacheSizeBytes,
   clearPersistError,
+  confirmBookWrite,
   flushMemoryCache,
   getAttachedDriver,
   getCacheWriteState,
@@ -50,6 +52,9 @@ export { createLocalStorageDriver, isLocalStorageAvailable } from './localStorag
 interface InitStorageResult {
   /** Выбранный бэкенд. */
   driverId: DriverId;
+  /** Аварийный режим: память без персиста или не удалось прочитать существующие данные. */
+  degraded?: 'memory-fallback' | 'storage-unreadable';
+  error?: string;
 }
 
 interface InitStorageOptions {
@@ -201,40 +206,56 @@ async function driverWorks(driver: StorageDriver): Promise<boolean> {
  */
 async function boot(options: InitStorageOptions): Promise<InitStorageResult> {
   let driver: StorageDriver | null = null;
+  let entries: StorageEntry[] | null = null;
+  let degraded: InitStorageResult['degraded'];
+  let bootError: string | undefined;
+  let readFailure: unknown = null;
 
   for (const id of probeOrder(options.driver)) {
     const candidate = createDriver(id, options.driver);
     if (!candidate) continue;
-    if (await driverWorks(candidate)) {
+    if (!(await driverWorks(candidate))) continue;
+    try {
+      entries = await candidate.getAll();
       driver = candidate;
       break;
+    } catch (error) {
+      readFailure = error;
+      reportError(error, 'storage:read-all', { silent: true });
     }
   }
 
-  if (!driver) driver = createMemoryDriver();
+  if (!driver) {
+    driver = createMemoryDriver();
+    entries = [];
+    degraded = readFailure ? 'storage-unreadable' : 'memory-fallback';
+    bootError = readFailure
+      ? 'Не удалось прочитать данные хранилища. Запись остановлена, чтобы не перезаписать книги.'
+      : 'Хранилище браузера недоступно: изменения сохранятся только до закрытия вкладки.';
+  }
 
   // Драйверы без нативных object stores получают эмуляцию записей через KV.
   const records = driver.records ?? createEmulatedRecordStore(driver);
   attachDriver(driver, records);
 
-  // 1. Первый запуск на этом бэкенде: переносим свои записи из localStorage.
-  //    Идёт до гидратации — иначе кэш наполнился бы пустым хранилищем.
-  try {
-    await importLocalStorage(driver);
-  } catch (error) {
-    reportError(error, 'storage:importLocalStorage', { silent: true });
+  let loadedEntries = entries ?? [];
+  if (!readFailure) {
+    // 1. Первый запуск на этом бэкенде: переносим свои записи из localStorage.
+    //    Идёт до гидратации — иначе кэш наполнился бы пустым хранилищем.
+    try {
+      const imported = await importLocalStorage(driver);
+      if (imported.migrated) loadedEntries = await driver.getAll();
+    } catch (error) {
+      reportError(error, 'storage:importLocalStorage', { silent: true });
+      degraded = 'storage-unreadable';
+      bootError =
+        'Не удалось перенести данные хранилища. Запись остановлена, чтобы не перезаписать книги.';
+    }
   }
 
   // 2. Гидратация синхронного кэша: с этого момента приложение читает мгновенно.
-  let entries: StorageEntry[];
-  try {
-    entries = await driver.getAll();
-  } catch {
-    entries = [];
-  }
   // У KV-эмуляции записи книги лежат под служебным префиксом — в KV-кэш они не едут.
-  if (!driver.records) entries = entries.filter(entry => !isEmulatedRecordEntry(entry));
-  hydrateCache(entries);
+  hydrateCache(driver.records ? loadedEntries : loadedEntries.filter(entry => !isEmulatedRecordEntry(entry)));
 
   // 3. Гидратация записей: шапки, главы, Библия. Снимки версий НЕ читаются —
   //    их поднимает диалог истории (`snapshotStore`).
@@ -246,13 +267,20 @@ async function boot(options: InitStorageOptions): Promise<InitStorageResult> {
     });
   } catch (error) {
     reportError(error, 'storage:hydrateRecords', { silent: true });
+    degraded = 'storage-unreadable';
+    bootError =
+      'Не удалось прочитать записи книг. Запись остановлена, чтобы не перезаписать данные.';
   }
 
   if (driver.id === 'indexeddb') void requestPersistence();
 
   if (!options.skipLifecycleHooks) installLifecycleHooks();
 
-  initResult = { driverId: driver.id };
+  initResult = {
+    driverId: driver.id,
+    ...(degraded ? { degraded } : {}),
+    ...(bootError ? { error: bootError } : {}),
+  };
   return initResult;
 }
 

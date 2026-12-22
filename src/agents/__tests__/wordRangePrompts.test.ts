@@ -81,7 +81,7 @@ describe('бриф не инжектится в промпты отдельны�
 
 describe('buildWriterUserPrompt — объём из книги в блоке «ЦЕЛЕВЫЕ ОРИЕНТИРЫ»', () => {
   it('цифры называет блок задания, system остаётся статичным', () => {
-    const book = makeBook();
+    const book = makeBook({ min: 800, max: 1600 });
     const system = resolveAgentSystemPrompt(getEffectiveAgentConfig('writer', book), book);
 
     // Статичный system — условие кэша: никаких «книжных» цифр и плейсхолдеров.
@@ -95,6 +95,12 @@ describe('buildWriterUserPrompt — объём из книги в блоке «�
     expect(prompt).toContain('[ИНСТРУКЦИЯ]');
     // Объём назван один раз — в блоке ориентиров.
     expect(prompt.split('800–1600').length).toBe(2);
+  });
+
+  it('без ориентира промпт не навязывает скрытое число слов', () => {
+    const prompt = buildWriterUserPrompt(makeBook(), 1, 'План первой главы');
+    expect(prompt).toContain('Объём главы не задан');
+    expect(prompt).not.toContain('800–1600');
   });
 
   it('свой диапазон книги доезжает до блока', () => {
@@ -172,7 +178,11 @@ describe('buildReviserUserPrompt — сохранение объёма', () => {
   });
 
   it('задание называет объём ровно один раз', () => {
-    const prompt = buildReviserUserPrompt('Черновик.', 'Критика.', makeBook());
+    const prompt = buildReviserUserPrompt(
+      'Черновик.',
+      'Критика.',
+      makeBook({ min: 800, max: 1600 })
+    );
 
     expect(prompt).toContain('[ИНСТРУКЦИЯ]');
     expect(prompt.split('800–1600').length).toBe(2);

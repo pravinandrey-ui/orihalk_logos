@@ -5,6 +5,7 @@ import { hasWorldStage, isAssistantBook, resolveWorldStage } from '../../utils/p
 import { flushPendingContent } from '../../utils/pendingEdits';
 import { getOpenDialogCount } from '../../utils/dialogPresence';
 import { registerWorkspaceLeaveGuard } from './workspaceLeaveGuard';
+import { useInterfaceMode } from '../../hooks/useInterfaceMode';
 
 /** Вопрос «Вы повлияли на мир?» и ответ на него. */
 export interface WorldImpactPrompt {
@@ -66,6 +67,7 @@ export function useWorldImpactPrompt({
   isRunning,
   onRunWorld,
 }: UseWorldImpactPromptArgs): { prompt: WorldImpactPrompt } {
+  const { showAi } = useInterfaceMode();
   const askedKeyRef = useRef<string | null>(null);
   const resolverRef = useRef<((leave: boolean) => void) | null>(null);
 
@@ -90,10 +92,9 @@ export function useWorldImpactPrompt({
     const book = state.currentBook;
     if (!book) return Promise.resolve(true);
 
-    // Контур «Я пишу сам»: Хранитель мира здесь помощник, а не обязанность
-    // автора. Вопрос при каждом уходе превращал каждую главу в вечную задачу —
-    // «Мир» запускают осознанно, этапом пайплайна.
-    if (isAssistantBook(book)) return Promise.resolve(true);
+    // Без ИИ и в контуре «Я пишу сам» Хранитель мира — помощник, а не
+    // обязанность автора: вопроса при уходе нет.
+    if (!showAi || isAssistantBook(book)) return Promise.resolve(true);
 
     const chapter =
       book.chapters.find(item => item.id === state.activeChapterId) ?? book.chapters[0];
@@ -122,7 +123,7 @@ export function useWorldImpactPrompt({
     return new Promise<boolean>(resolve => {
       resolverRef.current = resolve;
     });
-  }, []);
+  }, [showAi]);
 
   const settle = (leave: boolean) => {
     const resolve = resolverRef.current;

@@ -65,25 +65,27 @@ test('зеркало пишет рукопись в OPFS и показывает
   await gotoApp(page);
 
   // «Сохранение и копии» живёт на списке книг.
-  await page.getByRole('navigation').getByRole('button', { name: 'Книги', exact: true }).click();
+  await page.getByTestId('app-tab-projects').click();
 
   const status = page.getByTestId('mirror-disk-status');
   await expect(status).toBeVisible();
-  // Два места названы по отдельности: копия в браузере (OPFS) и папка автора.
-  await expect(status).toContainText('в браузере (OPFS)');
-  await expect(status).toContainText('папка');
-  // Запись идёт с задержкой после последней правки — ждём результат, а не миг.
-  await expect(status).toContainText('записано в', { timeout: 20_000 });
+  // Копия в браузере и копия в папке названы отдельно и простыми словами.
+  await expect(page.getByTestId('storage-save-headline')).toContainText('в этом браузере');
+  await expect(page.getByTestId('storage-save-headline')).toContainText('сохранена', {
+    timeout: 20_000,
+  });
+  await expect(status).toContainText('Копия в папке');
 
   // В браузере без выбора папки статус обязан сказать это прямо, а не молчать.
   const pickerAvailable = await page.evaluate(
     () => typeof (window as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker === 'function'
   );
   if (!pickerAvailable) {
-    await expect(status).toContainText('папка недоступна в этом окружении');
+    await expect(status).toContainText('недоступна в этом окружении');
   }
 
-  // Подсказка «Где лежит копия» отвечает на вопрос «а где файл-то?».
+  // Подсказка «Где лежит копия» спрятана в «Подробностях хранилища».
+  await page.getByTestId('storage-details-toggle').click();
   const locationToggle = page.getByTestId('copy-location-toggle');
   await expect(locationToggle).toHaveAttribute('aria-expanded', 'false');
   await locationToggle.click();
@@ -91,7 +93,7 @@ test('зеркало пишет рукопись в OPFS и показывает
   await expect(page.getByTestId('copy-location-detail')).toContainText('OPFS');
 
   // История копий — тоже часть честного статуса.
-  await expect(page.getByTestId('mirror-ring-history')).toContainText('История копий');
+  await expect(page.getByTestId('mirror-ring-history')).toContainText('Резервные копии');
 
   // Документ в OPFS — тот же конверт, что и ручная выгрузка: его можно открыть.
   const stored = (await readOpfsBookBook(page)) as { book?: { title?: string } };
@@ -120,7 +122,7 @@ test('конец прогона кладёт кольцевую копию и н
   await monitor.getByTestId('run-monitor-close').click();
   await expect(monitor).toHaveCount(0);
 
-  await page.getByRole('navigation').getByRole('button', { name: 'Книги', exact: true }).click();
+  await page.getByTestId('app-tab-projects').click();
   const history = page.getByTestId('mirror-ring-history');
   // Кольцо непустое и не вышло за предел: «N из 3», где N — 1…3.
   await expect(history).toContainText(/[1-3] из 3/, { timeout: 20_000 });

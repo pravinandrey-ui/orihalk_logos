@@ -84,6 +84,86 @@ describe('handleImages', () => {
     expect(response.status).toBe(400);
   });
 
+  it('не пропускает приватный IPv6 и редирект при скачивании изображения', async () => {
+    const ipv6Fetch = vi.fn(async (url: string) => {
+      if (url.includes('/images/generations')) {
+        return new Response(JSON.stringify({ data: [{ url: 'http://[fe80::1]/file.png' }] }), {
+          status: 200,
+        });
+      }
+      return new Response(new Uint8Array([1]), { status: 200 });
+    });
+    vi.stubGlobal('fetch', ipv6Fetch);
+    const response = await handleImages(
+      post({
+        provider: 'local',
+        baseUrl: 'http://127.0.0.1:19002',
+        model: 'FLUX.2-klein-4B',
+        prompt: 'a room',
+      })
+    );
+    expect(response.status).toBe(502);
+    expect(ipv6Fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('не скачивает изображение с редиректом и слишком большим content-length', async () => {
+    const redirectFetch = vi.fn(async (url: string) => {
+      if (url.includes('/images/generations')) {
+        return new Response(
+          JSON.stringify({ data: [{ url: 'http://127.0.0.1:19002/file.png' }] }),
+          { status: 200 }
+        );
+      }
+      return new Response(null, { status: 302, headers: { Location: 'http://169.254.169.254/' } });
+    });
+    vi.stubGlobal('fetch', redirectFetch);
+    const first = await handleImages(
+      post({
+        provider: 'local',
+        baseUrl: 'http://127.0.0.1:19002',
+        model: 'FLUX.2-klein-4B',
+        prompt: 'a room',
+      })
+    );
+    expect(first.status).toBe(502);
+    expect(redirectFetch).toHaveBeenCalledTimes(2);
+
+    const hugeFetch = vi.fn(async (url: string) => {
+      if (url.includes('/images/generations')) {
+        return new Response(
+          JSON.stringify({ data: [{ url: 'http://127.0.0.1:19002/file.png' }] }),
+          { status: 200 }
+        );
+      }
+      return new Response(new Uint8Array([1]), {
+        status: 200,
+        headers: { 'Content-Type': 'image/png', 'Content-Length': String(999 * 1024 * 1024) },
+      });
+    });
+    vi.stubGlobal('fetch', hugeFetch);
+    const second = await handleImages(
+      post({
+        provider: 'local',
+        baseUrl: 'http://127.0.0.1:19002',
+        model: 'FLUX.2-klein-4B',
+        prompt: 'a room',
+      })
+    );
+    expect(second.status).toBe(502);
+  });
+
+  it('не пропускает приватный адрес у своего провайдера изображений', async () => {
+    const response = await handleImages(
+      post({
+        provider: 'custom',
+        baseUrl: 'http://169.254.169.254',
+        model: 'model',
+        prompt: 'a room',
+      })
+    );
+    expect(response.status).toBe(400);
+  });
+
   it('возвращает причину недоступного сервера', async () => {
     vi.stubGlobal(
       'fetch',

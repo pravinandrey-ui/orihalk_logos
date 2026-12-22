@@ -40,7 +40,9 @@ const ADAPTED_JSON = JSON.stringify(
 async function openLaunchStep(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Книги', exact: true }).click();
   await page.getByRole('button', { name: 'Создать книгу', exact: true }).click();
-  await expect(page.getByRole('button', { name: /Шаг 1 из 4/ })).toBeVisible();
+  await page.getByTestId('create-book-mode-wizard').click();
+  await page.getByTestId('create-book-open-wizard').click();
+  await expect(page.getByTestId('wizard-title-input')).toBeVisible();
 
   await page.getByTestId('wizard-title-input').fill('Пепел и звёзды');
   // Проверяем полный контур: по умолчанию мастер теперь в «Я пишу сам».

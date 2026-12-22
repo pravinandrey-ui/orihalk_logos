@@ -98,6 +98,41 @@ describe('normalizeLoadedBook: эпиграф', () => {
   });
 });
 
+describe('normalizeLoadedBook: цели', () => {
+  it('старая цель без режима читается как общий объём', () => {
+    const book = makeBook({ writingGoal: { targetChars: 400_000 } as never });
+    expect(normalizeLoadedBook(book).writingGoal).toEqual({
+      mode: 'total',
+      targetChars: 400_000,
+    });
+  });
+
+  it('новые форматы целей и ручные правки дней сохраняются', () => {
+    const book = makeBook({
+      writingGoal: {
+        mode: 'deadline',
+        targetChars: 400_000,
+        deadline: '2026-12-31',
+        dailyOverrides: { '2026-12-17': 5000 },
+      },
+    });
+    expect(normalizeLoadedBook(book).writingGoal).toEqual({
+      mode: 'deadline',
+      targetChars: 400_000,
+      deadline: '2026-12-31',
+      dailyOverrides: { '2026-12-17': 5000 },
+    });
+  });
+
+  it('битая цель снимается, а книга без целей не получает пустых полей', () => {
+    const broken = makeBook({ publicationGoal: { targetChars: -1 } as never });
+    expect('publicationGoal' in normalizeLoadedBook(broken)).toBe(false);
+    const plain = normalizeLoadedBook(makeBook());
+    expect('writingGoal' in plain).toBe(false);
+    expect('publicationGoal' in plain).toBe(false);
+  });
+});
+
 describe('normalizeBookTerms', () => {
   it('дедуп без учёта регистра и отбрасывание незаполненных', () => {
     const terms = normalizeBookTerms([

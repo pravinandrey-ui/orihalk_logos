@@ -20,6 +20,7 @@ import { Textarea } from '../ui/textarea';
 import { Badge } from '../ui/badge';
 import { SegmentedControl } from '../ui/segmented-control';
 import { useBookStore } from '../../stores/useBookStore';
+import { useInterfaceMode } from '../../hooks/useInterfaceMode';
 import { readBookById } from '../../utils/storage';
 import { buildSeriesOverview } from '../../utils/seriesOverview';
 import type { SeriesEntityKind, SeriesEntityState } from '../../utils/seriesBible';
@@ -86,6 +87,7 @@ export const SeriesOverviewDialog: React.FC<SeriesOverviewDialogProps> = ({
   onOpenChange,
   book,
 }) => {
+  const { showAi } = useInterfaceMode();
   const seriesId = book?.seriesId || book?.id || '';
   const [books, setBooks] = useState<Book[]>([]);
   const [tab, setTab] = useState<SeriesTab>('volumes');
@@ -138,6 +140,8 @@ export const SeriesOverviewDialog: React.FC<SeriesOverviewDialogProps> = ({
     setTab('volumes');
     setEditing(null);
     setCreatingKind(null);
+    // Панель предложения канона (ИИ) на открытии всегда закрыта — в том числе
+    // без ИИ, когда её кнопки просто нет.
     setCanonPanel(false);
     setCanonSuggestion(null);
     setCanonError(null);
@@ -275,6 +279,7 @@ export const SeriesOverviewDialog: React.FC<SeriesOverviewDialogProps> = ({
   };
 
   const openCanonPanel = () => {
+    if (!showAi) return;
     setCanonPanel(true);
     setCanonChannel('api');
     setCanonAnswer('');
@@ -509,15 +514,17 @@ export const SeriesOverviewDialog: React.FC<SeriesOverviewDialogProps> = ({
                 <p className="text-2xs text-muted-foreground">
                   Единый канон: имена, описания и голоса для всех томов.
                 </p>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-7 rounded-lg text-2xs"
-                  data-testid="series-canon-suggest"
-                  onClick={openCanonPanel}
-                >
-                  Предложить канон
-                </Button>
+                {showAi && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 rounded-lg text-2xs"
+                    data-testid="series-canon-suggest"
+                    onClick={openCanonPanel}
+                  >
+                    Предложить канон
+                  </Button>
+                )}
               </div>
               {(['characters', 'locations', 'items'] as EditableKind[]).map(kind => (
                 <section key={kind} className="space-y-1.5">
@@ -559,7 +566,7 @@ export const SeriesOverviewDialog: React.FC<SeriesOverviewDialogProps> = ({
                 </section>
               ))}
 
-              {canonPanel ? (
+              {showAi && canonPanel ? (
                 <div
                   className="space-y-3 rounded-2xl border border-primary/25 bg-primary/5 p-3"
                   data-testid="series-canon-suggest-panel"

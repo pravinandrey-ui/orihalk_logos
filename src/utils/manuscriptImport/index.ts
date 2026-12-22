@@ -16,6 +16,8 @@ import { parseHtml } from './parseHtml';
 import { parseFb2 } from './parseFb2';
 import { parseEpub } from './parseEpub';
 import { parseDocx } from './parseDocx';
+import { parseDoc } from './parseDoc';
+import { parseOdt } from './parseOdt';
 import { chapterTexts, chaptersFromMarks } from './markupModel';
 
 export type { ParsedChapter, ParsedManuscript, ParseWarning, ParseHints } from './types';
@@ -105,13 +107,24 @@ async function parseByFormat(
   encoding?: string
 ): Promise<ParsedManuscript> {
   const bytes = buffer.byteLength;
-  if (format === 'epub' || format === 'docx') {
-    // EPUB и DOCX разжимаются внутри архива, поэтому лимит знаков проверяем
-    // после разбора: файл в 8 МБ легко даёт десятки мегабайт текста.
-    const parsed =
-      format === 'epub'
-        ? await parseEpub(buffer, { fileName, bytes })
-        : await parseDocx(buffer, { fileName, bytes });
+  if (
+    format === 'epub' ||
+    format === 'docx' ||
+    format === 'doc' ||
+    format === 'odt' ||
+    format === 'pdf'
+  ) {
+    // Архивы и бинарные контейнеры разжимаются/читаются внутри, поэтому лимит
+    // знаков проверяем после разбора: файл в 8 МБ легко даёт десятки мегабайт.
+    let parsed: ParsedManuscript;
+    if (format === 'epub') parsed = await parseEpub(buffer, { fileName, bytes });
+    else if (format === 'docx') parsed = await parseDocx(buffer, { fileName, bytes });
+    else if (format === 'doc') parsed = await parseDoc(buffer, { fileName, bytes });
+    else if (format === 'odt') parsed = await parseOdt(buffer, { fileName, bytes });
+    else {
+      const { parsePdf } = await import('./parsePdf');
+      parsed = await parsePdf(buffer, { fileName, bytes });
+    }
     assertTextSize(parsed.chapters.reduce((sum, chapter) => sum + chapter.text.length, 0));
     return parsed;
   }

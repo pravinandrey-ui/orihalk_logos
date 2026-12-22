@@ -64,7 +64,7 @@ async function rectOf(locator: Locator): Promise<{ x: number; y: number; width: 
   return box!;
 }
 
-test('раскрытая глава показывает объём, изменения мира, дату и версии — без плана', async ({ page }) => {
+test('раскрытая глава показывает сцены и быстрый вход к версиям — без плана и служебной сводки', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedBook(page, BOOK);
   await gotoApp(page);
@@ -72,28 +72,35 @@ test('раскрытая глава показывает объём, измен�
   const tree = page.getByTestId('chapter-tree');
   await tree.getByRole('button', { name: 'Детали главы' }).first().click();
 
-  // Дата правки и число версий — след текста, а не пересказ плана.
-  await expect(tree.getByText('только что')).toBeVisible();
-  await expect(tree.getByText('2 версии')).toBeVisible();
-  // Согласованная форма: «2 изменения мира», а не «Изменений мира: 2».
-  await expect(tree.getByText('2 изменения мира')).toBeVisible();
-
-  // План из дерева убран — он живёт в правой панели.
+  // Вместо технической сводки — сцены и переход к истории версий.
+  await expect(tree.getByTestId('chapter-tree-details-tree-ch-1')).toBeVisible();
+  await expect(tree.getByTestId('chapter-tree-scene-tree-ch-1-0')).toContainText('Тихий вечер');
+  await expect(tree.getByTestId('chapter-tree-add-scene-tree-ch-1')).toContainText('Сцена');
+  await expect(tree.getByTestId('chapter-tree-history-tree-ch-1')).toContainText('2 версии');
+  await expect(tree.getByText('2 изменения мира')).toHaveCount(0);
   await expect(tree.getByText('ПЛАН-МАРКЕР', { exact: false })).toHaveCount(0);
+
+  // Кнопка «Сцена» добавляет новую сцену в текст главы.
+  await tree.getByTestId('chapter-tree-add-scene-tree-ch-1').click();
+  await expect(tree.getByTestId('chapter-tree-scene-tree-ch-1-1')).toBeVisible();
+
+  // Быстрый переход открывает историю версий главы.
+  await tree.getByTestId('chapter-tree-history-tree-ch-1').click();
+  await expect(page.getByRole('dialog', { name: /История версий/ })).toBeVisible();
 });
 
-test('глава без правок говорит об этом прямо', async ({ page }) => {
+test('пустая глава показывает одну пустую сцену и ноль версий', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedBook(page, BOOK);
   await gotoApp(page);
 
   const tree = page.getByTestId('chapter-tree');
-  // Вторая глава пустая: даты правки нет, версий ноль.
+  // Вторая глава пустая: одна пустая сцена, ноль версий.
   await tree.getByRole('button', { name: 'Детали главы' }).nth(1).click();
 
-  await expect(tree.getByText('Дата правки неизвестна')).toBeVisible();
-  await expect(tree.getByText('0 версий')).toBeVisible();
-  await expect(tree.getByText('0 изменений мира')).toBeVisible();
+  await expect(tree.getByTestId('chapter-tree-scene-tree-ch-2-0')).toContainText('пусто');
+  await expect(tree.getByTestId('chapter-tree-history-tree-ch-2')).toContainText('0 версий');
+  await expect(tree.getByText('Дата правки неизвестна')).toHaveCount(0);
 });
 
 test('строку главы можно выбрать с клавиатуры, а скрытые действия видны по фокусу', async ({

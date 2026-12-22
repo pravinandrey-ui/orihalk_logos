@@ -85,7 +85,6 @@ function collect(messages: Array<{ role: string; content: string }>, role: strin
 
 beforeEach(() => {
   stubWebStorage();
-  useSettingsStore.getState().setConnectionMode('browser');
   useSettingsStore.getState().updateProviderConfig('deepseek', { apiKey: 'test-key' });
   // История и кэш префикса добавляют сообщения в запрос — для проверки тела
   // промпта они не нужны и только мешают читать результат.

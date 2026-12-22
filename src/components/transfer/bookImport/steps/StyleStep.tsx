@@ -94,7 +94,7 @@ export const StyleStep: React.FC<StyleStepProps> = ({ hints, genre, hasKey, onCh
       <Card title="Манера" hint={hints.promptSetId ? PROMPT_SET_LABELS[hints.promptSetId] : undefined}>
         {detected ? (
           <p className="text-2xs text-zinc-700 dark:text-zinc-200" data-testid="book-import-style-facts">
-            POV: {STYLE_POV_LABELS[hints.pov]} · время: {STYLE_TENSE_LABELS[hints.tense]} · темп:{' '}
+            Точка зрения: {STYLE_POV_LABELS[hints.pov]} · время: {STYLE_TENSE_LABELS[hints.tense]} · темп:{' '}
             {hints.tempo}{' '}
             <br />
             диалог: {hints.dialogueShare}% · фраза: {hints.sentenceMedian} сл. · тире и

@@ -56,13 +56,17 @@ interface GitHubRelease {
 
 async function checkUpdates(manual: boolean): Promise<void> {
   if (process.env.ORICHALC_DISABLE_UPDATES === '1') return;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10_000);
   try {
     const response = await fetch(UPDATE_API, {
       headers: {
         Accept: 'application/vnd.github+json',
         'User-Agent': 'orihalc-logos-desktop',
       },
+      signal: controller.signal,
     });
+    clearTimeout(timer);
     if (!response.ok) throw new Error(`GitHub ответил ${response.status}`);
     const release = (await response.json()) as GitHubRelease;
     const tag = typeof release.tag_name === 'string' ? release.tag_name : '';
@@ -100,6 +104,7 @@ async function checkUpdates(manual: boolean): Promise<void> {
       });
     }
   } catch (error) {
+    clearTimeout(timer);
     logLine(`update check failed: ${error instanceof Error ? error.message : String(error)}`);
     if (manual) {
       await dialog.showMessageBox({

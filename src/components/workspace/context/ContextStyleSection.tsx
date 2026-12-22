@@ -94,7 +94,7 @@ export const ContextStyleSection: React.FC<ContextStyleSectionProps> = ({ book, 
       notes: [...current.notes, newStyleNote(text)],
     }));
     setDraft('');
-    showSuccess('Заметка к стилю добавлена');
+    showSuccess('Заметка для ИИ добавлена');
   };
 
   const removeMark = (id: string) =>
@@ -197,7 +197,7 @@ export const ContextStyleSection: React.FC<ContextStyleSectionProps> = ({ book, 
         // (`Palette` в шапке, у набора промптов, у пустого состояния) читался
         // как украшение, а не как знак.
         <EmptyRow testId="context-style-empty">
-          Выделите фрагмент и отметьте «Хорошо» или «Плохо» — примеры уйдут в ревизию
+          Выделите фрагмент в тексте, нажмите правой кнопкой мыши и выберите «Хорошо», «Плохо» или «Заметка для ИИ» — это уйдёт в ревизию
         </EmptyRow>
       ) : (
         <div className="space-y-2.5" data-testid="context-style-section">
@@ -230,7 +230,7 @@ export const ContextStyleSection: React.FC<ContextStyleSectionProps> = ({ book, 
               ) : null}
               <div className="space-y-2">
                 <p className="px-1 text-2xs font-semibold text-muted-foreground">
-                  К этому тексту: {actualCount}
+                  Заметки для ИИ к этому тексту: {actualCount}
                 </p>
                 {renderCards({ marks: groups.actual.marks, notes: authorNotes })}
               </div>
@@ -299,7 +299,7 @@ export const ContextStyleSection: React.FC<ContextStyleSectionProps> = ({ book, 
           maxRows={6}
           data-testid="context-style-note-input"
           title="Enter — добавить, Shift+Enter — перенос строки, Esc — отменить"
-          placeholder="Своё замечание к стилю…"
+          placeholder="Заметка для ИИ…"
           className="w-full rounded-xl border border-zinc-200 bg-white px-2.5 py-1.5 text-xs leading-relaxed text-zinc-800 outline-none placeholder:text-zinc-400 focus:border-primary/40 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
         />
         <Button

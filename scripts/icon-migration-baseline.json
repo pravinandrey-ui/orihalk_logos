@@ -237,7 +237,6 @@
     "src/components/workspace/generationChannelOptions.ts",
     "src/components/workspace/narrative/BranchPill.tsx",
     "src/components/workspace/narrative/NarrativeGraphCanvas.tsx",
-    "src/components/workspace/narrative/NarrativeGraphDialog.tsx",
     "src/components/workspace/runPauseAction.tsx",
     "src/pages/Settings.tsx"
   ]

@@ -76,7 +76,7 @@ test('жирный по уже жирному тексту снимает мар
 
   const editor = richEditor(page);
   await expect(editor.locator('strong')).toHaveText('дверь');
-  await page.getByTestId('format-rail-toggle').click();
+  await expect(page.getByTestId('format-toolbar')).toBeVisible();
   await expect(page.getByTestId('editor-format-bold')).toBeVisible();
 
   // Выделение внутри марки: нажатие снимает её целиком.
@@ -113,7 +113,7 @@ test('марка через два абзаца помечает каждый а
   const blocks = () => editor.evaluate(el => el.children.length);
   await expect.poll(blocks).toBe(3);
 
-  await page.getByTestId('format-rail-toggle').click();
+  await expect(page.getByTestId('format-toolbar')).toBeVisible();
   await expect(page.getByTestId('editor-format-bold')).toBeVisible();
 
   // Выделение от начала первого абзаца до конца второго — через пустую строку.

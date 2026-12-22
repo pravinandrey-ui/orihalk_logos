@@ -1,63 +1,56 @@
 import React from 'react';
-import { SegmentedControl } from '../ui/segmented-control';
+import { cn } from '@/lib/utils';
+import { SEGMENT_ACTIVE_CLASS, focusRingClass } from '../ui/selection';
 import { useThemeStore, type Theme } from '../../stores/useThemeStore';
-import { useUiDensity } from '../../hooks/useUiDensity';
-import type { DensityPreference } from '../../utils/uiDensity';
 
 /**
- * Раздел «Оформление» в меню профиля — две строки-переключателя.
+ * Быстрый выбор темы в меню профиля — компактная сетка 2×3.
  *
- * Тема теперь трёхзначная: светлая, тёмная и «Глубина». Это быстрый доступ;
- * полный подписанный выбор остаётся в «Настройках → Интерфейс» (`AppearanceCard`).
- * Оба места пишут в те же сторы, поэтому второго пути записи нет.
- *
- * Строки — не `DropdownMenuItem`: пункт меню закрывает список на выборе, а
- * сегменты должны переключаться на месте и оставаться видимыми.
+ * Полный выбор с миниатюрами остаётся в «Настройки → Вид и чтение», а это
+ * меню даёт переключить тему в один клик, не уходя из книги. Сетка 2×3
+ * гарантирует, что все шесть подписей видны целиком.
  */
-
 const THEME_OPTIONS: Array<{ id: Theme; label: string }> = [
   { id: 'light', label: 'Светлая' },
+  { id: 'paper', label: 'Бумага' },
+  { id: 'contrast', label: 'Контраст' },
   { id: 'dark', label: 'Тёмная' },
+  { id: 'slate', label: 'Графит' },
   { id: 'depth', label: 'Глубина' },
-];
-
-const DENSITY_OPTIONS: Array<{ id: DensityPreference; label: string }> = [
-  { id: 'auto', label: 'Авто' },
-  { id: 'compact', label: 'Телефон' },
-  { id: 'full', label: 'Компьютер' },
 ];
 
 export const AppearanceMenuSection: React.FC = () => {
   const theme = useThemeStore(state => state.theme);
   const setTheme = useThemeStore(state => state.setTheme);
-  const { preference, setPreference } = useUiDensity();
 
   return (
-    <div className="space-y-0.5" data-testid="header-appearance">
-      <div className="px-2 py-1.5" data-testid="header-theme">
-        <span className="mb-1 block text-2xs font-normal text-muted-foreground">Тема</span>
-        <SegmentedControl
-          value={theme}
-          onChange={setTheme}
-          options={THEME_OPTIONS}
-          ariaLabel="Тема оформления"
-          size="xxs"
-          fill
-          testId="header-theme-segments"
-        />
-      </div>
-
-      <div className="px-2 py-1.5" data-testid="header-layout">
-        <span className="mb-1 block text-2xs font-normal text-muted-foreground">Раскладка</span>
-        <SegmentedControl
-          value={preference}
-          onChange={setPreference}
-          options={DENSITY_OPTIONS}
-          ariaLabel="Раскладка интерфейса"
-          size="xxs"
-          fill
-          testId="header-layout-segments"
-        />
+    <div className="px-1.5 py-1.5" data-testid="header-appearance">
+      <div
+        role="group"
+        aria-label="Тема оформления"
+        data-testid="header-theme-segments"
+        className="grid grid-cols-2 gap-1"
+      >
+        {THEME_OPTIONS.map(option => {
+          const active = option.id === theme;
+          return (
+            <button
+              key={option.id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setTheme(option.id)}
+              className={cn(
+                'flex h-8 min-w-0 items-center justify-center rounded-lg px-2 text-2xs font-semibold transition-colors',
+                focusRingClass,
+                active
+                  ? SEGMENT_ACTIVE_CLASS
+                  : 'text-muted-foreground hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+              )}
+            >
+              <span className="truncate">{option.label}</span>
+            </button>
+          );
+        })}
       </div>
     </div>
   );

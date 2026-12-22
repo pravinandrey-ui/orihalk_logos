@@ -1,9 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import {
+  BOOK_FORMS,
+  BOOK_FORM_LABELS,
   BOOK_KINDS,
   WORK_TYPE_PROFILES,
+  bookForm,
+  formToBookKind,
   hasBookFinale,
   isStoriesStructure,
+  normalizeBookForm,
   normalizeBookKind,
   resolveEntityScope,
   resolvePromptSetId,
@@ -91,6 +96,36 @@ describe('WORK_TYPE_PROFILES', () => {
     expect(hasBookFinale({ kind: 'book' })).toBe(true);
     expect(hasBookFinale({ kind: 'story' })).toBe(true);
     expect(hasBookFinale(null)).toBe(true);
+  });
+});
+
+describe('авторский тип произведения BookForm', () => {
+  it('знает пять типов и их подписи', () => {
+    expect(BOOK_FORMS).toEqual(['novel', 'novella', 'story', 'collection', 'other']);
+    expect(BOOK_FORMS.map(form => BOOK_FORM_LABELS[form])).toEqual([
+      'Роман',
+      'Повесть',
+      'Рассказ',
+      'Сборник',
+      'Другое',
+    ]);
+  });
+
+  it('переводит авторский тип в технический профиль без смены модели книги', () => {
+    expect(formToBookKind('novel')).toBe('book');
+    expect(formToBookKind('novella')).toBe('book');
+    expect(formToBookKind('other')).toBe('book');
+    expect(formToBookKind('story')).toBe('story');
+    expect(formToBookKind('collection')).toBe('collection');
+  });
+
+  it('выводит тип старых книг из kind, а неизвестное значение считает романом', () => {
+    expect(bookForm({ kind: 'book' })).toBe('novel');
+    expect(bookForm({ kind: 'story' })).toBe('story');
+    expect(bookForm({ kind: 'collection' })).toBe('collection');
+    expect(bookForm({ kind: 'book', form: 'novella' })).toBe('novella');
+    expect(bookForm(null)).toBe('novel');
+    expect(normalizeBookForm('unknown')).toBe('novel');
   });
 });
 

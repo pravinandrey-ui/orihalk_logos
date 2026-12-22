@@ -68,23 +68,29 @@ test('вкладка «Аналитика» собирает вердикт, п�
   await seedBook(page, ANALYTICS_BOOK);
   await gotoApp(page);
 
-  await page.getByRole('navigation').getByRole('button', { name: 'Аналитика', exact: true }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Разбор', exact: true }).click();
 
-  // Вердикт: две написанные главы — «судить рано», а не ложный «идёт по плану».
+  // «Разбор» — под-вкладки, как «Мир» и «Настройки»: на «Обзоре» только
+  // авторские метрики, без длинной портянки всех карточек сразу.
+  await expect(page.getByTestId('analytics-nav')).toBeVisible();
+  await expect(page.getByTestId('analytics-volume')).toBeVisible();
+  await expect(page.getByTestId('analytics-pace')).toBeVisible();
+  await expect(page.getByTestId('analytics-verdict')).toHaveCount(0);
+
+  // «Причины уведомлений»: вердикт, следующий шаг и свёрнутый по умолчанию
+  // реестр причин.
+  await page.getByTestId('analytics-nav-notifications').click();
   const verdict = page.getByTestId('analytics-verdict');
   await expect(verdict).toBeVisible();
   await expect(verdict).toContainText('Вердикт книги');
   await expect(verdict).toContainText('Написано 2 главы — судить рано');
 
-  // Реестр причин: стиль не задан — это факт по данным книги.
   const diagnostics = page.getByTestId('analytics-diagnostics');
   await expect(diagnostics).toBeVisible();
+  await expect(diagnostics).not.toHaveAttribute('open', '');
+  await diagnostics.locator('summary').first().click();
   await expect(diagnostics).toContainText('Стиль не задан');
 
-  // «Следующий шаг» — первая причина, у которой есть куда вести, и ровно одна
-  // кнопка перехода. Причина без действия шагом быть не может.
-  // Раздел тяжёлый (десяток секций + данные книги), поэтому здесь и ниже
-  // запас по времени больше дефолтных 5 с.
   const nextStep = page.getByTestId('analytics-next-step');
   await expect(nextStep).toBeVisible({ timeout: 15_000 });
   await expect(nextStep).toContainText('Следующий шаг', { timeout: 15_000 });
@@ -93,21 +99,23 @@ test('вкладка «Аналитика» собирает вердикт, п�
     timeout: 15_000,
   });
 
-  // Паспорт стиля и объём/расход — перенесённые карточки витрины.
+  // Стиль и качество — отдельная вкладка.
+  await page.getByTestId('analytics-nav-quality').click();
   await expect(page.getByTestId('analytics-style-passport')).toBeVisible();
-  await expect(page.getByTestId('analytics-volume')).toBeVisible();
 
   // «Расход по книге» — только открытая книга: суммы и честное «вызовов не было»
   // на пустой статистике. Общий итог приложения живёт в Настройках.
+  await page.getByTestId('analytics-nav-spend').click();
   const spend = page.getByTestId('analytics-spend');
   await expect(spend).toBeVisible();
   await expect(spend).toContainText('Расход по книге');
   await expect(spend).toContainText('вызовов не было', { timeout: 15_000 });
-  await expect(spend).toContainText('Всего по приложению — Настройки → Статистика токенов', {
+  await expect(spend).toContainText('Всего по приложению — Настройки → Расход ИИ', {
     timeout: 15_000,
   });
 
   // «Ограничения» — честность о самих метриках, а не ошибка раздела.
+  await page.getByTestId('analytics-nav-overview').click();
   const limitations = page.getByTestId('analytics-limitations');
   await expect(limitations).toBeVisible();
   await expect(limitations).toContainText('LLM-судья');
@@ -127,13 +135,13 @@ test('бейдж причин в рабочей зоне ведёт к реес�
 
   // Бейдж открывает окно причин книги, а не раздел целиком: в простом режиме это
   // единственный вход к причинам, в экспертном — из окна есть «Открыть Аналитику».
-  const issues = page.getByRole('dialog', { name: 'Причины' });
+  const issues = page.getByRole('dialog', { name: 'Причины уведомлений' });
   await expect(issues).toBeVisible();
   await expect(issues).toContainText('Стиль не задан');
 
   await issues.getByRole('button', { name: 'Открыть Аналитику' }).click();
 
-  // Реестр и вердикт живут в разделе — второй копии в окне нет.
+  // Реестр и вердикт живут в разделе, на под-вкладке «Причины уведомлений».
   await expect(page.getByTestId('analytics-diagnostics')).toBeVisible();
   await expect(page.getByTestId('analytics-verdict')).toBeVisible();
 });
@@ -142,7 +150,9 @@ test('действие причины открывает «Стиль и объ�
   await seedBook(page, ANALYTICS_BOOK);
   await gotoApp(page);
 
-  await page.getByRole('navigation').getByRole('button', { name: 'Аналитика', exact: true }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Разбор', exact: true }).click();
+  await page.getByTestId('analytics-nav-notifications').click();
+  await page.getByTestId('analytics-diagnostics').locator('summary').first().click();
 
   // Та же кнопка есть и в «Следующем шаге», поэтому клик адресуем реестру причин.
   await page

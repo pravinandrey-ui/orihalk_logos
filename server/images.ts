@@ -13,8 +13,14 @@
 import { imageProviderInfo } from '../src/data/imageProviders';
 import type { ImageProvider } from '../src/types/api';
 import { jsonResponse } from './providers/errors';
+import { isPrivateHost as isPrivateNetworkHost, normalizeHost } from './providers/registry';
+import { verifyPublicEndpoint } from './providers/ssrf';
 
 const DEFAULT_TIMEOUT_MS = 120_000;
+/** Потолок размера изображения и JSON-ответа генератора. */
+export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+const MAX_IMAGE_JSON_BYTES = 32 * 1024 * 1024;
+const MAX_MODELS_JSON_BYTES = 4 * 1024 * 1024;
 
 interface ImageRequest {
   provider?: ImageProvider;
@@ -88,26 +94,6 @@ function timeoutSignal(ms: number): AbortSignal {
   return controller.signal;
 }
 
-/** Приватные, loopback и служебные хосты: по ним нельзя скачивать ответ. */
-function isPrivateHost(host: string): boolean {
-  const value = host.toLowerCase();
-  return (
-    value === 'localhost' ||
-    value === '0.0.0.0' ||
-    value === '::1' ||
-    value === '[::1]' ||
-    value.startsWith('127.') ||
-    value.startsWith('10.') ||
-    value.startsWith('192.168.') ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(value) ||
-    value.startsWith('169.254.') ||
-    value.startsWith('fc') ||
-    value.startsWith('fd') ||
-    value.endsWith('.local') ||
-    value.endsWith('.internal')
-  );
-}
-
 /**
  * URL изображения из ответа генератора.
  *
@@ -126,9 +112,85 @@ function isSafeDownloadUrl(raw: string, base: string): boolean {
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
   if (url.origin === provider.origin) return true;
-  const providerPrivate = isPrivateHost(provider.hostname);
+  const providerPrivate = isPrivateNetworkHost(normalizeHost(provider.hostname));
   if (providerPrivate) return false;
-  return !isPrivateHost(url.hostname);
+  return !isPrivateNetworkHost(normalizeHost(url.hostname));
+}
+
+async function readTextLimited(response: Response, maxBytes: number): Promise<string> {
+  const declared = Number(response.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new Error('Ответ генератора слишком большой.');
+  }
+  if (!response.body) {
+    const text = await response.text();
+    if (text.length > maxBytes) throw new Error('Ответ генератора слишком большой.');
+    return text;
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let received = 0;
+  let text = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error('Ответ генератора слишком большой.');
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    text += decoder.decode();
+  } finally {
+    reader.releaseLock();
+  }
+  return text;
+}
+
+async function readImageBytes(response: Response, maxBytes: number): Promise<Uint8Array> {
+  const declared = Number(response.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new Error('Изображение слишком большое.');
+  }
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  if (
+    contentType &&
+    !contentType.startsWith('image/') &&
+    !contentType.startsWith('application/octet-stream')
+  ) {
+    throw new Error('Генератор вернул не изображение.');
+  }
+  if (!response.body) {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > maxBytes) throw new Error('Изображение слишком большое.');
+    return bytes;
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error('Изображение слишком большое.');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const result = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return result;
 }
 
 async function downloadAsBase64(
@@ -139,12 +201,48 @@ async function downloadAsBase64(
   if (!isHttpUrl(url) || !isSafeDownloadUrl(url, base)) {
     throw new Error('Генератор вернул недопустимый URL изображения.');
   }
-  const response = await fetch(url, { signal });
+  const parsed = new URL(url);
+  const provider = new URL(base);
+  if (parsed.origin !== provider.origin) {
+    const verdict = await verifyPublicEndpoint(url);
+    if (!verdict.ok) throw new Error('Генератор вернул недоступный или приватный URL изображения.');
+  }
+  const response = await fetch(url, { signal, redirect: 'manual' });
+  if (response.status >= 300 && response.status < 400) {
+    throw new Error('Генератор вернул редирект на изображение — скачивание не выполнено.');
+  }
   if (!response.ok) throw new Error(`Не удалось скачать изображение (HTTP ${response.status}).`);
-  const bytes = new Uint8Array(await response.arrayBuffer());
+  const bytes = await readImageBytes(response, MAX_IMAGE_BYTES);
   let binary = '';
-  for (const byte of bytes) binary += String.fromCharCode(byte);
+  for (let index = 0; index < bytes.length; index += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+  }
   return btoa(binary);
+}
+
+/** Проверить endpoint генератора до сетевого запроса. */
+async function ensureSafeImageBase(
+  provider: ImageProvider,
+  base: string
+): Promise<Response | null> {
+  if (provider === 'local') return null;
+  const url = new URL(base);
+  if (provider === 'openai' && url.origin === 'https://api.openai.com') return null;
+  const host = normalizeHost(url.hostname);
+  if (isPrivateNetworkHost(host)) {
+    return jsonResponse(
+      { error: 'Адрес генератора указывает на приватную сеть или служебный хост.' },
+      400
+    );
+  }
+  const verdict = await verifyPublicEndpoint(base);
+  if (!verdict.ok) {
+    return jsonResponse(
+      { error: 'Адрес генератора указывает на приватный или недоступный узел.' },
+      400
+    );
+  }
+  return null;
 }
 
 export async function handleImages(req: Request): Promise<Response> {
@@ -175,6 +273,8 @@ export async function handleImages(req: Request): Promise<Response> {
       400
     );
   }
+  const unsafe = await ensureSafeImageBase(resolved.provider, resolved.base);
+  if (unsafe) return unsafe;
 
   const negative = (body.negativePrompt || '').trim();
   const composedPrompt = negative ? `${prompt}\nAvoid: ${negative}` : prompt;
@@ -208,7 +308,15 @@ export async function handleImages(req: Request): Promise<Response> {
     );
   }
 
-  const raw = await upstream.text();
+  let raw: string;
+  try {
+    raw = await readTextLimited(upstream, MAX_IMAGE_JSON_BYTES);
+  } catch (error: unknown) {
+    return jsonResponse(
+      { error: error instanceof Error ? error.message : 'Ответ генератора слишком большой.' },
+      502
+    );
+  }
   let data: unknown;
   try {
     data = JSON.parse(raw);
@@ -264,12 +372,18 @@ export async function handleImageModels(req: Request): Promise<Response> {
   if (info.requiresKey && !key) {
     return jsonResponse({ error: `Для «${info.label}» нужен ключ.` }, 400);
   }
+  const unsafe = await ensureSafeImageBase(kind, base);
+  if (unsafe) return unsafe;
   try {
     const response = await fetch(modelsUrl(base), {
       headers: key ? { Authorization: `Bearer ${key}` } : {},
       signal: timeoutSignal(15_000),
+      redirect: 'manual',
     });
-    const text = await response.text();
+    if (response.status >= 300 && response.status < 400) {
+      return jsonResponse({ error: 'Генератор ответил редиректом; запрос не выполнен.' }, 502);
+    }
+    const text = await readTextLimited(response, MAX_MODELS_JSON_BYTES);
     return new Response(text, {
       status: response.status,
       headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },

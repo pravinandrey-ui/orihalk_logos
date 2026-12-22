@@ -27,13 +27,17 @@ test('раздел «Настройки» содержит интерфейс, �
   await seedBook(page, BOOK);
   await gotoApp(page);
 
-  await page.getByRole('navigation').getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
 
-  // Активный раздел — «Интерфейс»: карточки оформления, редактора, уведомлений и
-  // объёма. Остальные разделы не отрисованы вовсе (в этом и экономия навигатора).
+  // Активный раздел — «Вид и чтение»: под-разделы открываются по одному,
+  // начиная с темы. Остальные разделы не отрисованы вовсе.
   await expect(page.getByTestId('appearance-settings')).toBeVisible();
+  await expect(page.getByTestId('editor-settings')).toHaveCount(0);
+  await page.getByTestId('settings-interface-tab-reading').click();
   await expect(page.getByTestId('editor-settings')).toBeVisible();
+  await page.getByTestId('settings-interface-tab-counters').click();
   await expect(page.getByTestId('volume-counters-settings')).toBeVisible();
+  await page.getByTestId('settings-interface-tab-notify').click();
   await expect(page.getByTestId('issue-notify-settings')).toBeVisible();
   await expect(page.getByTestId('error-log-panel')).toHaveCount(0);
 
@@ -46,7 +50,7 @@ test('раздел «Настройки» содержит интерфейс, �
   // «Импорт и экспорт».
   await page.getByTestId('settings-nav-storage').click();
   await expect(page.getByTestId('settings-storage')).toBeVisible();
-  await expect(page.getByTestId('settings-open-transfer')).toContainText('Импорт и экспорт');
+  await expect(page.getByTestId('settings-open-transfer')).toContainText('Загрузить или сохранить');
 
   // Журнал ошибок живёт в своём разделе.
   await page.getByTestId('settings-nav-errors').click();
@@ -82,7 +86,7 @@ test('«Что нового»: текущий релиз и сводка пре�
   await seedBook(page, BOOK);
   await gotoApp(page);
 
-  await page.getByRole('navigation').getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
   // История релизов живёт в разделе «О приложении».
   await page.getByTestId('settings-nav-about').click();
 
@@ -93,11 +97,12 @@ test('«Что нового»: текущий релиз и сводка пре�
   // Текущий релиз раскрыт; архив не разворачивается в девяносто восемь строк.
   await expect(releases.locator('button[aria-expanded="true"]')).toHaveCount(1);
   await expect(releases.getByText('текущая')).toBeVisible();
-  await expect(releases).toContainText('Авторский режим по умолчанию');
+  await expect(releases).toContainText('Создать книгу');
 
   const summary = page.getByTestId('app-release-history-summary');
   await expect(summary).toBeVisible();
-  await expect(summary).toContainText('0.6.0–0.6.21');
+  await expect(summary).toContainText('0.6.0–0.6.25');
+  await expect(summary).toContainText('88–186');
   await expect(summary).toContainText('Конвейер и агенты');
   await expect(summary).toContainText('CHANGELOG');
 });
@@ -109,7 +114,7 @@ test('разделы «Подключение», «Журнал ошибок» �
   await seedBook(page, BOOK);
   await gotoApp(page);
 
-  await page.getByRole('navigation').getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
 
   // Длинной прокрутки больше нет: показывается ровно один раздел, а адрес
   // секции (`settings-<section>`) остаётся — на нём держатся deep-link и e2e.
@@ -126,15 +131,22 @@ test('разделы «Подключение», «Журнал ошибок» �
   await expect(page.getByTestId('settings-errors')).toHaveCount(0);
 });
 
-test('тема переключается из карточки «Оформление»: светлая, тёмная и «Глубина»', async ({ page }) => {
+test('тема переключается из витрины «Вид и чтение»: светлая, тёмная и «Глубина»', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedBook(page, BOOK);
   await gotoApp(page);
 
-  await page.getByRole('navigation').getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
 
   const theme = page.getByRole('group', { name: 'Тема оформления' });
   await expect(theme).toBeVisible();
+  // Все шесть тем — карточками с миниатюрами и полными подписями.
+  await expect(theme.getByRole('button')).toHaveCount(6);
+  for (const label of ['Светлая', 'Бумага', 'Контраст', 'Тёмная', 'Графит', 'Глубина']) {
+    const card = theme.getByRole('button', { name: new RegExp(label) });
+    await expect(card).toBeVisible();
+    expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  }
 
   await theme.getByRole('button', { name: 'Тёмная' }).click();
   await expect(page.locator('html')).toHaveClass(/dark/);
@@ -154,7 +166,7 @@ test('«Глубина» — третья тема и сохраняется п�
   await seedBook(page, BOOK);
   await gotoApp(page);
 
-  await page.getByRole('navigation').getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
   await page.getByRole('group', { name: 'Тема оформления' }).getByRole('button', { name: 'Глубина' }).click();
   await expect(page.locator('html')).toHaveClass(/dark/);
   await expect(page.locator('html')).toHaveAttribute('data-interface-variant', 'depth');
@@ -163,21 +175,22 @@ test('«Глубина» — третья тема и сохраняется п�
   await expect(page.locator('html')).toHaveClass(/dark/);
   await expect(page.locator('html')).toHaveAttribute('data-interface-variant', 'depth');
 
-  await page.getByRole('navigation').getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
   await page.getByRole('group', { name: 'Тема оформления' }).getByRole('button', { name: 'Светлая' }).click();
   await expect(page.locator('html')).not.toHaveClass(/dark/);
   await expect(page.locator('html')).toHaveAttribute('data-interface-variant', 'classic');
 });
 
-test('в «Деталях» больше нет вкладки «Интерфейс»', async ({ page }) => {
+test('«Для опытных» живёт в настройках и не смешивается с интерфейсом', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedBook(page, BOOK);
   await gotoApp(page);
 
-  await page.getByRole('navigation').getByRole('button', { name: 'Детали', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
+  await page.getByTestId('settings-nav-advanced').click();
 
   // Вкладки раздела — не кнопки, а `tab` в `tablist`.
-  await expect(page.getByRole('tab', { name: 'Агенты', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Помощники', exact: true })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Интерфейс', exact: true })).toHaveCount(0);
   await expect(page.getByTestId('volume-counters-settings')).toHaveCount(0);
 });
@@ -191,41 +204,36 @@ test('режим редактора из Настроек действует в 
   // По умолчанию — WYSIWYG: разметка не видна, поле — contenteditable.
   await expect(page.getByTestId('chapter-rich-editor')).toBeVisible();
 
-  await page.getByRole('navigation').getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
+  await page.getByTestId('settings-interface-tab-reading').click();
   const modeGroup = page.getByRole('group', { name: 'Режим показа текста' });
-  await expect(modeGroup.getByRole('button', { name: 'Стили (курсив, цитаты)' })).toHaveAttribute(
+  await expect(modeGroup.getByRole('button', { name: 'Стили', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true'
   );
-  await modeGroup.getByRole('button', { name: 'Разметка видна' }).click();
+  await modeGroup.getByRole('button', { name: 'Разметка', exact: true }).click();
 
   // Возвращаемся в рабочую зону: режим применился без перезагрузки.
-  await page.getByRole('navigation').getByRole('button', { name: 'Написание', exact: true }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Текст', exact: true }).click();
   await expect(page.getByPlaceholder(/Начните писать текст главы/)).toBeVisible();
   await expect(page.getByTestId('chapter-rich-editor')).toHaveCount(0);
 });
 
-test('панель форматирования: одна кнопка `#`, она же переключает свёрнутость', async ({ page }) => {
+test('панель форматирования всегда наверху, настройки свёрнутости больше нет', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedEditorPrefs(page, { mode: 'rich', railCollapsed: true });
   await seedBook(page, BOOK);
   await gotoApp(page);
 
-  // Свёрнутый рейл: одна кнопка `#`, кнопок марок нет.
-  const toggle = page.getByTestId('format-rail-toggle');
-  await expect(toggle).toBeVisible();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.getByTestId('editor-format-bold')).toHaveCount(0);
-
-  // Разворачиваем: та же кнопка в том же месте, марки появились.
-  await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByTestId('format-toolbar')).toBeVisible();
   await expect(page.getByTestId('editor-format-bold')).toBeVisible();
+  await expect(page.getByTestId('format-rail-toggle')).toHaveCount(0);
+  await expect(page.getByTestId('format-rail')).toHaveCount(0);
 
-  // В Настройках сегмента положения панели больше нет — только свёрнутость.
-  await page.getByRole('navigation').getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
+  await page.getByTestId('settings-interface-tab-reading').click();
   await expect(page.getByRole('group', { name: 'Положение панели форматирования' })).toHaveCount(0);
-  await expect(page.getByTestId('format-rail-collapsed')).toBeVisible();
+  await expect(page.getByTestId('format-rail-collapsed')).toHaveCount(0);
 });
 
 test('«Сбросить настройки» спрашивает подтверждение и обещает сохранить рукописи', async ({
@@ -235,7 +243,7 @@ test('«Сбросить настройки» спрашивает подтве�
   await seedBook(page, BOOK);
   await gotoApp(page);
 
-  await page.getByRole('navigation').getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
   await page.getByTestId('settings-nav-service').click();
   const reset = page.getByTestId('settings-reset');
   await expect(reset).toContainText('Сбросить настройки');

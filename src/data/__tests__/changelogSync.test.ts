@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { APP_RELEASES, APP_VERSION } from '../appReleases';
+import { APP_VERSION } from '../appReleases';
+import { APP_RELEASES } from '../appReleaseHistory';
 
 /**
  * Страж `CHANGELOG.md`.
  *
- * CHANGELOG собирается из `APP_RELEASES` (`npm run release:notes -- --changelog`),
+ * CHANGELOG собирается из `APP_RELEASES` (`pnpm run release:notes -- --changelog`),
  * но в публичный репозиторий не входит (`.gitignore`): история версий живёт в
  * `src/data/appReleases.ts`, GitHub Releases и карточке «О приложении». Локально
  * файл есть — тест сверяет его голову с `APP_VERSION`; в чистом клоне тест

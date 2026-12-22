@@ -98,7 +98,7 @@ test('«Переписать по замечаниям» при внешнем �
 
   // Раздел «Замечания и правки» открывается значком справа — проверяем, что
   // метка на месте (без неё кнопка ревизии выключена).
-  await openContextSection(page, /Замечания и правки/);
+  await openContextSection(page, /Заметки для ИИ/);
   const section = page.getByTestId('context-style-section');
   await expect(section).toBeVisible();
   await expect(section).toContainText('Штамп финала');

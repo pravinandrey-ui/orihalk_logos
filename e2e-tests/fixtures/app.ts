@@ -36,6 +36,20 @@ export const test = base.extend<AppFixtures>({
       await page.route('**/api.github.com/**', route =>
         route.fulfill({ status: 404, contentType: 'application/json', body: '{}' })
       );
+      // Стартовый опрос не должен перекрывать каждый сценарий: спеки про него
+      // сами снимают этот ответ. Обычные тесты стартуют как после «Пропустить».
+      await page.addInitScript(() => {
+        const key = 'orichalc.onboardingSurvey';
+        if (!window.localStorage.getItem(key)) {
+          window.localStorage.setItem(key, JSON.stringify({ version: 2, done: true }));
+        }
+        // Старые сценарии проверяют расширенный интерфейс (ИИ, настройки для
+        // опытных). Новые тесты сложности переопределяют ключ своим init-script.
+        const complexityKey = 'orichalc-logos-interface-complexity-v1';
+        if (!window.localStorage.getItem(complexityKey)) {
+          window.localStorage.setItem(complexityKey, 'extended');
+        }
+      });
       // Диагностический тормоз для CI-флейков: `E2E_CPU_THROTTLE=6` замедляет
       // страницу так же, как перегруженный раннер, не меняя код приложения.
       const throttle = Number(process.env.E2E_CPU_THROTTLE || 0);

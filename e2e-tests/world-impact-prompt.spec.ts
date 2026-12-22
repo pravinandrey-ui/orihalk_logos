@@ -120,3 +120,25 @@ test('обычный контур: вопрос один раз на главу,
   await expect(page.getByTestId('world-impact-confirm')).toHaveCount(0);
   await expect(nav.getByTestId('app-tab-bible')).toHaveAttribute('aria-current', 'page');
 });
+
+test('лёгкий режим: про мир при уходе не спрашивают и отметку не показывают', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => {
+    window.localStorage.setItem('orichalc-logos-interface-complexity-v1', 'light');
+  });
+  await seedBook(page, {
+    ...bookWithStaleBible('world-impact-light', {
+      id: 'prose-light',
+      name: 'План и текст',
+      stages: PROSE_STAGES.map(item => ({ ...item, enabled: true })),
+    }),
+  });
+  await gotoApp(page);
+
+  await expect(page.getByTestId('chapter-world-pending')).toHaveCount(0);
+
+  const nav = page.getByTestId('app-nav-desktop');
+  await nav.getByTestId('app-tab-bible').click();
+  await expect(page.getByTestId('world-impact-confirm')).toHaveCount(0);
+  await expect(nav.getByTestId('app-tab-bible')).toHaveAttribute('aria-current', 'page');
+});

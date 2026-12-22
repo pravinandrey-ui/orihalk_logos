@@ -7,6 +7,9 @@ import {
   resetStorage,
 } from '../../storage/index';
 import { cacheGet, isCacheActive } from '../../storage/memoryCache';
+import { saveBookToStorage } from '../../storage';
+import type { StorageDriver } from '../../storage/types';
+import { makeBook } from '../../../test/factories';
 import { makeUnavailableDriver } from './fakeDriver';
 
 /**
@@ -39,8 +42,29 @@ describe('initStorage', () => {
     const result = await initStorage({ driver: makeUnavailableDriver('indexeddb') });
 
     expect(result.driverId).toBe('memory');
+    expect(result.degraded).toBe('memory-fallback');
+    expect(result.error).toContain('недоступно');
     expect(getStorageBackend()).toBe('memory');
     expect(isCacheActive()).toBe(true);
+  });
+
+  it('при ошибке чтения драйвера не даёт перезаписать данные', async () => {
+    const driver: StorageDriver = {
+      ...createMemoryDriver(),
+      id: 'memory',
+      async getAll() {
+        throw new Error('не удалось прочитать');
+      },
+    };
+
+    const result = await initStorage({ driver });
+
+    expect(result.driverId).toBe('memory');
+    expect(result.degraded).toBe('storage-unreadable');
+    expect(result.error).toContain('Запись остановлена');
+    const saved = saveBookToStorage(makeBook());
+    expect(saved.success).toBe(false);
+    expect(saved.error).toContain('Запись остановлена');
   });
 
   it('возвращает тот же результат при повторном вызове (мемоизация)', async () => {

@@ -18,6 +18,7 @@ import { useAgentConfigs } from '../../stores/useAgentConfigs';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import { useThemeStore } from '../../stores/useThemeStore';
 import { useEditorPrefs } from '../../hooks/useEditorPrefs';
+import { useInterfaceMode } from '../../hooks/useInterfaceMode';
 import { setEditorPref } from '../../utils/uiPrefs';
 import { confirmForgetKeys } from '../settings/forgetKeysAction';
 import { emitAppCommand } from '../../utils/commandBus';
@@ -115,7 +116,7 @@ export function useCommandPaletteItems(options: UseCommandPaletteItemsOptions): 
   const theme = useThemeStore(state => state.theme);
   const toggleTheme = useThemeStore(state => state.toggleTheme);
   const editorMode = useEditorPrefs().mode;
-  // Простой режим: палитра не предлагает разделы и сервисы, скрытые в шапке.
+  const { showAi, allowAiConfig, showExpert } = useInterfaceMode();
 
   const activeChapter = chapters.find(ch => ch.id === activeChapterId) ?? chapters[0];
   const hasBook = !!currentBookId;
@@ -147,6 +148,9 @@ export function useCommandPaletteItems(options: UseCommandPaletteItemsOptions): 
       theme,
       onToggleTheme: toggleTheme,
       editorMode,
+      showAi,
+      allowAiConfig,
+      showExpert,
       onToggleEditorMode: () =>
         setEditorPref('mode', editorMode === 'rich' ? 'markup' : 'rich'),
     };
@@ -175,9 +179,11 @@ export function useCommandPaletteItems(options: UseCommandPaletteItemsOptions): 
     items.push(...buildSectionItems(navigation));
 
     // 3. Агенты: встроенные (кроме служебных) и свои.
-    const agents = Object.values(agentConfigs)
-      .filter(agent => !agent.meta)
-      .sort((a, b) => Number(b.builtIn ?? false) - Number(a.builtIn ?? false));
+    const agents = showAi
+      ? Object.values(agentConfigs)
+          .filter(agent => !agent.meta)
+          .sort((a, b) => Number(b.builtIn ?? false) - Number(a.builtIn ?? false))
+      : [];
 
     for (const agent of agents) {
       let disabledReason: string | undefined;
@@ -238,5 +244,8 @@ export function useCommandPaletteItems(options: UseCommandPaletteItemsOptions): 
     theme,
     toggleTheme,
     zenMode,
+    showAi,
+    allowAiConfig,
+    showExpert,
   ]);
 }

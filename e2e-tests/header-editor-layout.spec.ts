@@ -114,10 +114,10 @@ test('узкий десктоп: вкладки центрированы, шап
   // На 1024px дерево глав приезжает листом — кнопка входа обязательна.
   await expect(page.getByTestId('header-chapters')).toBeVisible();
   await expect(page.getByTestId('brand-mark')).toBeVisible();
-  // В узком десктопе подпись бренда и название книги уступают место вкладкам,
-  // чтобы не наезжать на центр сетки (на телефоне название остаётся).
+  // Подпись бренда уступает место вкладкам, а выбор книги остаётся видимым:
+  // иначе на 1024–1279 сменить книгу можно было бы только через «Книги».
   await expect(page.getByTestId('brand-name')).toBeHidden();
-  await expect(page.getByTestId('header-book-title')).toBeHidden();
+  await expect(page.getByTestId('header-book-title')).toBeVisible();
   const profile = await rectOf(page.getByTestId('header-profile-menu'));
   expect(profile.x + profile.width).toBeLessThanOrEqual(viewportWidth + 1);
 });
@@ -129,7 +129,7 @@ test('семантические токены: «Глубина» перекра
 
   const header = page.getByTestId('app-header');
   const nav = page.getByTestId('app-nav-desktop');
-  const activeTab = nav.locator('[aria-current="page"]');
+  const activeTab = nav.getByTestId('app-tab-workspace');
   const styleOf = (locator: Locator, property: 'backgroundColor' | 'borderBottomColor' | 'color') =>
     locator.evaluate((el, prop) => getComputedStyle(el)[prop], property);
 
@@ -139,12 +139,13 @@ test('семантические токены: «Глубина» перекра
   const classicText = await styleOf(activeTab, 'color');
   const classicNav = await rectOf(nav);
 
-  await page.getByTestId('header-profile-menu').click();
+  // Тема выбирается в «Настройки → Вид и чтение»; меню профиля ведёт туда ссылкой.
+  await page.getByTestId('app-tab-settings').click();
+  await page.getByTestId('settings-nav-interface').click();
   await page
-    .getByTestId('header-theme-segments')
-    .getByRole('button', { name: 'Глубина' })
+    .getByTestId('appearance-theme')
+    .getByRole('button', { name: /Глубина/ })
     .click();
-  await page.keyboard.press('Escape');
   await expect(page.locator('html')).toHaveClass(/dark/);
   await expect(page.locator('html')).toHaveAttribute('data-interface-variant', 'depth');
 
@@ -158,35 +159,40 @@ test('семантические токены: «Глубина» перекра
   expect((await rectOf(header)).height).toBeLessThanOrEqual(49);
 });
 
-test('поле главы по центру панели, рейл `#` — слева и не перекрывает текст', async ({ page }) => {
+test('колонка текста занимает свободное место, инструменты — в верхней строке', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedBook(page, BOOK);
   await gotoApp(page);
 
   const row = await rectOf(page.getByTestId('chapter-editor-row'));
+  const column = await rectOf(page.getByTestId('chapter-editor-column'));
+  const bar = await rectOf(page.getByTestId('action-bar'));
+  const toolbar = await rectOf(page.getByTestId('format-toolbar'));
   const field = await rectOf(page.getByTestId('chapter-title-field'));
-  const rail = await rectOf(page.getByTestId('format-rail'));
 
-  // Пара «рейл + невидимый спейсер» держит колонку ровно по центру панели.
-  expect(Math.abs(field.x + field.width / 2 - (row.x + row.width / 2))).toBeLessThanOrEqual(2);
+  // Колонка занимает всю свободную ширину редакторской области — без мёртвых полей.
+  expect(Math.abs(column.width - row.width)).toBeLessThanOrEqual(2);
+  await expect(page.getByTestId('format-rail')).toHaveCount(0);
 
-  // Рейл стоит отдельной колонкой 36px вплотную слева и не наезжает на поле.
-  expect(Math.round(rail.width)).toBe(36);
-  expect(rail.x + rail.width).toBeLessThanOrEqual(field.x + 0.5);
+  // На широком экране инструменты правки встроены в верхнюю строку действий.
+  await expect(page.getByTestId('action-bar-editor-tools')).toBeVisible();
+  await expect(page.getByTestId('format-toolbar')).toHaveAttribute('data-variant', 'bar');
+  expect(Math.abs(toolbar.y - bar.y)).toBeLessThan(40);
+  expect(toolbar.y + toolbar.height).toBeLessThanOrEqual(field.y + 1);
 });
 
-test('колонка текста — 840px, рамка невидима в покое и проявляется при фокусе', async ({ page }) => {
-  // Широкий вьюпорт: колонка упирается в свой предел `EDITOR_COLUMN_MAX`, а не
-  // в ширину панели. На 1440px три колонки оставляют редактору меньше 840px.
+test('колонка текста адаптивная на широком экране, рамка невидима в покое и проявляется при фокусе', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await seedBook(page, BOOK);
   await gotoApp(page);
 
-  // Ширина колонки — константа раскладки (`EDITOR_COLUMN_MAX`): 840px.
+  // На широком экране колонка растягивается на свободное место, а не упирается в 1100px.
   const columnLocator = page.getByTestId('chapter-editor-column');
-  expect(await columnLocator.evaluate(el => getComputedStyle(el).maxWidth)).toBe('840px');
+  expect(await columnLocator.evaluate(el => getComputedStyle(el).maxWidth)).toBe('none');
+  const row = await rectOf(page.getByTestId('chapter-editor-row'));
   const column = await rectOf(columnLocator);
-  expect(Math.abs(column.width - 840)).toBeLessThanOrEqual(1);
+  expect(Math.abs(column.width - row.width)).toBeLessThanOrEqual(1);
+  expect(column.width).toBeGreaterThan(1100);
 
   // В покое границы нет: поле читается как страница, а не как форма.
   const frame = page.getByTestId('chapter-text-frame');
@@ -202,7 +208,7 @@ test('колонка текста — 840px, рамка невидима в по
   // Рамка выходит за текст отрицательными полями, поэтому первая строка
   // остаётся выровненной по названию главы.
   const field = await rectOf(page.getByTestId('chapter-title-field'));
-  expect(Math.abs(field.x - column.x - 40)).toBeLessThanOrEqual(1);
+  expect(Math.abs(field.x - column.x - 32)).toBeLessThanOrEqual(1);
 });
 
 test('поля этапа начинаются с одной точки и не съезжают при смене агента', async ({ page }) => {
@@ -210,9 +216,10 @@ test('поля этапа начинаются с одной точки и не 
   await seedBook(page, BOOK);
   await gotoApp(page);
 
-  await page.getByRole('navigation').getByRole('button', { name: 'Детали', exact: true }).click();
-  await page.getByRole('tab', { name: 'Пайплайны' }).click();
-  await expect(page.getByRole('tab', { name: 'Пайплайны' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByTestId('app-tab-settings').click();
+  await page.getByTestId('settings-nav-advanced').click();
+  await page.getByRole('tab', { name: 'Сценарии работы' }).click();
+  await expect(page.getByRole('tab', { name: 'Сценарии работы' })).toHaveAttribute('aria-selected', 'true');
 
   // Встроенный пресет только для чтения: поля правятся в копии, поэтому
   // сначала создаём её — иначе селект агента законно недоступен.

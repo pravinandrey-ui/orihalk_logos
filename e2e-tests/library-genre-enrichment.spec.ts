@@ -25,7 +25,8 @@ const CSV = [
 async function openLibraryGenres(page: Page): Promise<void> {
   await page.setViewportSize({ width: 1440, height: 900 });
   await gotoApp(page);
-  await page.getByRole('navigation').getByRole('button', { name: 'Детали', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
+  await page.getByTestId('settings-nav-advanced').click();
   await page.getByRole('tab', { name: 'Библиотека' }).click();
   await page.getByRole('button', { name: /^Жанры/ }).click();
   await expect(page.getByRole('tab', { name: 'Библиотека' })).toHaveAttribute('aria-selected', 'true');

@@ -135,6 +135,9 @@ export function toStoredMetadata(fixture: BookFixture): BookMetadata {
     genre: book.genre,
     synopsis: book.synopsis,
     kind: book.kind ?? 'book',
+    form:
+      book.form ??
+      (book.kind === 'story' ? 'story' : book.kind === 'collection' ? 'collection' : 'novel'),
     chapterCount: book.chapters.length,
     totalWords: book.chapters.reduce((sum, chapter) => sum + chapter.wordCount, 0),
     totalChars: book.chapters.reduce((sum, chapter) => sum + chapter.content.length, 0),

@@ -30,8 +30,8 @@ interface CounterPickerProps {
  * Кнопка-счётчик объёма и меню выбора счётчиков.
  *
  * Настройка живёт в `useVolumePrefsStore` — одно хранилище на футер редактора,
- * дерево глав, аналитику и «Настройки → Интерфейс». Слова включены всегда: это
- * обязательный счётчик, поэтому галочка у него заблокирована.
+ * дерево глав, аналитику и «Настройки → Интерфейс». Основной счётчик — авторские
+ * листы; любой можно скрыть, но последний оставшийся не отключается.
  */
 export const CounterPicker: React.FC<CounterPickerProps> = ({
   volume,
@@ -66,26 +66,26 @@ export const CounterPicker: React.FC<CounterPickerProps> = ({
           Счётчики объёма
         </DropdownMenuLabel>
         {COUNTER_FORMATS.map(format => {
-          const required = format === 'words';
+          const checked = formats.includes(format);
           return (
             <DropdownMenuCheckboxItem
               key={format}
-              checked={formats.includes(format)}
-              disabled={required}
+              checked={checked}
+              disabled={checked && formats.length === 1}
               onSelect={event => event.preventDefault()}
               onCheckedChange={() => toggleFormat(format as CounterFormat)}
               className="gap-2 rounded-lg text-xs"
             >
               <span className="flex-1">{COUNTER_FORMAT_LABELS[format]}</span>
-              {required && (
-                <span className="text-2xs text-muted-foreground">обязательный</span>
+              {format === 'authorSheets' && (
+                <span className="text-2xs text-muted-foreground">основной</span>
               )}
             </DropdownMenuCheckboxItem>
           );
         })}
         <DropdownMenuSeparator />
         <p className="px-2 py-1.5 text-2xs leading-relaxed text-muted-foreground">
-          Порядок: слова → знаки → а.л. Настройка общая для приложения.
+          Порядок: авторские листы → знаки → слова. Настройка общая для приложения.
         </p>
       </DropdownMenuContent>
     </DropdownMenu>

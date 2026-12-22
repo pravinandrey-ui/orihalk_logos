@@ -124,61 +124,69 @@ export function useContinuousPauses(): ContinuousPauses {
   // Каждое ожидание сначала смотрит на флаг: `stop()` мог случиться до того,
   // как цикл успел зарегистрировать резолвер. Тогда промис резолвится сразу
   // «остановлено», и прогон заканчивается, а не висит в `isRunning`.
-  const waitForContinue = () =>
+  const waitForContinue = useCallback(() =>
     stoppedRef.current
       ? Promise.resolve()
       : new Promise<void>(resolve => {
           continueResolver.current = resolve;
-        });
+        }),
+  []);
 
-  const waitForExternal = () =>
+  const waitForExternal = useCallback(() =>
     stoppedRef.current
       ? Promise.resolve()
       : new Promise<void>(resolve => {
           externalResolver.current = resolve;
-        });
+        }),
+  []);
 
-  const waitForFinale = () =>
+  const waitForFinale = useCallback(() =>
     stoppedRef.current
       ? Promise.resolve(null)
       : new Promise<FinaleContinueChoice | null>(resolve => {
           finaleResolver.current = resolve;
-        });
+        }),
+  []);
 
-  const waitForChapterMeta = () =>
+  const waitForChapterMeta = useCallback(() =>
     stoppedRef.current
       ? Promise.resolve(null)
       : new Promise<ChapterMetaChoice | null>(resolve => {
           chapterMetaResolver.current = resolve;
-        });
+        }),
+  []);
 
-  const waitForIdeas = () =>
+  const waitForIdeas = useCallback(() =>
     stoppedRef.current
       ? Promise.resolve(null)
       : new Promise<IdeasChoice | null>(resolve => {
           ideasResolver.current = resolve;
-        });
+        }),
+  []);
 
-  const waitForPlan = () =>
+  const waitForPlan = useCallback(() =>
     stoppedRef.current
       ? Promise.resolve(null)
       : new Promise<PlanChoice | null>(resolve => {
           planResolver.current = resolve;
-        });
+        }),
+  []);
 
-  const waitForCritique = () =>
+  const waitForCritique = useCallback(() =>
     stoppedRef.current
       ? Promise.resolve(null)
       : new Promise<CritiqueChoice | null>(resolve => {
           critiqueResolver.current = resolve;
-        });
+        }),
+  []);
 
-  const waitForQualityGate = () =>
+  const waitForQualityGate = useCallback(() =>
     stoppedRef.current
       ? Promise.resolve(null)
       : new Promise<boolean | null>(resolve => {
           qualityGateResolver.current = resolve;
-        });
+        }),
+  []);
 
   /** Снятие паузы подтверждения: резолвер мог быть уже снят `stop()`/кнопкой. */
   const releaseContinue = useCallback(() => {

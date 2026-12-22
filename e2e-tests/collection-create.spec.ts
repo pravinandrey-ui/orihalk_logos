@@ -35,7 +35,9 @@ test('мастер создаёт сборник с группировкой г�
   // поэтому он выбирается на первом шаге того же мастера.
   await expect(page.getByTestId('projects-new-collection')).toHaveCount(0);
   await page.getByRole('button', { name: 'Создать книгу', exact: true }).click();
-  await expect(page.getByRole('button', { name: /Шаг 1 из 4/ })).toBeVisible();
+  await page.getByTestId('create-book-mode-wizard').click();
+  await page.getByTestId('create-book-open-wizard').click();
+  await expect(page.getByTestId('wizard-title-input')).toBeVisible();
 
   // Тип произведения — один сегментный радиогруппа-контрол: три равных сегмента.
   const kindGroup = page.getByRole('radiogroup', { name: 'Тип произведения' });
@@ -44,6 +46,8 @@ test('мастер создаёт сборник с группировкой г�
   await expect(collectionOption).toHaveAttribute('aria-checked', 'true');
 
   await page.getByTestId('wizard-title-input').fill('Ночные рассказы');
+  // Полный контур сборника — с выбором рассказов и глав в них.
+  await page.getByTestId('wizard-mode-ai').click();
   await page.getByRole('button', { name: 'Далее' }).click();
 
   // Объём сборника задаётся рассказами и главами в рассказе, а не главами книги.
@@ -72,8 +76,9 @@ test('мастер создаёт сборник с группировкой г�
   await expect(page.getByTestId('chapter-indicator-position')).toContainText('Рассказ 1 из 3');
 
   // Пайплайны сборника: свои пресеты доступны, универсальные тоже.
-  await page.getByRole('navigation').getByRole('button', { name: 'Детали', exact: true }).click();
-  await page.getByRole('tab', { name: 'Пайплайны' }).click();
+  await page.getByTestId('app-tab-settings').click();
+  await page.getByTestId('settings-nav-advanced').click();
+  await page.getByRole('tab', { name: 'Сценарии работы' }).click();
   await expect(page.getByTestId('pipeline-preset-collection-full')).toBeVisible();
   // Свои пресеты сборника идут первой группой: список отвечает, откуда контур.
   await expect(page.getByText('Пресеты сборника')).toBeVisible();
@@ -123,8 +128,9 @@ test('книга не предлагает пресеты сборника', asy
   await seedBook(page, BOOK);
   await gotoApp(page);
 
-  await page.getByRole('navigation').getByRole('button', { name: 'Детали', exact: true }).click();
-  await page.getByRole('tab', { name: 'Пайплайны' }).click();
+  await page.getByTestId('app-tab-settings').click();
+  await page.getByTestId('settings-nav-advanced').click();
+  await page.getByRole('tab', { name: 'Сценарии работы' }).click();
 
   // Универсальные пресеты на месте, контур сборника книге не показывается: без
   // своих пресетов группа одна — «Пресеты».

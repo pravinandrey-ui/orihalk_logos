@@ -1,24 +1,22 @@
 import React from 'react';
 import { ArrowDownUp, BarChart3, KeyRound, Server } from 'lucide-react';
 import { Button } from '../ui/button';
-import { VolumeCountersSettings } from '../agents-config/VolumeCountersSettings';
-import { AppearanceCard } from './AppearanceCard';
-import { ChatOpenSettingsCard } from './ChatOpenSettingsCard';
-import { ChatBrowserSettingsCard } from './ChatBrowserSettingsCard';
 import { AppVersionCard } from './AppVersionCard';
 import { UpdateCard } from './UpdateCard';
-import { EditorSettingsCard } from './EditorSettingsCard';
-import { IssueNotifyCard } from './IssueNotifyCard';
 import { MirrorSettingsCard } from './MirrorSettingsCard';
 import { ModelDebugCard } from './ModelDebugCard';
 import { SettingsAdvanced } from './SettingsAdvanced';
 import { SettingsSectionShell } from './SettingsSectionShell';
 import { WorkspaceCopyCard } from './WorkspaceCopyCard';
+import { SyncSettingsCard } from './SyncSettingsCard';
 import { ErrorLogPanel } from '../system/ErrorLogPanel';
 import { ImageSettingsCard } from './ImageSettingsCard';
 import { settingsAnchor } from '../../data/settingsRegistry';
-import { emitAppCommand, type SettingsSection } from '../../utils/commandBus';
+import { emitAppCommand, type DetailsTab, type SettingsSection } from '../../utils/commandBus';
+import type { PromptWorkshopRequest } from '../../types/promptWorkshop';
 import { confirmResetSettings } from './resetSettingsAction';
+import { InterfaceSection } from './InterfaceSection';
+import { useInterfaceMode } from '../../hooks/useInterfaceMode';
 
 export interface SettingsSectionsProps {
   section: SettingsSection;
@@ -27,6 +25,9 @@ export interface SettingsSectionsProps {
   onOpenApiSettings: () => void;
   onOpenApiStats?: () => void;
   onOpenTransfer: () => void;
+  advancedTab?: DetailsTab | null;
+  workshopRequest?: PromptWorkshopRequest | null;
+  onWorkshopRequestHandled?: () => void;
 }
 
 /**
@@ -42,7 +43,21 @@ export const SettingsSections: React.FC<SettingsSectionsProps> = ({
   onOpenApiSettings,
   onOpenApiStats,
   onOpenTransfer,
+  advancedTab,
+  workshopRequest,
+  onWorkshopRequestHandled,
 }) => {
+  const { allowAiConfig, showAi, showExpert } = useInterfaceMode();
+  const [expertOpen, setExpertOpen] = React.useState(false);
+  const expertHighlighted =
+    highlight === settingsAnchor('chats') || highlight === settingsAnchor('chat-browser');
+  const showExpertChats = expertOpen || expertHighlighted;
+  const [serviceExpertOpen, setServiceExpertOpen] = React.useState(false);
+  const serviceExpertHighlighted =
+    highlight === settingsAnchor('image-provider') ||
+    highlight === 'settings-card-local-models' ||
+    highlight === 'settings-card-model-debug';
+  const showServiceExpert = serviceExpertOpen || serviceExpertHighlighted;
   const shell = (anchorId: string, children: React.ReactNode) => (
     <SettingsSectionShell
       anchor={settingsAnchor(anchorId)}
@@ -54,28 +69,29 @@ export const SettingsSections: React.FC<SettingsSectionsProps> = ({
 
   if (section === 'interface') {
     return (
-      <div className="space-y-4">
-        {shell('appearance', <AppearanceCard />)}
-        {shell('editor', <EditorSettingsCard />)}
-        {shell('chats', <ChatOpenSettingsCard />)}
-        {shell('chat-browser', <ChatBrowserSettingsCard />)}
-        {shell('notify', <IssueNotifyCard />)}
-        {shell('volume', <VolumeCountersSettings />)}
-      </div>
+      <InterfaceSection
+        highlight={highlight}
+        renderShell={shell}
+        showExpertChats={showExpertChats}
+        onToggleExpert={() => setExpertOpen(open => !open)}
+      />
     );
   }
 
   if (section === 'service') {
+    if (!allowAiConfig) return null;
     return (
       <div className="space-y-4">
         {shell(
           'api-keys',
           <div className="rounded-2xl border border-zinc-200/80 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
             <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-              Ключи и модели API
+              Подключение ИИ (необязательно)
             </h3>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              Те же диалоги, что и из меню книги: провайдер, ключ, модель, таймаут и проверка связи.
+              Чтобы писать, ИИ не нужен. Если хотите подключить помощников: выберите готовый
+              профиль провайдера, вставьте ключ и проверьте связь. Воды и тонкой настройки в
+              основном пути нет — только подключение и расход.
             </p>
             <div className="mt-3 flex flex-col gap-2">
               <Button
@@ -87,7 +103,7 @@ export const SettingsSections: React.FC<SettingsSectionsProps> = ({
                 <KeyRound className="h-3.5 w-3.5 text-primary" />
                 Ключи и модели API…
               </Button>
-              {onOpenApiStats && (
+              {onOpenApiStats && showAi && (
                 <Button
                   variant="outline"
                   onClick={onOpenApiStats}
@@ -95,7 +111,7 @@ export const SettingsSections: React.FC<SettingsSectionsProps> = ({
                   className="justify-start gap-2 rounded-xl text-xs"
                 >
                   <BarChart3 className="h-3.5 w-3.5 text-primary" />
-                  Статистика токенов…
+                  Расход ИИ…
                 </Button>
               )}
               <Button
@@ -109,36 +125,53 @@ export const SettingsSections: React.FC<SettingsSectionsProps> = ({
             </div>
             <p className="mt-2 text-2xs leading-relaxed text-muted-foreground">
               Сброс вернёт параметры и удалит ключи API. Книги, главы и Библия останутся на месте;
-              проекты удаляются отдельно, из Библиотеки.
+              удалить книгу можно отдельно, в разделе «Книги».
             </p>
           </div>
         )}
-        {/* Локальные модели: нативная панель открывается командой, а не внешним
-            окном. Та же команда живёт в реестре — поиск ведёт сюда же. */}
-        {shell('image-provider', <ImageSettingsCard />)}
-
-        {shell(
-          'local-models',
-          <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
-            <h3 className="text-sm font-bold text-foreground">Локальные модели</h3>
-            <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-              Свой сервер на устройстве: адрес, список моделей и тест-чат без ключа API.
-            </p>
-            <div className="mt-3">
-              <Button
-                variant="outline"
-                onClick={() => emitAppCommand({ type: 'open-local-models' })}
-                data-testid="settings-open-local-models"
-                className="justify-start gap-2 rounded-xl text-xs"
-              >
-                <Server className="h-3.5 w-3.5 text-primary" />
-                Локальные модели…
-              </Button>
+        {showExpert && (
+        <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+          <button
+            type="button"
+            onClick={() => setServiceExpertOpen(open => !open)}
+            className="flex w-full items-center justify-between gap-2 text-left text-xs font-semibold text-foreground"
+            data-testid="settings-expert-service-toggle"
+          >
+            <span>Экспертный режим: изображения, локальные модели и отладка</span>
+            <span className="text-2xs text-muted-foreground">{showServiceExpert ? 'Скрыть' : 'Показать'}</span>
+          </button>
+          <p className="mt-1 text-2xs leading-relaxed text-muted-foreground">
+            Нужно только для генерации иллюстраций, своего сервера моделей или отладки ответов.
+            Подключение ключа и расход ИИ — выше.
+          </p>
+          {showServiceExpert && (
+            <div className="mt-3 space-y-4">
+              {shell('image-provider', <ImageSettingsCard />)}
+              {shell(
+                'local-models',
+                <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+                  <h3 className="text-sm font-bold text-foreground">Локальные модели</h3>
+                  <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                    Свой сервер на устройстве: адрес, список моделей и тест-чат без ключа API.
+                  </p>
+                  <div className="mt-3">
+                    <Button
+                      variant="outline"
+                      onClick={() => emitAppCommand({ type: 'open-local-models' })}
+                      data-testid="settings-open-local-models"
+                      className="justify-start gap-2 rounded-xl text-xs"
+                    >
+                      <Server className="h-3.5 w-3.5 text-primary" />
+                      Локальные модели…
+                    </Button>
+                  </div>
+                </div>
+              )}
+              {shell('model-debug', <ModelDebugCard />)}
             </div>
-          </div>
+          )}
+        </div>
         )}
-        {/* Отладка моделей — тот же якорь реестра, что ищет палитра. */}
-        {shell('model-debug', <ModelDebugCard />)}
       </div>
     );
   }
@@ -147,6 +180,7 @@ export const SettingsSections: React.FC<SettingsSectionsProps> = ({
     return (
       <div className="space-y-4">
         {shell('mirror', <MirrorSettingsCard />)}
+        {shell('sync', <SyncSettingsCard />)}
         {shell('workspace-copy', <WorkspaceCopyCard />)}
         {/* «Импорт и экспорт» переехал сюда из «Подключения»: копия пространства
             — это та же страховка, что и зеркало, и вопрос «как сохранить»
@@ -154,7 +188,7 @@ export const SettingsSections: React.FC<SettingsSectionsProps> = ({
         {shell(
           'transfer',
           <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
-            <h3 className="text-sm font-bold text-foreground">Импорт и экспорт</h3>
+            <h3 className="text-sm font-bold text-foreground">Загрузка и сохранение</h3>
             <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
               Ручная копия рабочего пространства, импорт книги из файла и перенос настроек.
             </p>
@@ -166,7 +200,7 @@ export const SettingsSections: React.FC<SettingsSectionsProps> = ({
                 className="justify-start gap-2 rounded-xl text-xs"
               >
                 <ArrowDownUp className="h-3.5 w-3.5 text-primary" />
-                Импорт и экспорт…
+                Загрузить или сохранить…
               </Button>
             </div>
           </div>
@@ -175,9 +209,19 @@ export const SettingsSections: React.FC<SettingsSectionsProps> = ({
     );
   }
 
-  if (section === 'advanced') return <SettingsAdvanced />;
+  if (section === 'advanced') {
+    if (!showExpert) return null;
+    return (
+      <SettingsAdvanced
+        initialTab={advancedTab}
+        workshopRequest={workshopRequest}
+        onWorkshopRequestHandled={onWorkshopRequestHandled}
+      />
+    );
+  }
 
   if (section === 'errors') {
+    if (!showExpert) return null;
     return <div className="space-y-4">{shell('errors', <ErrorLogPanel />)}</div>;
   }
 

@@ -216,6 +216,30 @@ describe('шаблоны «Промпт-мастерской» в бэкапах
     expect(short.manifest.omitted).toEqual(['истории версий']);
   });
 
+  it('манифест перечисляет нечитаемые книги, а не выдаёт неполный бэкап за полный', async () => {
+    saveBookToStorage(BOOK);
+    const index = JSON.parse(localStorage.getItem(STORAGE_KEYS.booksIndex) ?? '[]') as unknown[];
+    index.push({
+      id: 'ghost-book',
+      title: 'Пропавшая книга',
+      chapterCount: 1,
+      totalWords: 0,
+      createdAt: 0,
+      updatedAt: 0,
+      hasSummaries: false,
+    });
+    localStorage.setItem(STORAGE_KEYS.booksIndex, JSON.stringify(index));
+
+    const parsed = JSON.parse(await exportWorkspaceJson()) as {
+      books: Book[];
+      manifest: { omitted: string[]; missingBooks?: Array<{ id: string; title: string }> };
+    };
+
+    expect(parsed.books.map(book => book.id)).toEqual([BOOK.id]);
+    expect(parsed.manifest.missingBooks).toEqual([{ id: 'ghost-book', title: 'Пропавшая книга' }]);
+    expect(parsed.manifest.omitted.join(' ')).toContain('нечитаемые книги: 1');
+  });
+
   it('манифест называет недоступные вложения', async () => {
     saveBookToStorage(
       makeBook({
@@ -415,6 +439,39 @@ describe('набор книг: конверт books', () => {
       error: 'Файл не похож на резервную копию книг',
     });
   });
+
+  it('не сообщает успех, если книгу не удалось сохранить', () => {
+    const local = localStorage as Storage;
+    vi.spyOn(local, 'setItem').mockImplementation(() => {
+      throw new Error('квота исчерпана');
+    });
+
+    const result = importBooksJson(exportBooksJson([BOOK]));
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('Книги не импортированы');
+  });
+
+  it('не угадывает книгу при неоднозначном совпадении названий', () => {
+    saveBookToStorage(makeBook({ id: 'same-1', title: 'Одинаковая' }));
+    saveBookToStorage(makeBook({ id: 'same-2', title: 'Одинаковая' }));
+    const incoming = makeBook({ id: 'same-incoming', title: 'Одинаковая' });
+
+    const result = importBooksJson(exportBooksJson([incoming]), { onCollision: 'update' });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('несколько книг с таким названием');
+  });
+
+  it('восстанавливает все шесть тем из preferences', () => {
+    for (const theme of ['light', 'paper', 'contrast', 'dark', 'slate', 'depth'] as const) {
+      useThemeStore.getState().setTheme('light');
+      const envelope = JSON.parse(exportBooksJson([BOOK], { extras: { preferences: true } }));
+      envelope.preferences.theme = theme;
+      expect(importBooksJson(JSON.stringify(envelope)).success).toBe(true);
+      expect(useThemeStore.getState().theme).toBe(theme);
+    }
+  });
 });
 
 describe('исторические конверты (ai-author-*) продолжают импортироваться', () => {
@@ -509,14 +566,14 @@ describe('дополнительные данные (extras)', () => {
     const parsed = JSON.parse(exportBooksJson([BOOK], { extras: { settings: true } })) as {
       settings: {
         providers: Record<string, { model?: string; apiKey?: string }>;
-        connectionMode: string;
+        connectionMode?: string;
       };
     };
 
     expect(parsed.settings.providers.openai.model).toBe('gpt-4o');
     expect(parsed.settings.providers.openai.apiKey).toBeUndefined();
     expect(exportBooksJson([BOOK], { extras: { settings: true } })).not.toContain('sk-secret-123');
-    expect(typeof parsed.settings.connectionMode).toBe('string');
+    expect(parsed.settings.connectionMode).toBeUndefined();
 
     useSettingsStore.getState().updateProviderConfig('openai', { apiKey: '' });
   });
@@ -575,7 +632,8 @@ describe('дополнительные данные (extras)', () => {
     expect(importBooksJson(envelope).success).toBe(true);
 
     const settings = useSettingsStore.getState();
-    expect(settings.connectionMode).toBe('proxy');
+    // Старое поле connectionMode из бэкапа игнорируется, остальные настройки применяются.
+    expect('connectionMode' in settings).toBe(false);
     expect(settings.contextDepth).toBe(5);
     expect(useThemeStore.getState().theme).toBe('dark');
     expect(getString(STORAGE_KEYS.externalFavoriteChat)).toBe('deepseek');

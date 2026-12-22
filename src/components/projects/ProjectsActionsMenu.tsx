@@ -16,15 +16,20 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu';
-import { ArrowDownUp, BookOpen, MoreHorizontal } from 'lucide-react';
+import { ArrowDownUp, BookOpen, MoreHorizontal, Users } from 'lucide-react';
 import { emitAppCommand } from '../../utils/commandBus';
 
 interface ProjectsActionsMenuProps {
   /** Открыть мастер «Импорт и экспорт» на вкладке «Экспорт». */
   onOpenTransfer?: () => void;
+  /** Загрузить файл рецензионной копии. */
+  onOpenReviewCopy?: () => void;
 }
 
-export const ProjectsActionsMenu: React.FC<ProjectsActionsMenuProps> = ({ onOpenTransfer }) => (
+export const ProjectsActionsMenu: React.FC<ProjectsActionsMenuProps> = ({
+  onOpenTransfer,
+  onOpenReviewCopy,
+}) => (
   <DropdownMenu>
     <DropdownMenuTrigger asChild>
       <Button variant="outline" size="icon" aria-label="Дополнительные действия">
@@ -41,7 +46,7 @@ export const ProjectsActionsMenu: React.FC<ProjectsActionsMenuProps> = ({ onOpen
         className="gap-2.5 rounded-xl py-2 cursor-pointer"
       >
         <ArrowDownUp className="h-4 w-4 shrink-0 text-muted-foreground" />
-        <span className="flex-1">Импорт и экспорт…</span>
+        <span className="flex-1">Загрузить или сохранить…</span>
       </DropdownMenuItem>
       {/* Импорт чужой рукописи: вход нужен именно здесь, когда книг ещё нет —
           пользователь приходит с готовым файлом, а не с идеей. */}
@@ -51,7 +56,16 @@ export const ProjectsActionsMenu: React.FC<ProjectsActionsMenuProps> = ({ onOpen
         className="gap-2.5 rounded-xl py-2 cursor-pointer"
       >
         <BookOpen className="h-4 w-4 shrink-0 text-muted-foreground" />
-        <span className="flex-1">Импорт книги из файла…</span>
+        <span className="flex-1">Загрузить рукопись…</span>
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        onClick={() => onOpenReviewCopy?.()}
+        disabled={!onOpenReviewCopy}
+        data-testid="projects-review-copy-import"
+        className="gap-2.5 rounded-xl py-2 cursor-pointer"
+      >
+        <Users className="h-4 w-4 shrink-0 text-muted-foreground" />
+        <span className="flex-1">Загрузить рецензионную копию…</span>
       </DropdownMenuItem>
     </DropdownMenuContent>
   </DropdownMenu>

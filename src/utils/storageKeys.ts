@@ -108,6 +108,18 @@ export const STORAGE_KEYS = {
   updates: `${P}updates-v1`,
   /** Плотность интерфейса (`auto` | `full` | `compact`) — `utils/uiDensity.ts`. */
   uiDensity: `${P}ui-density-v1`,
+  /** Масштаб текста и интерфейса — `utils/interfaceScale.ts`. */
+  interfaceScale: `${P}interface-scale-v1`,
+  /** Сложность интерфейса (лёгкий/стандартный/расширенный) — `utils/interfaceMode.ts`. */
+  interfaceComplexity: `${P}interface-complexity-v1`,
+  /** Свёрнутая левая панель рабочей зоны — привычка устройства. */
+  workspaceSidebarCollapsed: `${P}workspace-sidebar-collapsed-v1`,
+  /** Ширины левой панели и колонки заметок — привычка устройства. */
+  workspacePanelWidths: `${P}workspace-panel-widths-v1`,
+  /** Устройство и последние общие отпечатки синхронизации — `utils/sync.ts`. */
+  syncState: `${P}sync-state-v1`,
+  /** Выбор книг и состава для синхронизации — `utils/sync.ts`. */
+  syncSettings: `${P}sync-settings-v1`,
   /**
    * Флаг первого запуска на новом бэкенде: по нему одноразовый перенос записей
    * из localStorage в IndexedDB идемпотентен (`storage/localStorageImport.ts`).
@@ -206,6 +218,12 @@ export const KEEP_AS_IS_KEYS = [
   'runPrefs',
   'updates',
   'uiDensity',
+  'interfaceScale',
+  'interfaceComplexity',
+  'workspaceSidebarCollapsed',
+  'workspacePanelWidths',
+  'syncState',
+  'syncSettings',
   'errorLog',
   'mirrorEnabled',
   'mirrorFolderLabel',

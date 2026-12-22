@@ -3,38 +3,31 @@ import { useEditorStatusStore } from '../useEditorStatusStore';
 
 /** Стор — синглтон: каждое утверждение начинается с известного состояния. */
 beforeEach(() => {
-  useEditorStatusStore.setState({ chapterId: null, saveStatus: 'saved' });
+  useEditorStatusStore.setState({ statuses: {} });
 });
 
 describe('useEditorStatusStore', () => {
-  it('хранит статус вместе с главой', () => {
+  it('хранит статус каждой главы отдельно', () => {
     useEditorStatusStore.getState().setSaveStatus('ch-1', 'saving');
-    expect(useEditorStatusStore.getState()).toMatchObject({
-      chapterId: 'ch-1',
-      saveStatus: 'saving',
-    });
+    useEditorStatusStore.getState().setSaveStatus('ch-2', 'saved');
+    expect(useEditorStatusStore.getState().statusOf('ch-1')).toBe('saving');
+    expect(useEditorStatusStore.getState().statusOf('ch-2')).toBe('saved');
+    expect(useEditorStatusStore.getState().statuses['ch-1']).toBe('saving');
 
     useEditorStatusStore.getState().setSaveStatus('ch-1', 'saved');
-    expect(useEditorStatusStore.getState().saveStatus).toBe('saved');
+    expect(useEditorStatusStore.getState().statusOf('ch-1')).toBe('saved');
   });
 
-  it('reset переводит новую главу в «Сохранено»', () => {
+  it('reset переводит главу в «Сохранено», не трогая соседнюю', () => {
     useEditorStatusStore.getState().setSaveStatus('ch-1', 'saving');
-
     useEditorStatusStore.getState().reset('ch-2');
-
-    expect(useEditorStatusStore.getState()).toMatchObject({
-      chapterId: 'ch-2',
-      saveStatus: 'saved',
-    });
+    expect(useEditorStatusStore.getState().statusOf('ch-1')).toBe('saving');
+    expect(useEditorStatusStore.getState().statusOf('ch-2')).toBe('saved');
   });
 
   it('статус одной главы не подмешивается в другую', () => {
     useEditorStatusStore.getState().setSaveStatus('ch-1', 'saving');
-
-    // Индикатор чужой главы читает «Сохранено», а сама запись не тронута.
-    const state = useEditorStatusStore.getState();
-    expect(state.chapterId === 'ch-2' ? state.saveStatus : 'saved').toBe('saved');
-    expect(state).toMatchObject({ chapterId: 'ch-1', saveStatus: 'saving' });
+    expect(useEditorStatusStore.getState().statusOf('ch-2')).toBe('saved');
+    expect(useEditorStatusStore.getState().statusOf('ch-1')).toBe('saving');
   });
 });

@@ -21,8 +21,9 @@ const LONG_NAMED_SERVICE_AGENTS = [
 ];
 
 async function openAgents(page: Page): Promise<void> {
-  await page.getByRole('navigation').getByRole('button', { name: 'Детали', exact: true }).click();
-  await page.getByRole('tab', { name: 'Агенты' }).click();
+  await page.getByTestId('app-tab-settings').click();
+  await page.getByTestId('settings-nav-advanced').click();
+  await page.getByRole('tab', { name: 'Помощники' }).click();
 }
 
 /** Имя плитки не обрезано по горизонтали (перенос до двух строк разрешён). */
@@ -100,8 +101,9 @@ test('на широком экране команда идёт в три кол�
   // Первые три плитки — одна строка; четвёртая уже ниже.
   expect(Math.abs(boxes[0].y - boxes[2].y)).toBeLessThanOrEqual(1);
   expect(boxes[3].y).toBeGreaterThan(boxes[0].y + 1);
-  // Плитка стала уже прежних 548px, но описанию места хватает.
-  expect(Math.round(boxes[0].width)).toBeGreaterThan(300);
+  // В настройках с боковым навигатором плитка уже прежних 548px, но
+  // описанию и меткам места хватает.
+  expect(Math.round(boxes[0].width)).toBeGreaterThan(250);
   expect(Math.round(boxes[0].width)).toBeLessThan(450);
 });
 

@@ -8,6 +8,7 @@ import { STRIP_CHIP } from './workspaceChrome';
 import { DEBUG } from '../icons/semantics';
 import { useDebugProbesStore } from '../../stores/useDebugProbesStore';
 import { openDebugProbes } from '../../utils/modelDebug';
+import { useInterfaceMode } from '../../hooks/useInterfaceMode';
 
 /**
  * Тонкая полоса под верхней строкой: **факт** «сейчас работает этот агент» и
@@ -32,10 +33,12 @@ export const WorkspaceRunStrip: React.FC<{
 }> = ({ isBusy, busyAgentName, activeChapterId }) => {
   const currentBook = useBookStore(state => state.currentBook);
   const notifications = useIssueNotifications(currentBook, activeChapterId);
+  const { showAi } = useInterfaceMode();
   // Пробы отладки живут в сессии и относятся к книге: чужая очередь на этой
   // полосе не показывается.
   const probeCount = useDebugProbesStore(
-    state => state.probes.filter(probe => probe.bookId === currentBook?.id).length
+    state =>
+      showAi ? state.probes.filter(probe => probe.bookId === currentBook?.id).length : 0
   );
 
   if (!isBusy && notifications.visible.length === 0 && probeCount === 0) return null;

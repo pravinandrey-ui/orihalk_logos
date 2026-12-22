@@ -12,7 +12,7 @@ import type { StoreApi } from 'zustand';
 import type { Book } from '../types/book';
 import type { ChapterAnalysis, ChapterRevisionOutcome, ChapterRunInfo } from '../types/analysis';
 import type { BookState } from './useBookStore';
-import { saveBookToStorage } from '../utils/storage';
+import { commitBook } from './commitBook';
 
 export interface ProvenanceActions {
   /** Сохранить оценку главы судьёй; прежняя уходит в `previousAnalysis`. */
@@ -35,8 +35,7 @@ export function createProvenanceActions(
           : ch
       );
       const updated: Book = { ...current, chapters, updatedAt: Date.now() };
-      saveBookToStorage(updated);
-      set({ currentBook: updated });
+      commitBook(set, get, updated, { skipBookList: true });
     },
 
     setRevisionOutcome: (chapterId, outcome) => {
@@ -48,8 +47,7 @@ export function createProvenanceActions(
         return { ...ch, run: { ...run, revision: outcome } };
       });
       const updated: Book = { ...current, chapters, updatedAt: Date.now() };
-      saveBookToStorage(updated);
-      set({ currentBook: updated });
+      commitBook(set, get, updated, { skipBookList: true });
     },
   };
 }

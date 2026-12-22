@@ -250,15 +250,11 @@ for (const viewport of VIEWPORTS) {
       expectedWidth
     );
 
-    const pill = await rectOf(page, 'format-rail-dock');
-    // Пилюля форматирования — единственный вход до `lg`; на широком экране её
-    // нет вовсе (там вертикальный рейл), поэтому проверка условная.
-    if (viewport.width < 1024) {
-      expect(pill, `на ${viewport.width}px пилюля форматирования должна быть видна`).not.toBeNull();
-    }
+    // Плавающей пилюли форматирования больше нет: инструменты наверху.
+    expect(await rectOf(page, 'format-rail-dock')).toBeNull();
 
     const tabBar = await rectOf(page, 'mobile-tab-bar');
-    const neighbours = [pill, tabBar].filter((rect): rect is Rect => rect !== null);
+    const neighbours = [tabBar].filter((rect): rect is Rect => rect !== null);
     for (const neighbour of neighbours) {
       expect(
         overlapArea(overlay, neighbour),

@@ -13,6 +13,8 @@ import { isClosedLine } from '../utils/finaleControl';
 import { isBriefStructureCreated } from '../utils/briefSeedStatus';
 import { hasBookFinale } from './workTypes';
 import { collectionProgress, resolveStories } from '../utils/storyStructure';
+import { sceneCount } from '../utils/chapterScenes';
+import { openReviewComments } from '../utils/reviewComments';
 
 /**
  * Разделы правой области рабочей зоны — **реестр**, а не разметка.
@@ -31,13 +33,15 @@ import { collectionProgress, resolveStories } from '../utils/storyStructure';
  * список.
  * Новый раздел = строка здесь + ветка отрисовки в `ContextPanel`.
  */
-export type ContextSectionId = 'brief' | 'style' | 'plan' | 'ideas' | 'finale';
+export type ContextSectionId = 'brief' | 'scenes' | 'style' | 'plan' | 'notes' | 'ideas' | 'finale';
 
 /** Порядок значков — порядок работы над главой. */
 export const CONTEXT_SECTION_IDS: ContextSectionId[] = [
   'brief',
+  'scenes',
   'style',
   'plan',
+  'notes',
   'ideas',
   'finale',
 ];
@@ -52,8 +56,10 @@ export interface ContextSectionMeta {
 
 const CONTEXT_SECTIONS: ContextSectionMeta[] = [
   { id: 'brief', label: 'Замысел', firstChapterOnly: true },
-  { id: 'style', label: 'Замечания и правки' },
+  { id: 'scenes', label: 'Сцены' },
+  { id: 'style', label: 'Заметки для ИИ' },
   { id: 'plan', label: 'План и ориентиры' },
+  { id: 'notes', label: 'Комментарии' },
   { id: 'ideas', label: 'Идеи для продолжения' },
   { id: 'finale', label: 'Арки и финал' },
 ];
@@ -140,6 +146,14 @@ export function buildSectionSnapshots(
         : undefined,
       fingerprint: book.creativeBrief?.raw ?? '',
     },
+    scenes: {
+      count: sceneCount(chapter.content || ''),
+      note: `${sceneCount(chapter.content || '')} сцен`,
+      fingerprint: [
+        sceneCount(chapter.content || ''),
+        ...(chapter.scenePovs ?? []),
+      ].join('|'),
+    },
     style: {
       count: marksAndNotes,
       note: rewritable > 0 ? `${rewritable} к ревизии` : undefined,
@@ -152,6 +166,16 @@ export function buildSectionSnapshots(
       count: planItems,
       note: planItems > 0 ? `${planItems} в плане` : undefined,
       fingerprint: plan,
+    },
+    notes: {
+      count: openReviewComments(chapter.reviewComments).length,
+      note:
+        openReviewComments(chapter.reviewComments).length > 0
+          ? `${openReviewComments(chapter.reviewComments).length} открытых`
+          : undefined,
+      fingerprint: (chapter.reviewComments ?? [])
+        .map(comment => `${comment.id}:${comment.status}:${comment.text}`)
+        .join('|'),
     },
     ideas: {
       count: ideas.length,
@@ -185,8 +209,24 @@ export function buildSectionSnapshots(
  * Правило «Замысла» живёт здесь, а не в разметке: после применения структуры
  * раздел уходит из полосы, а вход к нему остаётся в меню книги.
  */
-export function visibleContextSections(book: Book, chapter: Chapter): ContextSectionMeta[] {
+export interface VisibleContextOptions {
+  /** Показывать ИИ-разделы (замысел, правки, идеи, арки). */
+  showAi?: boolean;
+  /** Показывать раздел «Комментарии» (он переехал в панель «Заметки»). */
+  includeNotes?: boolean;
+}
+
+const AI_CONTEXT_SECTIONS = new Set<ContextSectionId>(['brief', 'style', 'ideas', 'finale']);
+
+export function visibleContextSections(
+  book: Book,
+  chapter: Chapter,
+  options: VisibleContextOptions = {}
+): ContextSectionMeta[] {
+  const { showAi = true, includeNotes = true } = options;
   return CONTEXT_SECTIONS.filter(section => {
+    if (!showAi && AI_CONTEXT_SECTIONS.has(section.id)) return false;
+    if (!includeNotes && section.id === 'notes') return false;
     if (section.firstChapterOnly && chapter.number !== 1) return false;
     if (section.id === 'brief') {
       const needed = !isBriefStructureCreated(book) || !isBriefComplete(book.creativeBrief);

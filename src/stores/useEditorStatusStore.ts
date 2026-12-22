@@ -1,27 +1,32 @@
 import { create } from 'zustand';
 
 /**
- * Транзиентный статус автосохранения активной главы.
+ * Транзиентные статусы автосохранения открытых редакторов.
  *
- * Живёт вне книги и вне хранилища: это состояние сессии, а не данные
- * произведения. Появилось потому, что индикатор сохранения переехал из шапки
- * редактора в строку действий (`ChapterIndicator`), а писать статус по-прежнему
- * может только редактор — единственное место, которое знает про debounce.
- *
- * Персиста нет намеренно: после перезагрузки нечего показывать, кроме «Сохранено».
+ * В обычном режиме редактор один, но в сравнении двух глав одновременно
+ * смонтированы два `ChapterEditor`: статус хранится по `chapterId`, чтобы
+ * «Сохранение…» одной главы не перекрашивало индикатор другой.
  */
 interface EditorStatusState {
-  /** Глава, к которой относится статус: чужая глава не подсвечивает индикатор. */
-  chapterId: string | null;
-  saveStatus: 'saved' | 'saving';
+  statuses: Record<string, 'saved' | 'saving'>;
   setSaveStatus: (chapterId: string, status: 'saved' | 'saving') => void;
   /** Новая глава в редакторе: статус начинается с «Сохранено». */
   reset: (chapterId: string) => void;
+  statusOf: (chapterId: string | null | undefined) => 'saved' | 'saving';
 }
 
-export const useEditorStatusStore = create<EditorStatusState>(set => ({
-  chapterId: null,
-  saveStatus: 'saved',
-  setSaveStatus: (chapterId, status) => set({ chapterId, saveStatus: status }),
-  reset: chapterId => set({ chapterId, saveStatus: 'saved' }),
+export const useEditorStatusStore = create<EditorStatusState>((set, get) => ({
+  statuses: {},
+  setSaveStatus: (chapterId, status) =>
+    set(state => ({
+      statuses: { ...state.statuses, [chapterId]: status },
+    })),
+  reset: chapterId =>
+    set(state => {
+      if (!(chapterId in state.statuses)) return state;
+      const statuses = { ...state.statuses };
+      delete statuses[chapterId];
+      return { statuses };
+    }),
+  statusOf: chapterId => (chapterId ? get().statuses[chapterId] ?? 'saved' : 'saved'),
 }));

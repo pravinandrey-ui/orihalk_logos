@@ -38,7 +38,7 @@ test('обложка: загрузка файла, текст поверх и м
   // Вход — с карточки книги в разделе «Книги». Обложка живёт в меню «⋯»:
   // редкие действия карточки собраны там (итерация 95), иконкой остались
   // только саммари и выгрузка.
-  await page.getByRole('navigation').getByRole('button', { name: 'Книги', exact: true }).click();
+  await page.getByTestId('app-tab-projects').click();
   await pickMenuItem(page, `project-more-${BOOK_ID}`, `project-cover-action-${BOOK_ID}`);
 
   const dialog = page.getByTestId('cover-dialog');
@@ -69,7 +69,7 @@ test('промпт обложки: шаблон и ИИ — два явных в
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedBook(page, BOOK);
   await gotoApp(page);
-  await page.getByRole('navigation').getByRole('button', { name: 'Книги', exact: true }).click();
+  await page.getByTestId('app-tab-projects').click();
   await pickMenuItem(page, `project-more-${BOOK_ID}`, `project-cover-action-${BOOK_ID}`);
 
   const dialog = page.getByTestId('cover-dialog');

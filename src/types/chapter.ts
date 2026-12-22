@@ -47,6 +47,12 @@ export interface VersionSnapshot {
    * Поле необязательное — миграции нет, у старых срезов источник неизвестен.
    */
   source?: 'manual' | 'ai' | 'revert';
+  /**
+   * Итог и план главы на момент среза. Нужны после разделения главы: старые
+   * поля остаются в истории, а не теряются вместе с разбиением текста.
+   */
+  summary?: string;
+  plan?: string;
 }
 
 export interface EntityChangeLog {
@@ -57,6 +63,20 @@ export interface EntityChangeLog {
   action: 'created' | 'updated' | 'status_changed';
   details: string;
   timestamp: number;
+}
+
+/** Предел вариантов одной сцены и длина одного варианта. */
+export const SCENE_VARIANT_LIMIT = 8;
+export const SCENE_VARIANT_TEXT_LIMIT = 50_000;
+
+/** Альтернативный вариант текста одной сцены (без разрывов `* * *`). */
+export interface SceneVariant {
+  id: string;
+  title: string;
+  text: string;
+  createdAt: number;
+  updatedAt?: number;
+  source?: 'manual' | 'ai';
 }
 
 /**
@@ -129,6 +149,19 @@ export interface ChapterAnalysisPayload {
   updatedAt: number;
 }
 
+/**
+ * Ручные связи одной сцены с элементами мира.
+ *
+ * Аддитивный слой поверх текста: если объект есть, он заменяет автоподсказки
+ * по упоминаниям для этой сцены; удаление/сброс возвращает автоподсказки.
+ * Проза при этом не переписывается.
+ */
+export interface SceneLink {
+  characterIds?: string[];
+  locationIds?: string[];
+  plotLineIds?: string[];
+}
+
 export interface Chapter {
   id: string;
   number: number;
@@ -150,6 +183,17 @@ export interface Chapter {
    * Нет поля — третье лицо, прежнее поведение. Промпт получает блок `[ТОЧКА ЗРЕНИЯ]`.
    */
   pov?: string;
+  /**
+   * Точка зрения отдельных сцен по порядку (`* * *` делит главу на сцены).
+   * Пустая строка — сцена наследует POV главы, а глава — книги. Поле
+   * аддитивное: у старых глав его нет, поведение прежнее.
+   */
+  scenePovs?: string[];
+  /**
+   * Ручные связи сцен с персонажами, локациями и сюжетными линиями (по порядку
+   * сцен). Нет записи или `undefined` — действуют автоподсказки из текста.
+   */
+  sceneLinks?: Array<SceneLink | undefined>;
   /**
    * Ветка нелинейного сюжета (`Book.branches`). Поля нет — основная линия.
    * Номера глав остаются проекцией графа (`utils/narrativeGraph.ts`), а не
@@ -180,6 +224,10 @@ export interface Chapter {
   wordCount: number;
   emotionalScore?: number;           // от -5 (трагедия/кризис) до +5 (триумф) для графика арки
   summary?: string;                  // Краткое саммари написанного в главе
+  /** Итог устарел после разделения главы: не используется в контексте до обновления. */
+  summaryStale?: boolean;
+  /** План устарел после разделения главы: не используется в контексте до обновления. */
+  planStale?: boolean;
   continuationSuggestions?: string[]; // Варианты и векторы продолжения для следующей главы
   /**
    * Идеи этой главы, переданные в работу следующей (подмножество
@@ -230,6 +278,8 @@ export interface Chapter {
   analysis?: ChapterAnalysis;
   /** Предыдущая оценка: «до/после ревизии» и тренд качества. */
   previousAnalysis?: ChapterAnalysis;
+  /** Альтернативные варианты сцен, выровненные по индексу сцены. До 8 на сцену. */
+  sceneVariants?: SceneVariant[][];
   /**
    * Метки «Хорошо/Плохо» и заметки автора к стилю этой главы. Пример, а не
    * правило: уходит в промпт ревизии и редактуры этой главы отдельным блоком

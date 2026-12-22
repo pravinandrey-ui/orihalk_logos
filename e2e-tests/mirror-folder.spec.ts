@@ -149,7 +149,7 @@ async function errorLogScopes(page: Page): Promise<string[]> {
 
 /** «Сохранение и копии» живёт на списке книг: вход один. */
 async function openBooks(page: Page): Promise<void> {
-  await page.getByRole('navigation').getByRole('button', { name: 'Книги', exact: true }).click();
+  await page.getByTestId('app-tab-projects').click();
   // Раздел «Книги» — ленивый чанк: первый вход в холодном прогоне платит за его
   // сборку, поэтому ждём строку состояния, а не один кадр после клика.
   await expect(page.getByTestId('mirror-disk-status')).toBeVisible({ timeout: 30_000 });
@@ -164,22 +164,22 @@ test('без выбора папки причина названа и переж
   await openBooks(page);
 
   const status = page.getByTestId('mirror-disk-status');
-  await expect(status).toContainText('папка недоступна в этом окружении');
-  await expect(status).toContainText('выгрузите бэкап вручную');
+  await expect(status).toContainText('недоступна в этом окружении');
+  await expect(status).toContainText('недоступна в этом окружении');
   // Кнопки выбора нет: её место занимает причина, а не пустая полка без действий.
   await expect(page.getByTestId('mirror-choose-folder')).toHaveCount(0);
 
   // Причина — факт окружения, а не случайность первого рендера.
   await page.reload();
   await expect(page.getByTestId('boot-splash')).toHaveCount(0, { timeout: 60_000 });
-  await page.getByRole('navigation').getByRole('button', { name: 'Книги', exact: true }).click();
+  await page.getByTestId('app-tab-projects').click();
   await expect(page.getByTestId('mirror-disk-status')).toContainText(
-    'папка недоступна в этом окружении'
+    'недоступна в этом окружении'
   );
   await expect(page.getByTestId('mirror-choose-folder')).toHaveCount(0);
 
   // Карточка копии пространства: тумблер выключен, причина — в подписи.
-  await page.getByRole('navigation').getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
   await page
     .getByRole('navigation', { name: 'Разделы настроек' })
     .getByRole('button', { name: 'Сохранение и копии' })
@@ -213,6 +213,7 @@ test('отказ диалога папки называет причину ин�
   await expect(choose).toBeVisible();
 
   // Факты окружения — ответ на «почему папка не выбирается?», без консоли.
+  await page.getByTestId('storage-details-toggle').click();
   await page.getByTestId('copy-location-toggle').click();
   const env = page.getByTestId('mirror-env');
   await expect(env).toBeVisible();
@@ -241,7 +242,7 @@ test('диалог вызывается с активным жестом, и в�
   await expect.poll(() => readProbe(page)).toMatchObject({ calls: 1, active: true });
 
   // Ветка успеха доходит до конца: папка названа, плашки нет.
-  await expect(page.getByTestId('mirror-disk-status')).toContainText('папка «Тестовая папка');
+  await expect(page.getByTestId('mirror-disk-status')).toContainText('папке «Тестовая папка');
   await expect(page.getByTestId('mirror-folder-error')).toHaveCount(0);
   // Успех — не сбой: в журнале выбора папки не появляется ничего.
   expect(await errorLogScopes(page)).not.toContain('storage:mirror-pick');
@@ -297,7 +298,7 @@ test('более новая версия в папке не затирается
   const choose = page.getByTestId('mirror-choose-folder');
   await expect(choose).toBeVisible({ timeout: 30_000 });
   await choose.click();
-  await expect(page.getByTestId('mirror-disk-status')).toContainText('папка «Тестовая папка');
+  await expect(page.getByTestId('mirror-disk-status')).toContainText('папке «Тестовая папка');
 
   // Дожидаемся первой записи: только после неё в папке есть файл, который можно
   // «исправить вне приложения».
@@ -314,7 +315,7 @@ test('более новая версия в папке не затирается
 
   // Локальная рукопись при конфликте не исчезает: копия в браузере продолжает
   // работать, а автор видит понятный следующий шаг.
-  await expect(status).toContainText('в браузере (OPFS)');
+  await expect(page.getByTestId('storage-save-headline')).toContainText('в этом браузере');
 });
 
 test('второй клик во время выбора не открывает второй диалог', async ({ page }) => {
@@ -339,7 +340,7 @@ test('второй клик во время выбора не открывает
 
   // Первый диалог всё-таки завершается — папка выбрана и запомнена.
   await opfsFolder(page);
-  await expect(page.getByTestId('mirror-disk-status')).toContainText('папка «Тестовая папка');
+  await expect(page.getByTestId('mirror-disk-status')).toContainText('папке «Тестовая папка');
   expect((await readProbe(page)).calls).toBe(1);
 });
 

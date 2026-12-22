@@ -4,7 +4,6 @@ import {
   ARROW_LEFT,
   ARROW_RIGHT,
   CLOSE,
-  COLLAPSE,
   COPY,
   EXTERNAL_CHAT,
   REFRESH,
@@ -43,7 +42,6 @@ export const EmbeddedChatPanel: React.FC = () => {
   const prompt = useEmbeddedChatStore(state => state.prompt);
   const expanded = useEmbeddedChatStore(state => state.expanded);
   const close = useEmbeddedChatStore(state => state.close);
-  const collapse = useEmbeddedChatStore(state => state.collapse);
   const expand = useEmbeddedChatStore(state => state.expand);
   const openChat = useEmbeddedChatStore(state => state.open);
   const openCustomChat = useEmbeddedChatStore(state => state.openCustom);
@@ -61,6 +59,9 @@ export const EmbeddedChatPanel: React.FC = () => {
   const [chatState, setChatState] = useState<DesktopChatState | null>(null);
   const [draftUrl, setDraftUrl] = useState<string | null>(null);
   const [width, setWidth] = useState(widthSetting);
+  const [viewportWidth, setViewportWidth] = useState(
+    () => (typeof window === 'undefined' ? 1920 : window.innerWidth)
+  );
   const bodyRef = useRef<HTMLDivElement>(null);
   const addressRef = useRef<HTMLInputElement>(null);
   const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
@@ -99,6 +100,19 @@ export const EmbeddedChatPanel: React.FC = () => {
     setWidth(widthSetting);
   }, [widthSetting]);
 
+  useEffect(() => {
+    const update = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
+
+  // Оставляем редактору минимум места: на узком окне ширина чата ужимается,
+  // даже если в настройке сохранена большая.
+  const effectiveWidth = Math.min(
+    width,
+    Math.max(CHAT_DOCK_MIN_WIDTH, viewportWidth - 340)
+  );
+
   // Черновик относится только к текущему чату: при переключении адрес снова
   // read-only (или берётся из состояния нового чата).
   useEffect(() => {
@@ -133,9 +147,9 @@ export const EmbeddedChatPanel: React.FC = () => {
   useEffect(() => {
     const root = document.documentElement;
     const active = Boolean(chatId && expanded && docked && !suppressed);
-    root.style.setProperty('--chat-dock-width', active ? `${width}px` : '0px');
+    root.style.setProperty('--chat-dock-width', active ? `${effectiveWidth}px` : '0px');
     return () => root.style.setProperty('--chat-dock-width', '0px');
-  }, [chatId, expanded, docked, suppressed, width]);
+  }, [chatId, expanded, docked, suppressed, effectiveWidth]);
 
   useEffect(() => {
     const element = bodyRef.current;
@@ -202,7 +216,7 @@ export const EmbeddedChatPanel: React.FC = () => {
   const onSplitterPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
-    dragRef.current = { startX: event.clientX, startWidth: width };
+    dragRef.current = { startX: event.clientX, startWidth: effectiveWidth };
   };
 
   const onSplitterPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -278,7 +292,7 @@ export const EmbeddedChatPanel: React.FC = () => {
           ? 'relative z-30 h-full shrink-0 border-l border-border'
           : 'fixed inset-0 z-[45] w-full'
       )}
-      style={docked ? { width } : undefined}
+      style={docked ? { width: effectiveWidth } : undefined}
       data-testid="embedded-chat-panel"
       role="dialog"
       aria-label={`Встроенный чат: ${chatName}`}
@@ -290,7 +304,7 @@ export const EmbeddedChatPanel: React.FC = () => {
           aria-label="Изменить ширину панели чата"
           aria-valuemin={CHAT_DOCK_MIN_WIDTH}
           aria-valuemax={CHAT_DOCK_MAX_WIDTH}
-          aria-valuenow={width}
+          aria-valuenow={effectiveWidth}
           tabIndex={0}
           className="w-1.5 shrink-0 cursor-col-resize touch-none bg-transparent transition-colors hover:bg-primary/25 focus:outline-none focus-visible:bg-primary/30"
           onPointerDown={onSplitterPointerDown}
@@ -364,17 +378,6 @@ export const EmbeddedChatPanel: React.FC = () => {
             onClick={() => useChatBrowserSettingsStore.getState().openSettings()}
           >
             <SETTINGS className="h-4 w-4" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-8 w-8 rounded-lg p-0"
-            title="Свернуть панель"
-            aria-label="Свернуть панель"
-            onClick={collapse}
-          >
-            <COLLAPSE className="h-4 w-4" />
           </Button>
           <Button
             type="button"

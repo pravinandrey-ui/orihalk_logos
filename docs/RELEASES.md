@@ -1,6 +1,6 @@
 # Установка, обновления и релизы
 
-Актуально на: версия 0.6.24 (нативная оболочка Electron, служба, PWA и веб-сборка).
+Актуально на: версия 0.6.25 (нативная оболочка Electron, служба, PWA и веб-сборка).
 
 Документ отвечает на четыре вопроса: **как поставить приложение**, **как оно
 обновляется**, **как выпускается релиз** и **что честно сказать про установку
@@ -42,7 +42,7 @@ API получает 404 — приложение считает, что нов�
 
 **Данные между адресами не переезжают сами.** Хранилище привязано к origin:
 `http://localhost:32103` и любой другой адрес — разные библиотеки книг. Перенос
-ручной: «Импорт и экспорт» → бэкап пространства → импорт на новом адресе. По той
+ручной: «Загрузить или сохранить» → бэкап пространства → импорт на новом адресе. По той
 же причине установленная копия живёт только на том адресе, где её поставили.
 
 ---
@@ -88,10 +88,11 @@ service worker'ом, а service worker существует лишь там, г�
 идёт тем же путём с третьим числом. Дата записи не может быть позже сегодняшней —
 это проверяет `data/__tests__/appReleases.test.ts`.
 
-1. **Описать релиз в данных.** `src/data/appReleases.ts` → запись в
-   `APP_RELEASES`: версия, номер итерации, дата (`YYYY-MM-DD`) и 2–5 пунктов без
-   воды. Это единственный источник правды: карточка «О приложении»,
-   `CHANGELOG.md` и тело GitHub Release собираются из него.
+1. **Описать релиз в данных.** `src/data/appReleaseHistory.ts` → запись в
+   `APP_RELEASES` и `src/data/appReleases.ts` → `CURRENT_RELEASE`: версия, номер
+   итерации, дата (`YYYY-MM-DD`) и 2–5 пунктов без воды. Это единственный
+   источник правды: карточка «О приложении», `CHANGELOG.md` и тело GitHub
+   Release собираются из него.
 2. **Подготовить версию.** `pnpm run release:prepare -- 0.6.10` — версия уезжает
    в `package.json`, `CHANGELOG.md` пересобирается. Двух мест достаточно:
    `APP_VERSION` и `package.json` (совпадение ловит
@@ -101,9 +102,12 @@ service worker'ом, а service worker существует лишь там, г�
    `pnpm run launcher:check` и один старт обёрткой (§[LAUNCHER.md](LAUNCHER.md)).
 4. **Поставить тег.** `git tag v0.6.10 && git push origin v0.6.10`. Тег запускает
    `.github/workflows/release.yml`:
-   - `verify` — гейт, без него ничего не публикуется;
-   - веб-архив `orichalc-logos-<версия>-web.zip` (версия из `package.json`);
-   - установщики Electron: AppImage/`.deb`, `.exe`, `.dmg`/`.zip`;
+   - `verify` — гейт: типы, lint, стражи, unit-тесты и аудит production-зависимостей;
+   - `e2e` — браузерные сценарии на том же коммите до сборки артефактов;
+   - веб-архив `orichalc-logos-<версия>-web.zip` (версия из `package.json`) вместе с
+     `LICENSE`, `NOTICE` и `THIRD_PARTY_NOTICES.md`;
+   - установщики Electron: AppImage/`.deb`, `.exe`, `.dmg`/`.zip` (внутри пакета —
+     те же правовые файлы);
    - черновик релиза со всеми артефактами, `SHA256SUMS` и исходниками.
 5. **Опубликовать.** Черновик релиза создаёт джоба `publish` командой
    `gh release create --draft` (`electron-builder` запускается с `--publish never`
@@ -174,7 +178,8 @@ Authenticode и Developer ID + notarization.
 
 | Что | Файл |
 |---|---|
-| версия и история релизов | `src/data/appReleases.ts` |
+| версия и текущий релиз | `src/data/appReleases.ts` |
+| полная история релизов | `src/data/appReleaseHistory.ts` |
 | `CHANGELOG.md` | генерируется локально (`pnpm run release:notes -- --changelog`), в git не входит |
 | локальный запуск (порты, сборка, служба) | `launcher/ports.json`, `launcher/orichalc.mjs`, `launcher/service.mjs` |
 | Electron-оболочка (main, сервер, установщики) | `desktop/`, `scripts/build-desktop.mjs`, `electron-builder.yml` |

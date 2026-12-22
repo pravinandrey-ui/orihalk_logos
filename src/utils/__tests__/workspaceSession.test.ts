@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_WORKSPACE_TAB,
+  patchWorkspaceSession,
   readWorkspaceSession,
   rememberWorkspaceSession,
   restoreTargetBook,
@@ -62,6 +63,32 @@ describe('readWorkspaceSession', () => {
   it('битая запись считается отсутствующей', () => {
     withSessionStorage();
     sessionStorage.setItem(STORAGE_KEYS.workspaceSession, 'не json');
+    expect(readWorkspaceSession()).toBeNull();
+  });
+
+  it('запоминает открытую пару глав и дописывает её, не теряя адрес', () => {
+    withSessionStorage();
+    rememberWorkspaceSession({ tab: 'workspace', bookId: 'book-1', chapterId: 'chapter-1' });
+
+    patchWorkspaceSession({
+      compareOpen: true,
+      compareChapterId: 'chapter-2',
+      compareBookId: 'book-1',
+    });
+
+    expect(readWorkspaceSession()).toEqual({
+      tab: 'workspace',
+      bookId: 'book-1',
+      chapterId: 'chapter-1',
+      compareOpen: true,
+      compareChapterId: 'chapter-2',
+      compareBookId: 'book-1',
+    });
+  });
+
+  it('patch без существующей сессии ничего не создаёт', () => {
+    withSessionStorage();
+    patchWorkspaceSession({ compareOpen: true, compareChapterId: 'chapter-2' });
     expect(readWorkspaceSession()).toBeNull();
   });
 

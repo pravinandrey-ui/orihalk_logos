@@ -9,7 +9,7 @@ import {
 import { ListChecks, Rocket, Sparkles, Wand2 } from 'lucide-react';
 import { Note, NoteList } from '../../ui/note';
 import { selectableCardClass } from '../../ui/selection';
-import { BookKind, GenerationStepId } from '../../../types/book';
+import { BookForm, BookKind, GenerationStepId } from '../../../types/book';
 import { LLMProvider } from '../../../types/api';
 import {
   BRIEF_COMPONENT_LABELS,
@@ -118,6 +118,8 @@ interface WizardStepLaunchProps {
   tokenEstimate: ChapterTokenEstimate;
   /** Тип произведения — для мини-карточки книги. */
   kind: BookKind;
+  /** Авторский тип — для подписи в мини-карточке. */
+  form?: BookForm;
   /** Идёт создание произведения — показываем прогресс-панель. */
   isCreating: boolean;
   /** Текущий подшаг создания (для прогресс-панели). */
@@ -185,6 +187,7 @@ export const WizardStepLaunch: FC<WizardStepLaunchProps> = ({
   generationChannel,
   tokenEstimate,
   kind,
+  form,
   isCreating,
   creatingSubstep,
   creatingNote,
@@ -528,6 +531,7 @@ export const WizardStepLaunch: FC<WizardStepLaunchProps> = ({
         >
           <WizardBookPreview
             kind={kind}
+            form={form}
             title={title}
             genres={styleGenres}
             targetChapterCount={targetChapterCount}

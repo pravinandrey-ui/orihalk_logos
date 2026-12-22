@@ -219,7 +219,7 @@ export const BibleCompactionDialog: React.FC<BibleCompactionDialogProps> = ({
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div className="rounded-xl border border-zinc-200/80 bg-zinc-50/60 p-3 dark:border-zinc-800 dark:bg-zinc-900/40">
               <div className="text-2xs uppercase tracking-wide text-muted-foreground">
-                Всего сущностей
+                Всего записей
               </div>
               <div className="text-lg font-bold text-zinc-800 dark:text-zinc-100">
                 {totalEntityCount}
@@ -237,8 +237,8 @@ export const BibleCompactionDialog: React.FC<BibleCompactionDialogProps> = ({
 
           <p className="text-2xs leading-snug text-muted-foreground">
             {channel === 'external'
-              ? 'Каждая сущность — отдельный промпт в чате: ответ вставляется вручную, «Применить и следующая» ведёт дальше. Ничего не удаляется: пропущенная сущность остаётся без изменений.'
-              : 'Каждая сущность — отдельный вызов ИИ, поэтому операция может занять время. Модалку можно закрыть: работа продолжится, а результат появится в Библии.'}
+              ? 'Каждая запись идёт отдельным запросом в чате: ответ вставляется вручную, «Применить и следующая» ведёт дальше. Ничего не удаляется — пропущенная запись остаётся как была.'
+              : 'Каждая запись обрабатывается отдельно, поэтому это может занять время. Окно можно закрыть: работа продолжится, а результат появится в «Мире».'}
           </p>
 
           {isCompacting && (

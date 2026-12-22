@@ -476,10 +476,10 @@ export const ApiStatsDialog: React.FC<ApiStatsDialogProps> = ({ open, onOpenChan
       title={
         <span className="flex items-center gap-2">
           <Zap className="w-5 h-5 text-warning fill-warning" />
-          <span>Статистика токенов</span>
+          <span>Расход ИИ</span>
         </span>
       }
-      description="Подробная статистика обращений к нейросетям: токены входа и ответа, кэш и экономия. Раскройте вызов, чтобы увидеть запрос, ответ и фазы"
+      description="Токены — это единицы, в которых поставщик ИИ считает объём запроса и ответа; деньги списывает ваш провайдер по своему тарифу. Здесь видно, сколько ушло на вход, ответ и кэш."
       headerActions={
         <>
           <Button

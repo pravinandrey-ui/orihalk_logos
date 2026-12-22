@@ -35,7 +35,6 @@ import {
   readBookBackup,
   readBackupAssets,
   readBooksBackup,
-  readBooksPayload,
 } from './backupRead';
 import { listAssets, queueAsset } from './storage/assetStore';
 import {
@@ -54,7 +53,8 @@ import { useBookStore } from '../stores/useBookStore';
 import { useLibraryStore } from '../stores/useLibraryStore';
 import { usePipelineStore } from '../stores/usePipelineStore';
 import { useSettingsStore, type NonSecretSettings } from '../stores/useSettingsStore';
-import { useThemeStore, type Theme } from '../stores/useThemeStore';
+import { useThemeStore } from '../stores/useThemeStore';
+import { isTheme, type Theme } from './theme';
 
 /**
  * Конверты и их разбор живут по своим швам (`backupFormats` / `backupRead`);
@@ -211,6 +211,8 @@ export interface WorkspaceBackup extends PromptTemplatesBackup, TransferExtras {
     chapters: number;
     assets: number;
     omitted: string[];
+    /** Книги из индекса, которые не удалось собрать: полный бэкап неполон. */
+    missingBooks?: Array<{ id: string; title: string }>;
   };
   agents: AgentsBackupPayload;
   pipelines: { pipelines: Pipeline[]; activePresetId: string };
@@ -353,6 +355,12 @@ export const NEVER_BACKUP: Record<string, string> = {
   updates:
     'настройки обновления (автопроверка, время проверки, отложенная версия) относятся к устройству, не к книге',
   uiDensity: 'плотность интерфейса — свойство экрана и устройства, не данные книги',
+  interfaceScale: 'масштаб интерфейса — предпочтение устройства, не данные книги',
+  interfaceComplexity: 'сложность интерфейса — предпочтение устройства, не данные книги',
+  workspaceSidebarCollapsed: 'свёрнутость левой панели — привычка устройства, не данные книги',
+  workspacePanelWidths: 'ширины панелей — привычка устройства, не данные книги',
+  syncState: 'идентификатор устройства и общие отпечатки синхронизации — бухгалтерия этого устройства',
+  syncSettings: 'выбор состава синхронизации — настройка устройства; сами книги едут файлами',
   storageMeta: 'служебный флаг хранилища (первый запуск на бэкенде)',
   errorLog: 'журнал ошибок живёт в текущей вкладке',
   workspaceSession:
@@ -405,7 +413,7 @@ function applyExtras(value: unknown): string[] {
 
   const preferences = extras.preferences;
   if (preferences && typeof preferences === 'object') {
-    if (preferences.theme === 'light' || preferences.theme === 'dark' || preferences.theme === 'depth') {
+    if (isTheme(preferences.theme)) {
       useThemeStore.getState().setTheme(preferences.theme);
     }
     if (typeof preferences.externalFavoriteChat === 'string') {
@@ -485,10 +493,16 @@ function referencedAssetIds(books: Book[]): Set<string> {
 }
 
 /** Собирает JSON полного бэкапа текущего рабочего пространства. */
-export async function exportWorkspaceJson(options: WorkspaceExportOptions = {}): Promise<string> {  // Полные журналы версий: в книге из записей у главы только «хвост» цепочки.
-  const stored = getBookList()
-    .map(meta => getBookById(meta.id))
-    .filter((book): book is Book => !!book);
+export async function exportWorkspaceJson(options: WorkspaceExportOptions = {}): Promise<string> {
+  // Полные журналы версий: в книге из записей у главы только «хвост» цепочки.
+  const metas = getBookList();
+  const unreadableBooks: Array<{ id: string; title: string }> = [];
+  const stored: Book[] = [];
+  for (const meta of metas) {
+    const book = getBookById(meta.id);
+    if (book) stored.push(book);
+    else unreadableBooks.push({ id: meta.id, title: meta.title || meta.id });
+  }
   const books = options.histories === false ? stored : await withBookHistories(stored);
   // Вложения едут вместе с книгами: иначе восстановленный бэкап показывал бы
   // битые `assetId` вместо обложек и иллюстраций.
@@ -499,6 +513,7 @@ export async function exportWorkspaceJson(options: WorkspaceExportOptions = {}):
   const omitted: string[] = [];
   if (options.histories === false) omitted.push('истории версий');
   if (missingAssets > 0) omitted.push(`недоступные вложения: ${missingAssets}`);
+  if (unreadableBooks.length > 0) omitted.push(`нечитаемые книги: ${unreadableBooks.length}`);
 
   const stats = useApiStatsStore.getState();
   const backup: WorkspaceBackup = {
@@ -521,6 +536,7 @@ export async function exportWorkspaceJson(options: WorkspaceExportOptions = {}):
       chapters: books.reduce((sum, book) => sum + book.chapters.length, 0),
       assets: assets.length,
       omitted,
+      ...(unreadableBooks.length > 0 ? { missingBooks: unreadableBooks } : {}),
     },
   };
 
@@ -786,29 +802,60 @@ export function importBooksJson(jsonStr: string, options: BooksImportOptions = {
   const existingIds = new Set(existing.map(meta => meta.id));
   // «Обновить» обязано заменять книгу и при совпадении по названию с другим id:
   // иначе сохранение под входящим id создавало бы второй экземпляр.
-  const existingByTitle = new Map(
-    existing.map(meta => [canonicalBookTitle(meta.title || ''), meta.id] as const)
-  );
+  const existingByTitle = new Map<string, string[]>();
+  for (const meta of existing) {
+    const key = canonicalBookTitle(meta.title || '');
+    const ids = existingByTitle.get(key) ?? [];
+    ids.push(meta.id);
+    existingByTitle.set(key, ids);
+  }
 
   let importedBooks = 0;
   let updatedBooks = 0;
+  const failures: string[] = [];
   /** исходный id из файла → id, под которым книга записана. */
   const idMap = new Map<string, string>();
-  for (const source of readBooksPayload(backup) ?? []) {
+  for (const source of backup.books) {
+    if (
+      !source ||
+      typeof source.id !== 'string' ||
+      typeof source.title !== 'string' ||
+      !hasValidChapters(source.chapters)
+    ) {
+      failures.push('книга без id, названия или глав');
+      continue;
+    }
     const sameId = existingIds.has(source.id);
-    const titleId = sameId ? undefined : existingByTitle.get(canonicalBookTitle(source.title));
+    const titleKey = canonicalBookTitle(source.title);
+    const titleIds = sameId ? [] : (existingByTitle.get(titleKey) ?? []);
+    const titleId = titleIds.length === 1 ? titleIds[0] : undefined;
+    if (update && titleIds.length > 1) {
+      failures.push(
+        `«${source.title}»: в библиотеке несколько книг с таким названием — обновление неоднозначно`
+      );
+      continue;
+    }
     if (update && (sameId || titleId)) {
       // Перезаписываем существующую запись: id остаётся её, содержимое — из файла.
       const targetId = sameId ? source.id : titleId!;
-      if (!saveBookToStorage(bookForUpdate({ ...source, id: targetId })).success) continue;
+      const saved = saveBookToStorage(bookForUpdate({ ...source, id: targetId }));
+      if (!saved.success) {
+        failures.push(`«${source.title}»: ${saved.error ?? 'не удалось записать'}`);
+        continue;
+      }
       updatedBooks += 1;
       idMap.set(source.id, targetId);
-      existingByTitle.set(canonicalBookTitle(source.title), targetId);
+      existingByTitle.set(titleKey, [targetId]);
       existingIds.add(targetId);
     } else {
       const book = cloneBookAsCopy(source);
-      if (!saveBookToStorage(book).success) continue;
+      const saved = saveBookToStorage(book);
+      if (!saved.success) {
+        failures.push(`«${source.title}»: ${saved.error ?? 'не удалось записать'}`);
+        continue;
+      }
       idMap.set(source.id, book.id);
+      existingIds.add(book.id);
       importedBooks += 1;
     }
   }
@@ -817,6 +864,7 @@ export function importBooksJson(jsonStr: string, options: BooksImportOptions = {
   const appliedExtras = applyExtras(backup);
   useBookStore.getState().refreshBookList();
 
+  const total = importedBooks + updatedBooks;
   const parts: string[] = [];
   if (importedBooks > 0) parts.push(countLabel(importedBooks, ['книга', 'книги', 'книг']));
   if (updatedBooks > 0) {
@@ -824,7 +872,15 @@ export function importBooksJson(jsonStr: string, options: BooksImportOptions = {
   }
   if (parts.length === 0) parts.push(countLabel(0, ['книга', 'книги', 'книг']));
   parts.push(...appliedExtras);
+  if (failures.length > 0) parts.push(`ошибки: ${failures.join('; ')}`);
 
+  if (total === 0 && failures.length > 0) {
+    return {
+      success: false,
+      error: `Книги не импортированы: ${failures.join('; ')}`,
+      summary: parts.join(', '),
+    };
+  }
   return { success: true, summary: parts.join(', ') };
 }
 

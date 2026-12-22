@@ -70,7 +70,6 @@ function userPrompt(fetchMock: { mock: { calls: unknown[][] } }, index: number):
 
 beforeEach(() => {
   stubWebStorage();
-  useSettingsStore.getState().setConnectionMode('browser');
   useSettingsStore.getState().updateProviderConfig('deepseek', { apiKey: 'test-key' });
   useSettingsStore.setState({ contextReuse: false, promptCaching: false });
   consumeQuotaFallback();

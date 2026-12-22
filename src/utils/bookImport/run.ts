@@ -37,6 +37,21 @@ import { collectSummaries, diffsFromResults } from './payload';
 
 const SCOPE = 'book-import';
 
+type ImportState = ReturnType<typeof useBookImportStore.getState>;
+
+/** Срез состояния, от которого зависит сборка внешнего промпта. */
+export type BookImportPromptState = Pick<
+  ImportState,
+  | 'channel'
+  | 'windows'
+  | 'results'
+  | 'meta'
+  | 'chapters'
+  | 'mode'
+  | 'manuscript'
+  | 'activeWindow'
+>;
+
 /** Флаг отмены: живёт вне React, сбрасывается в начале каждого прогона. */
 let cancelled = false;
 
@@ -88,8 +103,8 @@ export function currentModelLabel(): string | undefined {
 }
 
 /** Черновик книги для сборки промптов (книги ещё нет, но конфиг требует книгу). */
-function draftBook(): Book {
-  const { manuscript, chapters } = useBookImportStore.getState();
+function draftBook(state: BookImportPromptState = useBookImportStore.getState()): Book {
+  const { manuscript, chapters } = state;
   return buildDraftBook({
     title: manuscript?.suggestedTitle ?? 'Импортируемая книга',
     genre: '',
@@ -98,20 +113,22 @@ function draftBook(): Book {
 }
 
 /** Уже разобранные пачки. */
-function doneIndexes(): Set<number> {
-  return new Set(useBookImportStore.getState().results.map(result => result.index));
+function doneIndexes(state: BookImportPromptState = useBookImportStore.getState()): Set<number> {
+  return new Set(state.results.map(result => result.index));
 }
 
 /** Следующая неразобранная пачка. */
-export function pendingWindow(): ImportWindow | null {
-  const { windows } = useBookImportStore.getState();
-  const done = doneIndexes();
+export function pendingWindow(
+  state: BookImportPromptState = useBookImportStore.getState()
+): ImportWindow | null {
+  const { windows } = state;
+  const done = doneIndexes(state);
   return windows.find(window => !done.has(window.index)) ?? null;
 }
 
 /** Имена уже найденных сущностей: модель не должна создавать их заново. */
-function knownNames() {
-  const { results, chapters } = useBookImportStore.getState();
+function knownNames(state: BookImportPromptState = useBookImportStore.getState()) {
+  const { results, chapters } = state;
   const merged = mergeImportedDiffs(diffsFromResults(results), chapters.length);
   return {
     characters: merged.entities.characters.map(item => item.name),
@@ -122,25 +139,26 @@ function knownNames() {
 }
 
 /** Запрос аналитика для конкретной пачки (API и внешний чат — один сборщик). */
-function analystRequestFor(window: ImportWindow) {
-  const state = useBookImportStore.getState();
+function analystRequestFor(
+  window: ImportWindow,
+  state: BookImportPromptState = useBookImportStore.getState()
+) {
   return buildImportAnalystRequest({
-    draft: draftBook(),
+    draft: draftBook(state),
     title: state.manuscript?.suggestedTitle ?? '',
     genre: '',
     chapters: batchChapters(state.chapters, window.chapterNumbers, state.mode),
-    known: knownNames(),
+    known: knownNames(state),
   });
 }
 
 /** Запрос метаданных (после всех пачек). */
-function metaRequestFor() {
-  const state = useBookImportStore.getState();
+function metaRequestFor(state: BookImportPromptState = useBookImportStore.getState()) {
   const summaries = collectSummaries(state.results);
   const merged = mergeImportedDiffs(diffsFromResults(state.results), state.chapters.length);
   return {
     request: buildImportMetaRequest({
-      draft: draftBook(),
+      draft: draftBook(state),
       titleGuess: state.manuscript?.suggestedTitle ?? '',
       summaries,
       digest: buildEntityDigest(merged.entities),
@@ -166,12 +184,17 @@ function composeExternalPrompt(request: ImportAgentRequest): string {
  * Склейка системной и пользовательской частей живёт здесь, а не в компоненте:
  * внешний чат обязан получать ровно те же инструкции, что ушли бы в API.
  */
-export function externalPromptForStage(): ExternalPrompt | null {
-  const state = useBookImportStore.getState();
+export function externalPromptForStage(
+  state: BookImportPromptState = useBookImportStore.getState()
+): ExternalPrompt | null {
   if (state.channel !== 'external') return null;
-  const window = pendingWindow();
-  if (window) return { stage: 'window', text: composeExternalPrompt(analystRequestFor(window)) };
-  if (!state.meta) return { stage: 'meta', text: composeExternalPrompt(metaRequestFor().request) };
+  const window = pendingWindow(state);
+  if (window) {
+    return { stage: 'window', text: composeExternalPrompt(analystRequestFor(window, state)) };
+  }
+  if (!state.meta) {
+    return { stage: 'meta', text: composeExternalPrompt(metaRequestFor(state).request) };
+  }
   return null;
 }
 

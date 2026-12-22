@@ -1,5 +1,5 @@
 // icon-allow-file: один смысл «промпт/вопрос» в шапке диалога и на кнопке grill — осознанный повтор глифа
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { PROMPT } from '../icons/semantics';
 import { ModalShell } from '../ui/modal-shell';
 import { Button } from '../ui/button';
@@ -54,19 +54,22 @@ export const BriefDoctorDialog: React.FC<BriefDoctorDialogProps> = ({
   const [chatValue, setChatValue] = useState('');
   const [chatError, setChatError] = useState<string | null>(null);
   const [softNag, setSoftNag] = useState(false);
+  // Вопросы читаются в момент открытия: пересчёт `gaps` на каждом рендере
+  // мастера не должен затирать ответы автора.
+  const gapsRef = useRef(gaps);
+  gapsRef.current = gaps;
 
   useEffect(() => {
     if (!open) return;
     setIndex(0);
     setAnswers({});
     setValue('');
-    setQuestions(gaps);
+    setQuestions(gapsRef.current);
     setChatOpen(false);
     setChatValue('');
     setChatError(null);
     // Сброс — только при открытии: ответы модели не должны затираться
     // пересчётом `gaps` на каждом рендере мастера.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const current = questions[index];

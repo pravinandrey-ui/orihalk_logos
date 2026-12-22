@@ -31,7 +31,7 @@ export const ContinuityDrawer: React.FC<ContinuityDrawerProps> = ({
   onApplyRevision,
   isRevising,
 }) => {
-  const issues = result?.issues || [];
+  const issues = React.useMemo(() => result?.issues || [], [result]);
   const continuityLlm = useSettingsStore(state => state.continuityLlm);
   const continuityStructural = useSettingsStore(state => state.continuityStructural);
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -39,8 +39,7 @@ export const ContinuityDrawer: React.FC<ContinuityDrawerProps> = ({
   useEffect(() => {
     if (!open) return;
     setSelected(new Set(issues.map((_, i) => i)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, result]);
+  }, [open, result, issues]);
 
   if (!result) return null;
 

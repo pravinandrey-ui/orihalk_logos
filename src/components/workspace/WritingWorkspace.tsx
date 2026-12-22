@@ -5,11 +5,14 @@ import { useContinuousGeneration } from '../../hooks/useContinuousGeneration';
 import { consumeContinuousAutoStart } from '../../hooks/continuousRunMode';
 import { getString, setString } from '../../utils/localStore';
 import { STORAGE_KEYS } from '../../utils/storageKeys';
-import { stageRequiresContent } from '../../utils/pipelineResolve';
+import { isAssistantBook, stageRequiresContent } from '../../utils/pipelineResolve';
 import { toast } from 'sonner';
 import { Minimize2 } from 'lucide-react';
 import { useRunContext } from './useRunContext';
 import { useUiDensity } from '../../hooks/useUiDensity';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
+import type { EditorToolbarActions } from './FormatRail';
+import { EDITOR_TOPBAR_MEDIA_QUERY } from './workspaceChrome';
 import { useProposals } from './useProposals';
 import { useWriterRun } from './useWriterRun';
 import { useAgentRuns } from './useAgentRuns';
@@ -30,7 +33,6 @@ import { EditorDraftBanner } from './EditorDraftBanner';
 import { RunSurfaces } from './RunSurfaces';
 import { ChapterMetaChatDialog } from './ChapterMetaChatDialog';
 import { BookIssuesDialog } from '../analytics/BookIssuesDialog';
-import { NarrativeGraphDialog } from './narrative/NarrativeGraphDialog';
 import { ChapterIllustrationsDialog } from './ChapterIllustrationsDialog';
 import { TextProposalState, WriterChannelBridge } from './workspaceTypes';
 import { useRunTitleBadge } from '../../hooks/useRunTitleBadge';
@@ -39,9 +41,14 @@ import { describeRunPause } from '../../utils/runTitle';
 import { getRunPrefs } from '../../utils/uiPrefs';
 import { isQuietNow } from '../../utils/runNotifications';
 import { sendRunNotification } from '../../utils/runBrowserNotify';
+import { useInterfaceMode } from '../../hooks/useInterfaceMode';
+import { emitAppCommand } from '../../utils/commandBus';
+import { patchWorkspaceSession, readWorkspaceSession } from '../../utils/workspaceSession';
 
 interface WritingWorkspaceProps {
   onOpenApiSettings: () => void;
+  /** Перейти в библиотеку произведений из пустой рабочей зоны. */
+  onOpenLibrary?: () => void;
   /** Открыть журнал вызовов из живого оверлея. */
   onOpenApiStats?: () => void;
   zenMode: boolean;
@@ -65,6 +72,7 @@ interface WritingWorkspaceProps {
 const WritingWorkspaceComponent: React.FC<WritingWorkspaceProps> = ({
   onOpenApiSettings,
   onOpenApiStats,
+  onOpenLibrary,
   zenMode,
   onToggleZen,
   openStyleSignal = 0,
@@ -72,13 +80,119 @@ const WritingWorkspaceComponent: React.FC<WritingWorkspaceProps> = ({
   const currentBook = useBookStore(state => state.currentBook);
   const activeChapterId = useBookStore(state => state.activeChapterId);
 
+  // Пара глав переживает F5: в той же вкладке автор возвращается к сравнению.
+  const initialCompareSession = useRef(readWorkspaceSession()).current;
+  const [compareOpen, setCompareOpen] = useState(
+    () => initialCompareSession?.compareOpen === true
+  );
+  const [secondaryChapterId, setSecondaryChapterId] = useState<string | null>(() =>
+    initialCompareSession?.compareOpen ? initialCompareSession.compareChapterId ?? null : null
+  );
+  const compareBookIdRef = useRef<string | null>(
+    initialCompareSession?.compareOpen ? initialCompareSession.compareBookId ?? null : null
+  );
+  const secondaryChapter = currentBook?.chapters.find(ch => ch.id === secondaryChapterId);
+
+  // Если вторую главу удалили или открыли другую книгу — подставляем другую
+  // главу или закрываем режим, чтобы не держать пустую/чужую колонку.
+  useEffect(() => {
+    if (!compareOpen) return;
+    // Книга из сессии ещё восстанавливается: не закрываем режим раньше времени.
+    if (!currentBook) return;
+    if (compareBookIdRef.current && compareBookIdRef.current !== currentBook.id) {
+      compareBookIdRef.current = null;
+      setCompareOpen(false);
+      setSecondaryChapterId(null);
+      return;
+    }
+    compareBookIdRef.current = currentBook.id;
+    const chapters = currentBook.chapters;
+    const valid =
+      secondaryChapterId &&
+      secondaryChapterId !== activeChapterId &&
+      chapters.some(chapter => chapter.id === secondaryChapterId);
+    if (valid) return;
+    const fallback = chapters.find(chapter => chapter.id !== activeChapterId)?.id ?? null;
+    if (fallback !== secondaryChapterId) setSecondaryChapterId(fallback);
+  }, [compareOpen, currentBook, activeChapterId, secondaryChapterId]);
+
+  useEffect(() => {
+    patchWorkspaceSession({
+      compareOpen,
+      compareChapterId: compareOpen ? secondaryChapterId : null,
+      compareBookId: compareOpen ? compareBookIdRef.current ?? currentBook?.id ?? null : null,
+    });
+  }, [compareOpen, secondaryChapterId, currentBook?.id]);
+
+  const toggleCompare = () => {
+    if (compareOpen) {
+      compareBookIdRef.current = null;
+      setCompareOpen(false);
+      return;
+    }
+    compareBookIdRef.current = currentBook?.id ?? null;
+    const chapters = currentBook?.chapters ?? [];
+    const preferred =
+      secondaryChapterId &&
+      secondaryChapterId !== activeChapterId &&
+      chapters.some(chapter => chapter.id === secondaryChapterId)
+        ? secondaryChapterId
+        : null;
+    setSecondaryChapterId(
+      preferred ?? chapters.find(chapter => chapter.id !== activeChapterId)?.id ?? null
+    );
+    setCompareOpen(true);
+  };
+
+  const swapChapters = () => {
+    if (!activeChapterId || !secondaryChapterId) return;
+    const nextPrimary = secondaryChapterId;
+    const nextSecondary = activeChapterId;
+    useBookStore.getState().setActiveChapter(nextPrimary);
+    setSecondaryChapterId(nextSecondary);
+  };
+
+  const selectPrimaryChapter = (chapterId: string) => {
+    if (!currentBook || chapterId === activeChapterId) return;
+    const previous = activeChapterId;
+    if (chapterId === secondaryChapterId && previous) setSecondaryChapterId(previous);
+    useBookStore.getState().setActiveChapter(chapterId);
+  };
+
+  const selectSecondaryChapter = (chapterId: string) => {
+    if (chapterId === activeChapterId) {
+      if (secondaryChapterId) swapChapters();
+      return;
+    }
+    setSecondaryChapterId(chapterId);
+  };
+
   const activeChapter = currentBook
     ? currentBook.chapters.find(ch => ch.id === activeChapterId) || currentBook.chapters[0]
     : undefined;
+  const { showAi } = useInterfaceMode();
 
   // Плотность устройства: на телефоне во время прогона верх рабочей зоны
   // компактный. Порог ширины здесь не проверяется — это слот, а не медиа-запрос.
   const { isCompact } = useUiDensity();
+  const wideForEditorToolbar = useMediaQuery(EDITOR_TOPBAR_MEDIA_QUERY);
+  const editorActionsRef = useRef<EditorToolbarActions | null>(null);
+  // Инструменты правки переезжают в верхнюю строку только когда сама колонка
+  // редактора достаточно широка: открытая левая панель, заметки или чат не
+  // должны сжимать строку действий до наложений.
+  const workspaceRootRef = useRef<HTMLDivElement | null>(null);
+  const [workspaceWidth, setWorkspaceWidth] = useState(0);
+  useEffect(() => {
+    const element = workspaceRootRef.current;
+    if (!element) return;
+    const measure = () => setWorkspaceWidth(element.getBoundingClientRect().width);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const toolbarInTopRow =
+    wideForEditorToolbar && !zenMode && (workspaceWidth === 0 || workspaceWidth >= 1100);
   /**
    * Мост «прогон → предложение текста»: `useProposals` создаётся ниже, а
    * прогон должен показать ответ ревизии, который нельзя применить молча.
@@ -238,12 +352,6 @@ const WritingWorkspaceComponent: React.FC<WritingWorkspaceProps> = ({
    */
   const [isIssuesOpen, setIsIssuesOpen] = useState(false);
   /**
-   * «Граф сюжета»: пункт меню «…» открывает диалог, который живёт здесь, а не в
-   * правой панели. Панель сворачивается и в узком окне уезжает в лист — вход в
-   * нелинейность не должен исчезать вместе с ней.
-   */
-  const [isNarrativeOpen, setIsNarrativeOpen] = useState(false);
-  /**
    * «Иллюстрации главы»: пункт меню «…». Раньше это был раздел правой полосы —
    * редкое книжное действие не заслуживает колонки 288px.
    */
@@ -251,13 +359,16 @@ const WritingWorkspaceComponent: React.FC<WritingWorkspaceProps> = ({
   const [showOnboarding, setShowOnboarding] = useState(
     () => getString(STORAGE_KEYS.workspaceOnboarded) !== '1'
   );
+  // Контур «Я пишу сам»: автор пришёл писать, а не настраивать ИИ. Не просим
+  // ключ тостом и не показываем подсказку про этапы, которых нет в книге.
+  const assistantMode = showAi && isAssistantBook(currentBook);
 
+  const startContinuous = continuous.start;
   useEffect(() => {
-    if (currentBook && consumeContinuousAutoStart()) {
-      continuous.start();
+    if (useBookStore.getState().currentBook && consumeContinuousAutoStart()) {
+      startContinuous();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentBook?.id]);
+  }, [currentBook?.id, startContinuous]);
 
   /**
    * Паузы прогона (внешний этап, паспорт главы, финал) открывают свои диалоги
@@ -272,18 +383,26 @@ const WritingWorkspaceComponent: React.FC<WritingWorkspaceProps> = ({
     onPlanFinale: () => outline.openFinale('mode', true),
   });
 
-  // Ненавязчивый тост об отсутствии ключа вместо постоянного баннера.
+  // Ненавязчивый тост об отсутствии ключа вместо постоянного баннера. В
+  // контуре «Я пишу сам» ИИ не обязателен, поэтому не просим ключ на входе:
+  // тост появится, только если автор откроет книгу с ИИ-этапами.
   useEffect(() => {
-    if (ctx.hasKey) return;
+    if (!currentBook?.id || !showAi || assistantMode || ctx.hasKey) return;
     if (getString(STORAGE_KEYS.apiKeyToastShown, 'session') === '1') return;
     setString(STORAGE_KEYS.apiKeyToastShown, '1', 'session');
     toast(`Ключ API для ${ctx.primary.provider.toUpperCase()} не задан`, {
-      description: 'ИИ-агенты станут доступны после ввода ключа в настройках профиля.',
+      description: 'ИИ-помощники станут доступны после ввода ключа в «Настройках» → «Подключение».',
       action: { label: 'Ввести ключ', onClick: () => onOpenApiSettings() },
-      duration: 8000,
+      duration: 6000,
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ctx.hasKey, ctx.primary.provider]);
+  }, [
+    showAi,
+    assistantMode,
+    ctx.hasKey,
+    ctx.primary.provider,
+    currentBook?.id,
+    onOpenApiSettings,
+  ]);
 
   /**
    * Два входа — хоткей `Cmd/Ctrl+Enter` и шина команд — живут в своём хуке:
@@ -320,18 +439,47 @@ const WritingWorkspaceComponent: React.FC<WritingWorkspaceProps> = ({
    * одному этапу за рендер: так каждый обработчик видит уже обновлённую книгу
    * (индекс двигает сам обработчик через `continueStepRef`).
    */
+  const continueIndex = pipeline.continueIndex;
+  const setContinueIndex = pipeline.setContinueIndex;
+  const continueStepRef = pipeline.continueStepRef;
   useEffect(() => {
-    if (pipeline.continueIndex === null) return;
-    const index = pipeline.continueIndex;
-    pipeline.setContinueIndex(null);
-    pipeline.continueStepRef.current?.(index);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pipeline.continueIndex]);
+    if (continueIndex === null) return;
+    setContinueIndex(null);
+    continueStepRef.current?.(continueIndex);
+  }, [continueIndex, setContinueIndex, continueStepRef]);
 
   if (!currentBook) {
     return (
-      <div className="flex flex-1 items-center justify-center p-16 text-center text-sm text-muted-foreground">
-        Выберите книгу в менеджере проектов, чтобы начать работу.
+      <div
+        data-testid="workspace-no-book"
+        className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center"
+      >
+        <p className="text-base font-semibold text-zinc-800 dark:text-zinc-100">
+          Начните писать прямо здесь
+        </p>
+        <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
+          Укажите название и тип — первая глава появится сразу. Мастер настройки доступен
+          в том же окне, если захотите задать детали заранее.
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <button
+            type="button"
+            data-testid="workspace-quick-start"
+            onClick={() => emitAppCommand({ type: 'open-new-book' })}
+            className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+          >
+            Создать книгу
+          </button>
+          {onOpenLibrary && (
+            <button
+              type="button"
+              onClick={onOpenLibrary}
+              className="rounded-xl border border-zinc-200 px-4 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-800 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+            >
+              Открыть библиотеку
+            </button>
+          )}
+        </div>
       </div>
     );
   }
@@ -342,7 +490,10 @@ const WritingWorkspaceComponent: React.FC<WritingWorkspaceProps> = ({
   };
 
   return (
-    <div className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white dark:bg-zinc-950">
+    <div
+      ref={workspaceRootRef}
+      className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white dark:bg-zinc-950"
+    >
       {/* Плавающая кнопка выхода из режима фокусировки */}
       {zenMode && (
         <button
@@ -367,7 +518,9 @@ const WritingWorkspaceComponent: React.FC<WritingWorkspaceProps> = ({
             pipeline.runCurrentStage(currentStage, pipelineView.sessionChannel)
           }
           onOpenBookScenario={() => outline.setIsScenarioOpen(true)}
-          onOpenNarrativeGraph={() => setIsNarrativeOpen(true)}
+          onOpenNarrativeGraph={() => {
+            emitAppCommand({ type: 'open-bible', tab: 'movement', storyView: 'graph' });
+          }}
           onOpenIllustrations={() => setIsIllustrationsOpen(true)}
           onRunCustomAgent={agents.handleRunCustomAgent}
           onOpenStyleSelector={() => setIsStyleOpen(true)}
@@ -379,6 +532,10 @@ const WritingWorkspaceComponent: React.FC<WritingWorkspaceProps> = ({
           hasContent={!!activeChapter?.content?.trim()}
           hasPlan={!!activeChapter?.plan?.trim()}
           compactDuringRun={isCompact && continuous.isRunning}
+          compareOpen={compareOpen}
+          onToggleCompare={toggleCompare}
+          editorActionsRef={editorActionsRef}
+          showEditorToolbar={toolbarInTopRow && !compareOpen}
         />
       )}
 
@@ -408,13 +565,27 @@ const WritingWorkspaceComponent: React.FC<WritingWorkspaceProps> = ({
           onDismiss={dismissOnboarding}
           hasKey={ctx.hasKey}
           onOpenApiSettings={onOpenApiSettings}
+          assistantMode={!showAi || assistantMode}
+          aiAvailable={showAi}
         />
       )}
 
       <WorkspaceBody
         activeChapter={activeChapter}
+        secondaryChapter={secondaryChapter}
+        compareOpen={compareOpen}
+        chapters={currentBook.chapters}
         zenMode={zenMode}
         onOpenApiStats={onOpenApiStats}
+        onCreateChapter={() => {
+          useBookStore.getState().addChapter();
+        }}
+        onSelectPrimary={selectPrimaryChapter}
+        onSelectSecondary={selectSecondaryChapter}
+        onSwapChapters={swapChapters}
+        onCloseCompare={() => setCompareOpen(false)}
+        editorActionsRef={editorActionsRef}
+        toolbarInBar={toolbarInTopRow && !compareOpen}
       />
 
       {/* Один прогон — три входа: полоса снизу, окно и капсула HUD в фокусе.
@@ -473,10 +644,6 @@ const WritingWorkspaceComponent: React.FC<WritingWorkspaceProps> = ({
         onOpenChange={setIsIssuesOpen}
         book={currentBook}
       />
-
-      {/* «Граф сюжета» — единственный вход в нелинейность. Экземпляр один:
-          пункт меню «…» только переключает `open`. */}
-      <NarrativeGraphDialog open={isNarrativeOpen} onOpenChange={setIsNarrativeOpen} />
 
       {/* «Иллюстрации главы» — тем же путём, что «Граф сюжета»: вход в меню «…»,
           экземпляр один. */}

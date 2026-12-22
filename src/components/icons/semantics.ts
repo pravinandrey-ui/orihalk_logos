@@ -22,6 +22,7 @@ import {
   Archive,
   BarChart3,
   BookMarked,
+  CalendarDays,
   BookOpen,
   Bot,
   Braces,
@@ -31,6 +32,7 @@ import {
   FileSearch,
   FileText,
   Flag,
+  Flame,
   FlaskConical,
   FolderKanban,
   GitBranch,
@@ -53,6 +55,7 @@ import {
   Sparkles,
   Sprout,
   Star,
+  Target,
   ThumbsDown,
   Trash2,
   Upload,
@@ -156,6 +159,13 @@ export const ILLUSTRATION = Images;
  */
 export const DEBUG = FlaskConical;
 
+/** Календарь дней и целей (меню профиля, окно прогресса). */
+export const CALENDAR = CalendarDays;
+/** Цель книги и публикационный фрагмент. */
+export const GOAL = Target;
+/** Серия дней подряд с приростом. */
+export const STREAK = Flame;
+
 /** Тот же реестр картой — для стража уникальности. */
 export const ICON_SEMANTICS: Record<string, LucideIcon> = {
   AI_GENERATE,
@@ -199,6 +209,9 @@ export const ICON_SEMANTICS: Record<string, LucideIcon> = {
   REMOVE,
   CLOSE,
   ILLUSTRATION,
+  CALENDAR,
+  GOAL,
+  STREAK,
   DEBUG,
 };
 

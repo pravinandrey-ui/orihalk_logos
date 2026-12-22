@@ -29,7 +29,7 @@ test('сбой проверки соединения раскрывает при
   await seedBook(page, BOOK);
   await gotoApp(page);
 
-  await page.getByRole('navigation').getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
   // Вход в диалог API живёт в разделе «Подключение»: страница показывает один
   // раздел за раз, поэтому без этого клика кнопки на экране просто нет.
   await page.getByTestId('settings-nav-service').click();
@@ -62,7 +62,7 @@ test('адрес без схемы ловится до сети и подска�
   await seedBook(page, BOOK);
   await gotoApp(page);
 
-  await page.getByRole('navigation').getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
   await page.getByTestId('settings-nav-service').click();
   await page.getByTestId('settings-open-api').click();
   await page.getByTestId('provider-tab-local').click();

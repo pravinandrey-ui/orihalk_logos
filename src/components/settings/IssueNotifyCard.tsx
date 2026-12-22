@@ -63,7 +63,7 @@ export const IssueNotifyCard: React.FC = () => {
           </label>
         ) : (
         <p className="rounded-xl bg-zinc-50 px-3 py-4 text-center text-2xs text-muted-foreground dark:bg-zinc-800/40">
-            Книга не открыта: выберите её в «Проектах», чтобы настроить уведомления.
+            Книга не открыта: выберите её в «Книгах», чтобы настроить уведомления.
           </p>
         )}
       </div>

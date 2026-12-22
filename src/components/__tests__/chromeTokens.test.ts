@@ -80,8 +80,8 @@ describe('токены рабочей зоны', () => {
     expect(px(workspace.WORKSPACE_BOTTOM_ROW, 'h')).toBe(44);
   });
 
-  it('обе колонки-панели одной ширины — 288px, рейл — 56px', () => {
-    expect(px(workspace.PANEL_COLUMN, 'w')).toBe(288);
+  it('обе колонки-панели одной ширины — 256px, рейл — 56px', () => {
+    expect(px(workspace.PANEL_COLUMN, 'w')).toBe(256);
     expect(px(workspace.PANEL_RAIL, 'w')).toBe(56);
   });
 

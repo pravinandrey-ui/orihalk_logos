@@ -2,7 +2,8 @@ import { Bot, Hand, PenLine, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { WizardTile } from './WizardTile';
 import { WizardOptionSegments } from './WizardOptionSegments';
-import { WIZARD_MODES, type WizardMode } from './wizardMode';
+import { availableWizardModes, type WizardMode } from './wizardMode';
+import { useInterfaceMode } from '../../../hooks/useInterfaceMode';
 
 const MODE_ICONS: Record<WizardMode, LucideIcon> = {
   ai: Bot,
@@ -11,7 +12,7 @@ const MODE_ICONS: Record<WizardMode, LucideIcon> = {
 };
 
 /**
- * Плитка режима работы: «Я пишу сам» / «Мне помогают» / «ИИ пишет».
+ * Плитка режима работы: «Я пишу сам» / «Мне помогает ИИ» / «ИИ пишет».
  *
  * Три равных сегмента вместо вертикального списка из трёх карточек: список был
  * вдвое выше соседней плитки «Тип произведения», и строка сетки выглядела
@@ -30,7 +31,29 @@ export function WizardModeTile({
   onChange: (mode: WizardMode) => void;
   span?: 1 | 2;
 }) {
-  const active = WIZARD_MODES.find(item => item.id === mode);
+  const { showAi } = useInterfaceMode();
+  const modes = availableWizardModes(showAi);
+  const active = modes.find(item => item.id === mode) ?? modes[0];
+
+  // Без ИИ не предлагаем режимы помощников вообще: одна спокойная подпись
+  // вместо трёх сегментов, из которых два вели бы к несуществующему прогону.
+  if (!showAi) {
+    return (
+      <WizardTile
+        icon={Hand}
+        title="Режим работы"
+        summary="Я пишу сам"
+        span={span}
+        collapsible={false}
+        testId="wizard-tile-mode"
+      >
+        <p className="text-2xs leading-snug text-muted-foreground">
+          Я пишу сам — помощники не подключены.
+        </p>
+      </WizardTile>
+    );
+  }
+
   return (
     <WizardTile
       icon={Hand}
@@ -60,7 +83,7 @@ export function WizardModeTile({
             </>
           ) : undefined
         }
-        options={WIZARD_MODES.map(item => ({
+        options={modes.map(item => ({
           id: item.id,
           label: item.label,
           icon: MODE_ICONS[item.id],

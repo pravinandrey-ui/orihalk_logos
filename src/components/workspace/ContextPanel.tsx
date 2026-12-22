@@ -21,6 +21,7 @@ import { hasBookFinale } from '../../data/workTypes';
 import { ContextBridgeSection } from './context/ContextBridgeSection';
 import { ContextStyleSection } from './context/ContextStyleSection';
 import { ContextIdeasSection } from './context/ContextIdeasSection';
+import { SceneListSection } from './context/SceneListSection';
 import { ChapterContextRail } from './context/ChapterContextRail';
 import { ContextSectionHeading } from './context/ContextSectionHeading';
 import { visibleContextSections, type ContextSectionId } from '../../data/contextSections';
@@ -29,6 +30,7 @@ import { EmptyRow } from '../ui/empty-row';
 import { launchMetaChannel } from '../../utils/launchChannel';
 import { useManualChannelStore } from '../../stores/useManualChannelStore';
 import { CLOSE, EXTERNAL_CHAT, PANEL_RIGHT, QUOTE } from '../icons/semantics';
+import { useInterfaceMode } from '../../hooks/useInterfaceMode';
 
 interface ContextPanelProps {
   /** Открыть диалог финализации книги (раздел «Арки и финал»). */
@@ -128,8 +130,7 @@ const ContextPanelComponent: React.FC<ContextPanelProps> = ({
   const suggestions = activeChapter?.continuationSuggestions;
   const authorIdeas = activeChapter?.authorIdeas;
   const ideas = useMemo(
-    () => (activeChapter ? ideaSourcesOf(activeChapter) : []),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    () => ideaSourcesOf({ continuationSuggestions: suggestions, authorIdeas }),
     [suggestions, authorIdeas]
   );
   const inWork = useMemo(
@@ -143,9 +144,13 @@ const ContextPanelComponent: React.FC<ContextPanelProps> = ({
     [prevChapter?.ideasInWork]
   );
 
+  const { showAi } = useInterfaceMode();
   const sections = useMemo(
-    () => (currentBook && activeChapter ? visibleContextSections(currentBook, activeChapter) : []),
-    [currentBook, activeChapter]
+    () =>
+      currentBook && activeChapter
+        ? visibleContextSections(currentBook, activeChapter, { showAi, includeNotes: false })
+        : [],
+    [currentBook, activeChapter, showAi]
   );
 
   // Счётчики изменений считаются по снимкам разделов; открытый раздел сразу
@@ -165,8 +170,7 @@ const ContextPanelComponent: React.FC<ContextPanelProps> = ({
   // При смене главы или подборки идей считаем выбранными все идеи.
   useEffect(() => {
     setSelectedIdeas(new Set(ideas.map(idea => ideaKey(idea.text))));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeChapter?.id, suggestions, authorIdeas]);
+  }, [activeChapter?.id, ideas]);
 
   // Раздел, которого у главы больше нет (замысел ушёл после применения
   // структуры), не остаётся «активным невидимым». Пока книга перезагружается
@@ -196,7 +200,10 @@ const ContextPanelComponent: React.FC<ContextPanelProps> = ({
   };
 
   const hasPrevBridge =
-    !!prevChapter && (!!prevChapter.summary || (prevChapter.continuationSuggestions?.length || 0) > 0);
+    !!prevChapter &&
+    ((!!prevChapter.summary && !prevChapter.summaryStale) ||
+      (prevChapter.continuationSuggestions?.length || 0) > 0 ||
+      !!prevChapter.summaryStale);
 
   const metaChatEnabled =
     !!activeChapter.content?.trim() &&
@@ -228,6 +235,8 @@ const ContextPanelComponent: React.FC<ContextPanelProps> = ({
         ) : (
           <CreativeBriefCard />
         );
+      case 'scenes':
+        return <SceneListSection book={currentBook} chapter={activeChapter} />;
       case 'style':
         return <ContextStyleSection book={currentBook} chapter={activeChapter} />;
       case 'plan':
@@ -245,6 +254,14 @@ const ContextPanelComponent: React.FC<ContextPanelProps> = ({
                   <QUOTE className="h-3.5 w-3.5 shrink-0" />
                   Итог главы {activeChapter.number}
                 </h3>
+                {activeChapter.summaryStale && (
+                  <p
+                    data-testid="chapter-summary-stale"
+                    className="rounded-lg border border-warning/30 bg-warning/10 p-2.5 text-2xs leading-relaxed text-warning"
+                  >
+                    Итог устарел после разделения главы — обновите его, чтобы он снова попадал в контекст.
+                  </p>
+                )}
                 <p className="break-words rounded-xl bg-zinc-50 p-3 text-xs italic leading-relaxed text-zinc-600 [overflow-wrap:anywhere] dark:bg-zinc-800/40 dark:text-zinc-300">
                   {normalizeMetaText(activeChapter.summary)}
                 </p>

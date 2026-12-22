@@ -30,9 +30,11 @@ test('футер настроек API виден всегда, а секции �
   await seedBook(page, BOOK);
   await gotoApp(page);
 
-  // Вход только через меню книги и настроек: «Ключи и модели API».
-  await page.getByRole('button', { name: 'Меню книги и настроек' }).click();
-  await page.getByRole('menuitem', { name: /Ключи и модели API/ }).click();
+  // Вход — через «Настройки → Подключение»: меню профиля осталось про книгу.
+  await page.getByTestId('app-tab-settings').click();
+  await expect(page.getByTestId('settings-nav-service')).toBeVisible({ timeout: 20_000 });
+  await page.getByTestId('settings-nav-service').click();
+  await page.getByTestId('settings-open-api').click();
 
   await expect(
     page.getByRole('heading', { name: 'Ключи и модели API' })
@@ -61,11 +63,17 @@ test('футер настроек API виден всегда, а секции �
   await expect(tokenSection.getByText(/Переиспользовать контекст между вызовами/)).toBeVisible();
   await expect(tokenPreview).toHaveCount(0);
 
-  // «Библия и непрерывность» тоже свёрнута; после прокрутки до неё футер на месте.
+  // «Библия и непрерывность» тоже свёрнута; после прокрутки тела до конца футер на месте.
   const bibleSection = page.getByTestId('api-settings-bible');
   await expect(bibleSection.getByRole('button', { expanded: false })).toHaveCount(1);
-  await bibleSection.scrollIntoViewIfNeeded();
-  await expect(bibleSection).toBeInViewport();
+  // Секция «Значения по умолчанию» только что раскрыта с анимацией высоты:
+  // прокручиваем до конца и проверяем видимость в повторе, пока её высота не устоится.
+  await expect(async () => {
+    await page
+      .getByTestId('modal-body')
+      .evaluate(element => element.scrollTo({ top: element.scrollHeight }));
+    await expect(bibleSection).toBeInViewport({ timeout: 500 });
+  }).toPass({ timeout: 10_000 });
   await expect(done).toBeInViewport();
 });
 
@@ -74,8 +82,10 @@ test('экономия токенов настраивается в карточ
   await seedBook(page, BOOK);
   await gotoApp(page);
 
-  await page.getByRole('button', { name: 'Меню книги и настроек' }).click();
-  await page.getByRole('menuitem', { name: /Ключи и модели API/ }).click();
+  await page.getByTestId('app-tab-settings').click();
+  await expect(page.getByTestId('settings-nav-service')).toBeVisible({ timeout: 20_000 });
+  await page.getByTestId('settings-nav-service').click();
+  await page.getByTestId('settings-open-api').click();
 
   // Блок экономии стоит в карточке провайдера: у локального сервера кэш префикса
   // и параллельность выключают, не трогая облачные модели.

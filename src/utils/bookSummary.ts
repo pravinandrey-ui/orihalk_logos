@@ -79,7 +79,7 @@ function summarizedChapters(book: Book | null | undefined): SummarizedChapter[] 
     .map(chapter => ({
       number: chapter.number,
       title: chapter.title || `Глава ${chapter.number}`,
-      summary: (chapter.summary || '').trim(),
+      summary: chapter.summaryStale ? '' : (chapter.summary || '').trim(),
       words: chapterWords(chapter),
     }))
     .filter(chapter => chapter.summary.length > 0);

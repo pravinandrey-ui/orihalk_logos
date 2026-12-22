@@ -43,12 +43,12 @@ export const MirrorSettingsCard: React.FC = () => {
         </div>
         <div className="min-w-0">
           <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
-            Копия рукописи на диске
+            Резервная копия рукописи
           </h2>
           <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-            Текст книги пишется в хранилище браузера (OPFS) через несколько секунд после правки и
-            при закрытии вкладки. Это защита от «очистил кэш — потерял рукопись». Папку на диске
-            можно выбрать в «Книгах» → «Сохранение и копии».
+            Копия книги обновляется через несколько секунд после правки и при закрытии вкладки:
+            сначала в браузере, а если выбрана папка — ещё и в ней. Это защита от потери
+            рукописи. Папку можно выбрать в «Книгах» → «Сохранение и копии».
           </p>
         </div>
       </header>
@@ -57,19 +57,19 @@ export const MirrorSettingsCard: React.FC = () => {
         <label className="flex cursor-pointer items-start justify-between gap-3 rounded-xl px-3 py-2.5 transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-800/60">
           <span className="min-w-0 flex-1">
             <span className="block text-xs font-semibold text-zinc-800 dark:text-zinc-100">
-              Зеркалировать книгу на диск
+              Автоматически сохранять копию
             </span>
             <span className="mt-0.5 block text-2xs leading-relaxed text-muted-foreground">
               {support.opfs
-                ? 'Настройка хранится на этом устройстве. Копии хранятся в браузере и не занимают место в базе книг.'
-                : 'Этот браузер не даёт приложению файловое хранилище: зеркало недоступно, копии в браузере не создаются.'}
+                ? 'Настройка хранится на этом устройстве. Копия не занимает место в базе книг.'
+                : 'Этот браузер не поддерживает автоматическую копию: сохраните рукопись в файл вручную.'}
             </span>
           </span>
           <Switch
             checked={enabled && support.opfs}
             disabled={!support.opfs}
             onCheckedChange={handleChange}
-            aria-label="Зеркалировать книгу на диск"
+            aria-label="Автоматически сохранять копию"
             data-testid="mirror-enabled-toggle"
             className="mt-0.5"
           />

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildDesktopEntry,
+  buildLinuxWrapper,
   detectPackageManager,
   installerOptions,
   parseOsRelease,
@@ -63,5 +64,19 @@ describe('интерактивный установщик: выбор пути �
     expect(entry).toContain('Icon=orichalc-logos');
     expect(entry).toContain('StartupWMClass=orichalc-logos');
     expect(entry).toContain('Categories=Office;');
+    expect(
+      buildDesktopEntry({ execPath: '/home/andrey/.local/bin/orichalc-logos' })
+    ).toContain('Exec=/home/andrey/.local/bin/orichalc-logos %U');
+  });
+
+  it('обёртка добавляет --no-sandbox, если chrome-sandbox не setuid-root', () => {
+    const script = buildLinuxWrapper('/home/a/.local/opt/orichalc-logos/orichalc-logos');
+    expect(script).toContain('chrome-sandbox');
+    expect(script).toContain('0 4755');
+    expect(script).toContain('exec "$BIN" --no-sandbox "$@"');
+    expect(script).toContain('exec "$BIN" "$@"');
+    expect(buildLinuxWrapper('/tmp/app.AppImage', { forceNoSandbox: true })).toContain(
+      '--no-sandbox "$@"'
+    );
   });
 });

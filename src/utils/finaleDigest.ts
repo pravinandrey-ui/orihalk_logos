@@ -33,9 +33,9 @@ function shorten(text: string | undefined, limit: number): string {
 
 /** Что сказать про главу: паспорт важнее плана, план — важнее начала текста. */
 function chapterDigestSource(chapter: Chapter): string {
-  const summary = (chapter.summary || '').trim();
+  const summary = chapter.summaryStale ? '' : (chapter.summary || '').trim();
   if (summary) return summary;
-  const plan = (chapter.plan || '').trim();
+  const plan = chapter.planStale ? '' : (chapter.plan || '').trim();
   if (plan) return plan;
   return (chapter.content || '').trim();
 }

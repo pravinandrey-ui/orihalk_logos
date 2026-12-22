@@ -16,7 +16,7 @@ import type { StoreApi } from 'zustand';
 import type { Book } from '../types/book';
 import type { StageRunKind } from '../utils/stageStatus';
 import type { BookState } from './useBookStore';
-import { saveBookToStorage } from '../utils/storage';
+import { commitBook } from './commitBook';
 
 export interface StageMarkActions {
   /**
@@ -51,8 +51,7 @@ export function createStageMarkActions(
           : ch
       );
       const updated: Book = { ...current, chapters, updatedAt: Date.now() };
-      saveBookToStorage(updated);
-      set({ currentBook: updated });
+      commitBook(set, get, updated, { skipBookList: true });
     },
   };
 }

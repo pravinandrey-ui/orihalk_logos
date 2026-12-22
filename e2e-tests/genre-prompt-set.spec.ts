@@ -39,11 +39,14 @@ const WIZARD_SEED: BookFixture = {
 async function openWizard(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Книги', exact: true }).click();
   await page.getByRole('button', { name: 'Создать книгу', exact: true }).click();
-  await expect(page.getByRole('button', { name: /Шаг 1 из 4/ })).toBeVisible();
+  await page.getByTestId('create-book-mode-wizard').click();
+  await page.getByTestId('create-book-open-wizard').click();
+  await expect(page.getByTestId('wizard-title-input')).toBeVisible();
 }
 
-async function openDetailsTab(page: Page, tab: 'Агенты' | 'Пайплайны'): Promise<void> {
-  await page.getByRole('navigation').getByRole('button', { name: 'Детали', exact: true }).click();
+async function openDetailsTab(page: Page, tab: 'Помощники' | 'Сценарии работы'): Promise<void> {
+  await page.getByTestId('app-tab-settings').click();
+  await page.getByTestId('settings-nav-advanced').click();
   await page.getByRole('tab', { name: tab }).click();
 }
 
@@ -52,6 +55,7 @@ test('мастер: набор промптов определяется по ж
   await seedBook(page, WIZARD_SEED);
   await gotoApp(page);
   await openWizard(page);
+  await page.getByTestId('wizard-mode-ai').click();
 
   // Без жанров книга идёт на базовом наборе.
   await expect(page.getByTestId('wizard-prompt-set')).toBeVisible();
@@ -83,9 +87,6 @@ test('мастер: набор промптов определяется по ж
   await expect(page.getByTestId('wizard-prompt-set-label')).toHaveText('Детектив и процедурал');
 
   await page.getByTestId('wizard-title-input').fill('Пепел и звёзды');
-  // Полный контур — явный режим «ИИ пишет»: по умолчанию мастер в «Я пишу сам».
-  await expect(page.getByTestId('wizard-mode-self')).toHaveAttribute('aria-checked', 'true');
-  await page.getByTestId('wizard-mode-ai').click();
   // Этапы живут на третьем шаге — они объединены с каналом и провайдером.
   for (let i = 0; i < 2; i += 1) {
     await page.getByRole('button', { name: 'Далее' }).click();
@@ -122,6 +123,7 @@ test('узкий экран: выбор жанра не раскрывает о�
   await seedBook(page, WIZARD_SEED);
   await gotoApp(page);
   await openWizard(page);
+  await page.getByTestId('wizard-details-toggle').click();
   await page.setViewportSize({ width: 390, height: 844 });
 
   await page.getByTestId('wizard-genres-pick').click();
@@ -148,7 +150,7 @@ test('«Детали → Агенты»: раздел «Набор книги» 
   await seedBook(page, HORROR_BOOK);
   await gotoApp(page);
 
-  await openDetailsTab(page, 'Агенты');
+  await openDetailsTab(page, 'Помощники');
 
   // Набор книги — запись в документ, а не переключение просмотра: у раздела свой
   // заголовок с названием книги и строка «Сейчас: …».
@@ -165,7 +167,7 @@ test('«Детали → Агенты»: два раздела — что ред
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedBook(page, HORROR_BOOK);
   await gotoApp(page);
-  await openDetailsTab(page, 'Агенты');
+  await openDetailsTab(page, 'Помощники');
 
   // «Агенты» — под-вкладка с той же строкой-описанием, что и остальные три.
   await expect(page.getByTestId('agents-header')).toContainText(
@@ -199,11 +201,11 @@ test('«Здоровье пайплайна»: провал качества —
 
   // Ломаем правило руками автора: стираем у писателя абзац про сенсорные якоря.
   // Правка идёт тем же путём, что у пользователя — текст агента набора книги.
-  await openDetailsTab(page, 'Агенты');
+  await openDetailsTab(page, 'Помощники');
   await page.getByTestId('agent-row-writer').click();
   await page.getByTestId('agent-system-prompt').fill('Ты писатель. Пиши выразительно.');
 
-  await openDetailsTab(page, 'Пайплайны');
+  await openDetailsTab(page, 'Сценарии работы');
 
   // Пайплайн в порядке, качество — нет: **одна** строка вместо отдельного блока
   // с бейджем и семью пунктами. «Все 7 пунктов в порядке» больше не существует.
@@ -222,6 +224,6 @@ test('«Здоровье пайплайна»: провал качества —
 
   // Deep-link: правило живёт в тексте писателя — туда и ведёт кнопка.
   await page.getByTestId('prompt-quality-open-sensory-anchors').click();
-  await expect(page.getByRole('tab', { name: 'Агенты' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Помощники' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('agent-system-prompt')).toHaveValue('Ты писатель. Пиши выразительно.');
 });

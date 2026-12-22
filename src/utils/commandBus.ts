@@ -151,8 +151,26 @@ interface OpenAnalyticsCommand {
  * Нужен фоновым операциям: сжатие описаний идёт, пока модалка закрыта, а
  * «Открыть» из индикатора и тоста обязано привести туда, где виден результат.
  */
+export type BibleDeepLinkTab =
+  | 'characters'
+  | 'locations'
+  | 'items'
+  | 'plotLines'
+  | 'timeline'
+  | 'movement'
+  | 'glossary'
+  | 'style';
+
+interface OpenWorkspaceCommand {
+  type: 'open-workspace';
+}
+
 interface OpenBibleCommand {
   type: 'open-bible';
+  /** Необязательный раздел «Мира», который открыть сразу. */
+  tab?: BibleDeepLinkTab;
+  /** Для раздела «Сюжет»: сразу открыть «Граф» или «Сцены». */
+  storyView?: 'graph' | 'scenes';
 }
 
 /**
@@ -306,6 +324,7 @@ export type AppCommand =
   | OpenAnalyticsCommand
   | OpenBookIssuesCommand
   | OpenBibleCommand
+  | OpenWorkspaceCommand
   | OpenStyleSelectorCommand
   | OpenStyleRulesCommand
   | FocusStyleQuoteCommand
@@ -343,6 +362,7 @@ export const COMMAND_KINDS = {
   'open-analytics': true,
   'open-book-issues': true,
   'open-bible': true,
+  'open-workspace': true,
   'open-style-selector': true,
   'open-style-rules': true,
   'focus-style-quote': true,

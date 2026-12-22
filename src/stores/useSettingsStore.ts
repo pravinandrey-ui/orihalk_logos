@@ -49,21 +49,6 @@ export const OPENROUTER_DEFAULT_MODEL = 'meta-llama/llama-3.3-70b-instruct:free'
 const PROVIDERS: LLMProvider[] = PROVIDER_ORDER;
 
 /**
- * Режим подключения (историческое поле хранилища).
- *
- * Провайдеры вызываются только напрямую из браузера (`utils/llmClient`), поэтому
- * значение не влияет на транспорт и читается лишь для совместимости бэкапов:
- *  - auto — прежний «прокси → браузер», сейчас совпадает с `browser`;
- *  - proxy — прежний «только /api/llm» (серверный прокси снят с вызова модели);
- *  - browser — прямой вызов из браузера (единственный фактический путь).
- */
-type ConnectionMode = 'auto' | 'proxy' | 'browser';
-
-function normalizeConnectionMode(value: unknown): ConnectionMode {
-  return value === 'proxy' || value === 'browser' ? value : 'auto';
-}
-
-/**
  * Канал обращения по умолчанию: с ним стартуют новые этапы, мастер книги,
  * адаптация промптов и служебные агенты. Уже настроенные этапы книг не
  * перезаписываются — их режим правится в пайплайне.
@@ -158,7 +143,7 @@ function normalizeBibleCompactionInterval(value: unknown): number {
  * Разрешение (`getExternalPromptTemplate`) идёт по приоритету
  * **per-agent → per-chat → global → default**.
  */
-interface ExternalPromptTemplates {
+export interface ExternalPromptTemplates {
   global: string;
   perChat: Record<string, string>;
   perAgent: Record<string, string>;
@@ -192,6 +177,26 @@ export function normalizeExternalPromptTemplates(value: unknown): ExternalPrompt
 }
 
 /**
+ * Разрешение шаблона обёртки внешнего промпта по приоритету
+ * **per-agent → per-chat → global → default**.
+ */
+export function resolveExternalPromptTemplate(
+  templates: ExternalPromptTemplates,
+  chatId?: string,
+  agentId?: string
+): string {
+  const { global: globalTemplate, perChat, perAgent } = templates;
+  // Приоритет: агент важнее чата — у JSON-агентов своя строгая рамка.
+  if (agentId && perAgent[agentId] && validateExternalPromptTemplate(perAgent[agentId]).ok) {
+    return perAgent[agentId];
+  }
+  if (chatId && perChat[chatId] && validateExternalPromptTemplate(perChat[chatId]).ok) {
+    return perChat[chatId];
+  }
+  return globalTemplate || DEFAULT_EXTERNAL_PROMPT_TEMPLATE;
+}
+
+/**
  * Полезная нагрузка импорта шаблонов мастерской (из бэкапа агентов или полного
  * бэкапа рабочего пространства). Все поля аддитивны и опциональны: старые
  * бэкапы без них импортируются как раньше.
@@ -213,7 +218,6 @@ function normalizeOptionalTemplate(value: unknown): string | null {
  * не проецируются принципиально — импорт их тоже не трогает.
  */
 export interface NonSecretSettings {
-  connectionMode: ConnectionMode;
   contextReuse: boolean;
   promptCaching: boolean;
   qualityGate: boolean;
@@ -317,8 +321,6 @@ interface SettingsState {
   settings: ApiSettings;
   /** Хранить ли ключи на устройстве между перезапусками (localStorage). По умолчанию false. */
   rememberKeys: boolean;
-  /** Управляемый транспорт запросов к провайдерам. */
-  connectionMode: ConnectionMode;
   /** Переиспользовать историю диалога между вызовами (экономия токенов). */
   contextReuse: boolean;
   /** Кэшировать стабильный префикс (Библия + синопсис) у провайдера. */
@@ -429,7 +431,6 @@ interface SettingsState {
   setDefaultProvider: (provider: LLMProvider) => void;
   setFallbackProvider: (provider: LLMProvider | 'none') => void;
   setRememberKeys: (remember: boolean) => void;
-  setConnectionMode: (mode: ConnectionMode) => void;
   setContextReuse: (value: boolean) => void;
   setPromptCaching: (value: boolean) => void;
   setQualityGate: (value: boolean) => void;
@@ -555,7 +556,6 @@ function loadInitialSettings(source?: {
 }): {
   settings: ApiSettings;
   rememberKeys: boolean;
-  connectionMode: ConnectionMode;
   contextReuse: boolean;
   promptCaching: boolean;
   qualityGate: boolean;
@@ -623,8 +623,6 @@ function loadInitialSettings(source?: {
 
   const rememberKeys = base.rememberKeys === true;
 
-  const connectionMode = normalizeConnectionMode(base.connectionMode);
-
   // Флаги экономии токенов: по умолчанию выключены, чтобы не менять поведение.
   const contextReuse = base.contextReuse === true;
   const promptCaching = base.promptCaching === true;
@@ -671,7 +669,6 @@ function loadInitialSettings(source?: {
   return {
     settings,
     rememberKeys,
-    connectionMode,
     contextReuse,
     promptCaching,
     qualityGate,
@@ -703,7 +700,6 @@ function persist(
     SettingsState,
     | 'settings'
     | 'rememberKeys'
-    | 'connectionMode'
     | 'contextReuse'
     | 'promptCaching'
     | 'qualityGate'
@@ -732,7 +728,6 @@ function persist(
   const {
     settings,
     rememberKeys,
-    connectionMode,
     contextReuse,
     promptCaching,
     qualityGate,
@@ -761,7 +756,6 @@ function persist(
     defaultProvider: settings.defaultProvider,
     fallbackProvider: settings.fallbackProvider,
     rememberKeys,
-    connectionMode,
     contextReuse,
     promptCaching,
     qualityGate,
@@ -837,7 +831,6 @@ persist(initial);
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   settings: initial.settings,
   rememberKeys: initial.rememberKeys,
-  connectionMode: initial.connectionMode,
   contextReuse: initial.contextReuse,
   promptCaching: initial.promptCaching,
   qualityGate: initial.qualityGate,
@@ -953,14 +946,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     set(state => {
       persist({ ...state, rememberKeys: remember });
       return { rememberKeys: remember };
-    });
-  },
-
-  setConnectionMode: mode => {
-    const normalized = normalizeConnectionMode(mode);
-    set(state => {
-      persist({ ...state, connectionMode: normalized });
-      return { connectionMode: normalized };
     });
   },
 
@@ -1192,17 +1177,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     });
   },
 
-  getExternalPromptTemplate: (chatId, agentId) => {
-    const { global: globalTemplate, perChat, perAgent } = get().externalPromptTemplate;
-    // Приоритет: агент важнее чата — у JSON-агентов своя строгая рамка.
-    if (agentId && perAgent[agentId] && validateExternalPromptTemplate(perAgent[agentId]).ok) {
-      return perAgent[agentId];
-    }
-    if (chatId && perChat[chatId] && validateExternalPromptTemplate(perChat[chatId]).ok) {
-      return perChat[chatId];
-    }
-    return globalTemplate || DEFAULT_EXTERNAL_PROMPT_TEMPLATE;
-  },
+  getExternalPromptTemplate: (chatId, agentId) =>
+    resolveExternalPromptTemplate(get().externalPromptTemplate, chatId, agentId),
 
   setBriefPromptTemplate: template => {
     const briefPromptTemplate = normalizeOptionalTemplate(template);
@@ -1290,7 +1266,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       providers[p] = { model: state.settings[p].model };
     }
     return {
-      connectionMode: state.connectionMode,
       contextReuse: state.contextReuse,
       promptCaching: state.promptCaching,
       qualityGate: state.qualityGate,
@@ -1318,9 +1293,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     set(state => {
       const patch: Partial<SettingsState> = {};
 
-      if (raw.connectionMode !== undefined) {
-        patch.connectionMode = normalizeConnectionMode(raw.connectionMode);
-      }
       for (const key of [
         'contextReuse',
         'promptCaching',

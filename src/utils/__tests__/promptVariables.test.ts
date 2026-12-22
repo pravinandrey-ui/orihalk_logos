@@ -61,9 +61,9 @@ describe('applyPromptVariables', () => {
     expect(applyPromptVariables('финал: {{finaleChapter}}', vars)).toBe('финал: 12');
   });
 
-  it('дефолт книги разворачивается в 800–1600', () => {
+  it('без заданного объёма главы плейсхолдер честно говорит «не задан»', () => {
     expect(applyPromptVariables('{{chapterWords}}', resolvePromptVariables(null))).toBe(
-      '800–1600'
+      'не задан'
     );
   });
 });

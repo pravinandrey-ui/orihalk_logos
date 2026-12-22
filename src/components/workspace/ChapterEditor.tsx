@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useId, useState, useRef } from 'react';
 import { Chapter } from '../../types/book';
 import { useBookStore } from '../../stores/useBookStore';
 import { useEditorStatusStore } from '../../stores/useEditorStatusStore';
@@ -7,42 +7,60 @@ import {
   registerEmergencyDraftFlusher,
 } from '../../utils/pendingEdits';
 import { clearEditorDraft, readEditorDraft, saveEditorDraft } from '../../utils/editorDrafts';
-import { countVolume } from '../../utils/volumeCounters';
+import { countVolume, formatCounterValue } from '../../utils/volumeCounters';
+import { useVolumePrefsStore } from '../../stores/useVolumePrefsStore';
+import { dailyProgress } from '../../utils/dailyProgress';
 import { ChapterMetaRow } from './ChapterMetaRow';
 import { ChapterTitleField } from './ChapterTitleField';
 import { MarkupTextEditor, type MarkupEditorApi } from './MarkupTextEditor';
 import { RichTextEditor, type RichEditorApi } from './rich/RichTextEditor';
 import { ScrollIndicator } from './ScrollIndicator';
-import {
-  EDITOR_RAIL_MEDIA_QUERY,
-  EditorFormatLayer,
-  EditorFormatPill,
-  EditorFormatSpacer,
-} from './EditorFormatRails';
+import { EditorTopToolbar, type EditorToolbarActions } from './FormatRail';
 import { ChapterLeading } from './ChapterLeading';
 import { useEditorPrefs } from '../../hooks/useEditorPrefs';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { useUiDensity } from '../../hooks/useUiDensity';
-import { isMetaRowVisible, setEditorPref } from '../../utils/uiPrefs';
+import { isMetaRowVisible } from '../../utils/uiPrefs';
 import type { EditorMarkId } from '../../utils/editorMarkup';
 import { subscribeAppCommands } from '../../utils/commandBus';
-import { isAssistantBook, resolveRunStages } from '../../utils/pipelineResolve';
+import {
+  isAssistantBook,
+  resolveRunStages,
+  stageRequiresContent,
+} from '../../utils/pipelineResolve';
 import { isStageDone } from '../../utils/stageStatus';
 import { useChapterIllustrationInsert } from '../../hooks/useChapterIllustrationInsert';
 import { AssistEmptyState } from './AssistEmptyState';
-import { StyleMarkToolbar } from './StyleMarkToolbar';
-import { useStyleMarkSelection } from './useStyleMarkSelection';
 import { ChapterHistoryDialog } from './ChapterHistoryDialog';
 import { ChapterEpigraphDialog } from './ChapterEpigraphField';
 import { EditorSearchBar } from './EditorSearchBar';
 import { useEditorSearch } from './useEditorSearch';
-import { EDITOR_COLUMN_MAX } from './workspaceChrome';
+import { EDITOR_COLUMN_MAX, EDITOR_WIDE_MEDIA_QUERY } from './workspaceChrome';
 import { cn } from '@/lib/utils';
+import { EditorContextMenu } from './EditorContextMenu';
+import { showError, showSuccess } from '../../utils/toast';
+import { hasFootnotes, parseFootnotes } from '../../utils/footnotes';
+import { NotesPanel } from './NotesPanel';
+import { useInterfaceMode } from '../../hooks/useInterfaceMode';
+import { NOTES } from '../icons/semantics';
+import { anchorReviewComment } from '../../utils/reviewComments';
+import { newStyleMark, newStyleNote } from '../../stores/chapterStyleFeedback';
+import type { StyleVerdict } from '../../types/styleFeedback';
+import type { ReviewComment } from '../../types/reviewComment';
+import { contentRevision, type TextSelection } from '../../utils/chapterScenes';
 
 interface ChapterEditorProps {
   chapter: Chapter;
   /** Режим фокусировки: только содержание, без лишних деталей. */
   zenMode?: boolean;
+  /** Куда редактор отдаёт действия верхней панели форматирования. */
+  editorActionsRef?: React.MutableRefObject<EditorToolbarActions | null>;
+  /** Инструменты правки уже встроены в верхнюю строку рабочей зоны. */
+  toolbarInBar?: boolean;
+  /** В режиме сравнения двух глав панель заметок скрыта в обеих колонках. */
+  hideNotesPanel?: boolean;
+  /** Сообщить родителю узел прокрутки — для синхронной прокрутки двух глав. */
+  onScrollHost?: (element: HTMLElement | null) => void;
 }
 
 /**
@@ -75,13 +93,26 @@ const EDITOR_DRAFT_DEBOUNCE_MS = 500;
  * меню «…». Текст и debounce остаются здесь — единственном месте, которое знает,
  * что именно ещё не записано. Журнал версий и откат — в `ChapterHistoryDialog`.
  */
-export const ChapterEditor: React.FC<ChapterEditorProps> = ({ chapter }) => {
+export const ChapterEditor: React.FC<ChapterEditorProps> = ({
+  chapter,
+  editorActionsRef,
+  toolbarInBar = false,
+  hideNotesPanel = false,
+  onScrollHost,
+}) => {
+  const editorInstanceKey = useId();
   const [content, setContent] = useState(chapter.content || '');
   // Журнал версий и откат живут в `ChapterHistoryDialog`: здесь только «открыт
   // ли он» — состояние приходит командой шины из меню «…».
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const { showAi } = useInterfaceMode();
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [notesFocusId, setNotesFocusId] = useState<string | null>(null);
   const currentBook = useBookStore(state => state.currentBook);
   const bookId = currentBook?.id ?? null;
+  const noteCount =
+    (chapter.reviewComments?.length ?? 0) +
+    (hasFootnotes(content) ? parseFootnotes(content).footnotes.length : 0);
 
   const contentTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Черновик-щит: таймер записи и адрес (книга+глава) на момент правки. Адрес
@@ -91,6 +122,8 @@ export const ChapterEditor: React.FC<ChapterEditorProps> = ({ chapter }) => {
   // Актуальные значения для флашера и команд шины (не зависят от перерисовки).
   const contentRef = useRef(content);
   const chapterIdRef = useRef(chapter.id);
+  const chapterRef = useRef(chapter);
+  chapterRef.current = chapter;
   const forceSaveRef = useRef<() => void>(() => {});
   // Сессия правки: текст на входе в сессию и признак «срез уже снят». Одна
   // сессия = один срез истории, иначе каждая пауза в наборе вытесняла бы журнал.
@@ -103,34 +136,42 @@ export const ChapterEditor: React.FC<ChapterEditorProps> = ({ chapter }) => {
   const editorPrefs = useEditorPrefs();
   // Телефон: панель форматирования пристыкована к низу и не занимает ширину.
   const { isCompact } = useUiDensity();
-  // Колонку `#` решает ШИРИНА, а не плотность: на планшете плотность «full», но
-  // 72px (рейл + спейсер) у строки текста там лишние. См. `EditorFormatRails`.
-  const wideEditor = useMediaQuery(EDITOR_RAIL_MEDIA_QUERY);
+  // На широком экране заметки по умолчанию живут справа от текста, на узком —
+  // под ним. Ширину считаем по контейнеру редактора, а не только по viewport:
+  // при открытой левой панели и чате правая колонка заметок не должна съедать
+  // текст до нечитаемой полосы.
+  const rowRef = useRef<HTMLDivElement | null>(null);
+  const [rowWidth, setRowWidth] = useState(0);
+  useEffect(() => {
+    const element = rowRef.current;
+    if (!element) return;
+    const measure = () => setRowWidth(element.getBoundingClientRect().width);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const wideEditor =
+    useMediaQuery(EDITOR_WIDE_MEDIA_QUERY) && (rowWidth === 0 || rowWidth >= 960);
   const richApi = useRef<RichEditorApi | null>(null);
   const markupApi = useRef<MarkupEditorApi | null>(null);
   // Режим нужен обработчику команды шины, подписанному один раз: ref не устаревает.
   const editorModeRef = useRef(editorPrefs.mode);
   editorModeRef.current = editorPrefs.mode;
-  const frameRef = useRef<HTMLDivElement | null>(null);
-  // Выделение → метка стиля: панель, её место и запись в книгу — в хуке.
-  const styleSelection = useStyleMarkSelection({
-    chapterId: chapter.id,
-    mode: editorPrefs.mode,
-    frameRef,
-    richApi,
-    markupApi,
-  });
   // Узел прокрутки текста (поле того режима, который сейчас показан): на него
-  // подписан внешний `ScrollIndicator`.
+  // подписан внешний `ScrollIndicator` и синхронная прокрутка двух глав.
   const [scrollHost, setScrollHost] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    onScrollHost?.(scrollHost);
+    return () => {
+      if (scrollHost) onScrollHost?.(null);
+    };
+  }, [scrollHost, onScrollHost]);
 
   const applyMark = (mark: EditorMarkId) => {
     if (editorPrefs.mode === 'rich') richApi.current?.applyMark(mark);
     else markupApi.current?.applyMark(mark);
   };
-
-  /** Свёрнутость рейла `#` — предпочтение устройства, живёт в Настройках. */
-  const toggleRail = () => setEditorPref('railCollapsed', !editorPrefs.railCollapsed);
 
   useEffect(() => {
     contentRef.current = content;
@@ -141,7 +182,24 @@ export const ChapterEditor: React.FC<ChapterEditorProps> = ({ chapter }) => {
     draftKeyRef.current = bookId ? { bookId, chapterId: chapter.id } : null;
     // Новая глава в редакторе: статус начинается с «Сохранено».
     useEditorStatusStore.getState().reset(chapter.id);
+    const currentChapter = chapterRef.current;
+    setNotesOpen(
+      hasFootnotes(currentChapter.content || '') ||
+        (currentChapter.reviewComments?.length ?? 0) > 0
+    );
+    // Начальное состояние панели — только при смене главы: правка текста не
+    // должна принудительно открывать/закрывать панель.
   }, [chapter.id, bookId]);
+
+  const previousNoteCountRef = useRef(noteCount);
+  useEffect(() => {
+    const previous = previousNoteCountRef.current;
+    previousNoteCountRef.current = noteCount;
+    // Первая сноска/заметка сама открывает панель, удаление последней —
+    // закрывает: пустая панель не занимает место у текста.
+    if (noteCount > 0 && previous === 0) setNotesOpen(true);
+    if (noteCount === 0 && previous > 0) setNotesOpen(false);
+  }, [noteCount]);
 
   // Новая глава открывается с начала, а не на позиции предыдущей: узел прокрутки
   // один на все главы, поэтому его позицию сбрасываем явно при смене `chapter.id`.
@@ -278,7 +336,7 @@ export const ChapterEditor: React.FC<ChapterEditorProps> = ({ chapter }) => {
       persistRef.current(chapterIdRef.current, contentRef.current);
       // Флаш перед агентом закрывает сессию: следующий заход в текст начнёт новую.
       startSessionRef.current(contentRef.current);
-    });
+    }, editorInstanceKey);
     // Аварийный черновик пишется синхронно на pagehide/уходе в фон — после
     // основного флашера. Даже если сброс в IndexedDB не успеет подтвердиться,
     // хвост набора останется в черновике и banner предложит его вернуть.
@@ -287,12 +345,12 @@ export const ChapterEditor: React.FC<ChapterEditorProps> = ({ chapter }) => {
       const chapterId = chapterIdRef.current;
       const value = contentRef.current;
       if (bookId && value.trim()) saveEditorDraft(bookId, chapterId, value);
-    });
+    }, editorInstanceKey);
     return () => {
-      registerContentFlusher(null);
-      registerEmergencyDraftFlusher(null);
+      registerContentFlusher(null, editorInstanceKey);
+      registerEmergencyDraftFlusher(null, editorInstanceKey);
     };
-  }, []);
+  }, [editorInstanceKey]);
 
   /**
    * Действия главы приходят из меню «…» командами шины: диалог истории и
@@ -328,6 +386,7 @@ export const ChapterEditor: React.FC<ChapterEditorProps> = ({ chapter }) => {
   };
 
   const handleContentChange = (val: string) => {
+    contentRef.current = val;
     setContent(val);
     useEditorStatusStore.getState().setSaveStatus(chapter.id, 'saving');
 
@@ -386,7 +445,25 @@ export const ChapterEditor: React.FC<ChapterEditorProps> = ({ chapter }) => {
     richApi,
   });
 
+  // Быстрый старт и новая пустая глава: курсор сразу в тексте, чтобы можно было
+  // печатать без лишнего клика. На телефоне не поднимаем клавиатуру сами.
+  const autoFocusedChapterRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!chapter.id || chapter.content.trim() || isCompact) return;
+    if (autoFocusedChapterRef.current === chapter.id) return;
+    autoFocusedChapterRef.current = chapter.id;
+    const timer = window.setTimeout(() => focusEditorText(), 0);
+    return () => window.clearTimeout(timer);
+    // focusEditorText читает только рефы редакторов и стабилен по смыслу.
+  }, [chapter.id, chapter.content, isCompact]);
+
   const volume = countVolume(content);
+  const primaryFormat = useVolumePrefsStore(state => state.formats[0] ?? 'authorSheets');
+  const todayDelta = currentBook ? dailyProgress(currentBook).delta : 0;
+  const todayText = `${todayDelta < 0 ? '−' : '+'}${formatCounterValue(
+    { chars: Math.abs(todayDelta), words: Math.round(Math.abs(todayDelta) / 6.2) },
+    primaryFormat
+  )}`;
   const showMetaRow = isMetaRowVisible(editorPrefs, isCompact);
 
   /**
@@ -394,16 +471,21 @@ export const ChapterEditor: React.FC<ChapterEditorProps> = ({ chapter }) => {
    * Кнопка запускает первый незакрытый этап-помощник — тот же `run-agent`, что и
    * у чипсов, поэтому второго пути запуска не появляется.
    */
-  const assistantMode = isAssistantBook(currentBook);
+  const assistantMode = showAi && isAssistantBook(currentBook);
+  // Подсказка с кнопкой имеет смысл только для помощника, который умеет
+  // работать с пустой главой (например, «План»). «Мир» без текста запускать
+  // нельзя, поэтому пустой главе быстрого старта остаётся только placeholder.
   const nextAssistantStage = assistantMode && currentBook
     ? resolveRunStages(currentBook).find(
-        stage => !isStageDone(stage, currentBook, chapter)
+        stage =>
+          !isStageDone(stage, currentBook, chapter) &&
+          (!stageRequiresContent(stage.kind) || content.trim() !== '')
       )
     : undefined;
 
   const editorPlaceholder = assistantMode
     ? 'Напишите главу — помощники проверят её, когда текст появится…'
-    : 'Начните писать текст главы или используйте агента «Написать текст»…';
+    : 'Начните писать текст главы…';
 
   // Иллюстрации главы: файл → вложение в `assets` → маркер в тексте. Хук знает
   // только про файл и store; какой редактор получит маркер, решает этот колбэк.
@@ -421,36 +503,123 @@ export const ChapterEditor: React.FC<ChapterEditorProps> = ({ chapter }) => {
    * «Добавить эпиграф», ни формы над текстом — обе двигали абзацы.
    */
   const [epigraphOpen, setEpigraphOpen] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    selectedText: string;
+    selection: TextSelection | null;
+  } | null>(null);
   const openEpigraphDialog = () => setEpigraphOpen(true);
+
+  useEffect(() => {
+    setContextMenu(null);
+  }, [chapter.id]);
+
+  const openContextMenu = (event: React.MouseEvent) => {
+    const target = event.target as HTMLElement | null;
+    if (!target?.closest('textarea, [contenteditable="true"]')) return;
+    event.preventDefault();
+    const rawSelection =
+      (editorPrefs.mode === 'rich'
+        ? richApi.current?.getSelection()
+        : markupApi.current?.getSelection()) ?? { text: '' };
+    const selectedText = rawSelection.text.trim();
+    const selection: TextSelection | null = selectedText
+      ? { ...rawSelection, text: selectedText, revision: contentRevision(contentRef.current) }
+      : null;
+    setContextMenu({ x: event.clientX, y: event.clientY, selectedText, selection });
+  };
+
+  const closeContextMenu = () => setContextMenu(null);
+
+  const runContextAction = (action: () => void) => {
+    action();
+    closeContextMenu();
+  };
 
   /** Верх полотна: телефон — название внутри текста, иначе — закреплён сверху. */
   const leading = (
     <ChapterLeading chapter={chapter} compact={isCompact} onEditEpigraph={openEpigraphDialog} />
   );
 
+  const currentSelectionText = () =>
+    editorPrefs.mode === 'rich'
+      ? richApi.current?.getSelectionText() ?? ''
+      : markupApi.current?.getSelectionText() ?? '';
+
+  const addNoteFromSelection = (quote?: string) => {
+    const selected = (quote ?? currentSelectionText()).trim();
+    const created = anchorReviewComment(chapter.content || '', {
+      quote: selected,
+      text: '',
+      severity: 'P2',
+      source: 'author',
+    });
+    const note: ReviewComment = {
+      ...created,
+      // Общая мысль автора без якоря — нормальная заметка, не «осиротевшая».
+      orphaned: selected ? created.orphaned : false,
+    };
+    useBookStore.getState().addReviewComment(chapter.id, note);
+    setNotesFocusId(note.id);
+    setNotesOpen(true);
+  };
+
+  /** Метка стиля для ИИ: пишется в отдельный слой `styleFeedback`, не в заметки. */
+  const recordStyleMark = (verdict: StyleVerdict, quote: string, note: string) => {
+    useBookStore.getState().updateChapterStyleFeedback(chapter.id, current => ({
+      ...current,
+      marks: [...current.marks, newStyleMark(verdict, quote, note)],
+    }));
+    showSuccess(verdict === 'bad' ? 'Отмечено: так плохо' : 'Отмечено: так хорошо');
+  };
+
+  /** Заметка для ИИ: отдельно от авторских заметок, скрыта в упрощённом режиме. */
+  const recordStyleNote = (quote: string, text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    useBookStore.getState().updateChapterStyleFeedback(chapter.id, current => ({
+      ...current,
+      notes: [...current.notes, newStyleNote(trimmed, quote || undefined)],
+    }));
+    showSuccess('Заметка для ИИ добавлена');
+  };
+
+  const selectAllInEditor = () => {
+    if (editorPrefs.mode === 'rich') richApi.current?.selectAll();
+    else markupApi.current?.selectAll();
+  };
+
+  const topToolbarActions: EditorToolbarActions = {
+    onFormat: applyMark,
+    onInsertImage: pickImage,
+    onEpigraph: openEpigraphDialog,
+    onAddNote: () => addNoteFromSelection(),
+  };
+  if (editorActionsRef) editorActionsRef.current = topToolbarActions;
+  useEffect(
+    () => () => {
+      if (editorActionsRef) editorActionsRef.current = null;
+    },
+    [editorActionsRef]
+  );
+
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-      {/* Название главы и текст: одна колонка по центру. Рейл `#` лежит в этой
-          же нескролливающейся зоне, поэтому инструменты всегда на виду, а
-          скроллится только текст.
-          Раскладка — «рейл | поле | невидимый спейсер»: поле центрируется по
-          панели редактора, не уезжая вправо из-за рейла. На мобиле спейсер
-          скрыт — колонка занимает всю ширину, рейл остаётся слева. */}
+      {/* Название главы и текст: одна адаптивная колонка по центру. Верхняя
+          панель форматирования и вставок — над названием, как в офисных
+          приложениях; скроллится только текст. */}
       <div
+        ref={rowRef}
         data-testid="chapter-editor-row"
-        className="flex min-h-0 flex-1 justify-center overflow-clip"
+        className="flex min-h-0 min-w-0 flex-1 overflow-hidden"
       >
-        <EditorFormatLayer
-          wide={wideEditor}
-          prefs={editorPrefs}
-          onFormat={applyMark}
-          onInsertImage={pickImage}
-          onEpigraph={openEpigraphDialog}
-          onToggleCollapsed={toggleRail}
-        />
-
-        <div data-testid="chapter-editor-column" className={cn('flex h-full min-h-0', EDITOR_COLUMN_MAX)}>
-          <div className="relative flex min-h-0 flex-1 flex-col px-4 pb-2 pt-1.5 sm:px-10 sm:pt-2">
+        <div
+          data-testid="chapter-editor-column"
+          className={cn('flex h-full min-h-0 flex-col', EDITOR_COLUMN_MAX)}
+        >
+          {!toolbarInBar && <EditorTopToolbar {...topToolbarActions} variant="panel" />}
+          <div className="relative flex min-h-0 flex-1 flex-col px-4 pb-2 pt-1.5 sm:px-8 sm:pt-2">
             {/* Телефон: название живёт внутри скроллящегося полотна (см.
                 `leading` ниже) — уезжает вверх, когда автор листает главу.
                 Планшет и компьютер: прежнее поведение — название закреплено над
@@ -470,22 +639,17 @@ export const ChapterEditor: React.FC<ChapterEditorProps> = ({ chapter }) => {
 
             {/* Текст в рамке, которой нет в покое: рукопись читается как страница,
                 а не как форма. Граница проявляется при наведении и фокусе внутри —
-                тот же тон `zinc-200/60`, что у рейла `#`. Рамка одна: второй
+                тот же тон `zinc-200/60`. Рамка одна: второй
                 контур (12px внутри) убран, поэтому нет двух концентрических углов.
                 Полоса прокрутки вынесена из рамки — `ScrollIndicator` в отступе
                 панели. `-mx-3 px-3` гасит отступ: первая строка остаётся
                 выровненной по названию главы, а не съезжает. */}
             <div
-              ref={frameRef}
               data-testid="chapter-text-frame"
-              onMouseUp={styleSelection.handleSelectionEvent}
-              onKeyUp={styleSelection.handleSelectionEvent}
+              onContextMenu={openContextMenu}
               className={cn(
                 'relative -mx-3 flex min-h-0 flex-1 flex-col rounded-2xl border border-transparent px-3 py-1.5 transition-colors hover:border-zinc-200/60 focus-within:border-zinc-200/60 dark:hover:border-zinc-800/60 dark:focus-within:border-zinc-800/60',
-                // До `lg` пилюля форматирования плавает поверх текста, поэтому
-                // редактор получает нижний отступ — последние строки не уезжают
-                // под неё. Отступ решает CSS, а не JS: рамка сама «знает» ширину.
-                'pb-12 lg:pb-1.5'
+                'pb-1.5'
               )}
             >
               {editorPrefs.mode === 'rich' ? (
@@ -541,42 +705,151 @@ export const ChapterEditor: React.FC<ChapterEditorProps> = ({ chapter }) => {
               {assistantMode && content.trim() === '' && nextAssistantStage && (
                 <AssistEmptyState agentId={nextAssistantStage.agentId} />
               )}
-              {/* До `lg`: инструменты форматирования — плавающая пилюля в углу
-                  текста, а не полоса на всю ширину и не колонка слева. */}
-              <EditorFormatPill
-                wide={wideEditor}
-                onFormat={applyMark}
-                onInsertImage={pickImage}
-                onEpigraph={openEpigraphDialog}
-              />
-              {/* Метка стиля: панель не модал, слой z-30, выделение не блокирует */}
-              {styleSelection.pendingMark ? (
-                <StyleMarkToolbar
-                  quote={styleSelection.pendingMark.quote}
-                  variant={editorPrefs.mode === 'rich' ? 'floating' : 'docked'}
-                  offset={{
-                    top: styleSelection.pendingMark.top,
-                    left: styleSelection.pendingMark.left,
+              {contextMenu && (
+                <EditorContextMenu
+                  x={contextMenu.x}
+                  y={contextMenu.y}
+                  selectedText={contextMenu.selectedText}
+                  onClose={closeContextMenu}
+                  onFormat={mark =>
+                    runContextAction(() => {
+                      handleForceSave();
+                      applyMark(mark);
+                    })
+                  }
+                  onStartScene={() =>
+                    runContextAction(() => {
+                      handleForceSave();
+                      const ok = useBookStore
+                        .getState()
+                        .startSceneBeforeSelection(
+                          chapter.id,
+                          contextMenu.selection ?? contextMenu.selectedText
+                        );
+                      if (ok) showSuccess('Начата новая сцена');
+                      else showError('Не удалось найти выделенный текст в главе');
+                    })
+                  }
+                  onSplitChapter={() =>
+                    runContextAction(() => {
+                      handleForceSave();
+                      const created = useBookStore
+                        .getState()
+                        .splitChapterAtSelection(
+                          chapter.id,
+                          contextMenu.selection ?? contextMenu.selectedText
+                        );
+                      if (created) showSuccess('Начата новая глава');
+                      else showError('Не удалось найти выделенный текст в главе');
+                    })
+                  }
+                  onNewChapter={() =>
+                    runContextAction(() => {
+                      handleForceSave();
+                      useBookStore.getState().addChapter();
+                    })
+                  }
+                  onAddNote={quote => {
+                    runContextAction(() => {
+                      handleForceSave();
+                      addNoteFromSelection(quote);
+                    });
                   }}
-                  onMark={styleSelection.recordMark}
-                  onNote={styleSelection.recordNote}
-                  onClose={styleSelection.close}
+                  showAi={showAi}
+                  onMarkStyle={(verdict, note) => {
+                    runContextAction(() => {
+                      handleForceSave();
+                      recordStyleMark(verdict, contextMenu.selectedText, note);
+                    });
+                  }}
+                  onAddAiNote={note => {
+                    runContextAction(() => {
+                      handleForceSave();
+                      recordStyleNote(contextMenu.selectedText, note);
+                    });
+                  }}
+                  onInsertImage={() => runContextAction(() => pickImage())}
+                  onEpigraph={() => runContextAction(() => openEpigraphDialog())}
+                  onSelectAll={() => runContextAction(selectAllInEditor)}
                 />
-              ) : null}
+              )}
               <ScrollIndicator
                 scrollRef={scrollHost}
                 className="inset-y-1.5 right-[-8px] w-1.5 sm:right-[-14px]"
               />
             </div>
+
+            {/* Заметки и сноски внизу под текстом: настройка «Внизу» или узкий экран. */}
+            {!hideNotesPanel &&
+              notesOpen &&
+              noteCount > 0 &&
+              (editorPrefs.footnotes === 'bottom' || !wideEditor) && (
+                <NotesPanel
+                chapter={chapter}
+                content={content}
+                onChangeContent={handleContentChange}
+                placement="bottom"
+                onClose={() => setNotesOpen(false)}
+                getSelectionText={() =>
+                  editorPrefs.mode === 'rich'
+                    ? richApi.current?.getSelectionText() ?? ''
+                    : markupApi.current?.getSelectionText() ?? ''
+                }
+                focusCommentId={notesFocusId}
+              />
+            )}
           </div>
         </div>
 
-        {/* Невидимый спейсер той же ширины, что рейл: держит поле по центру. */}
-        <EditorFormatSpacer wide={wideEditor} />
+        {/* Заметки и сноски справа от текста — отдельная колонка вне рамки
+            редактора: текст не сжимается вместе с полями. */}
+        {!hideNotesPanel &&
+          wideEditor &&
+          editorPrefs.footnotes === 'right' &&
+          notesOpen &&
+          noteCount > 0 && (
+            <NotesPanel
+            chapter={chapter}
+            content={content}
+            onChangeContent={handleContentChange}
+            placement="right"
+            onClose={() => setNotesOpen(false)}
+            getSelectionText={() =>
+              editorPrefs.mode === 'rich'
+                ? richApi.current?.getSelectionText() ?? ''
+                : markupApi.current?.getSelectionText() ?? ''
+            }
+            focusCommentId={notesFocusId}
+          />
+        )}
+        {!hideNotesPanel &&
+          wideEditor &&
+          editorPrefs.footnotes === 'right' &&
+          !notesOpen &&
+          noteCount > 0 && (
+            <aside className="flex w-9 shrink-0 justify-center border-l border-zinc-200/80 pt-2 dark:border-zinc-800">
+            <button
+              type="button"
+              data-testid="notes-toggle"
+              onClick={() => setNotesOpen(true)}
+              aria-label="Открыть заметки"
+              title="Заметки"
+              className="relative flex h-8 w-8 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-zinc-100 hover:text-foreground dark:hover:bg-zinc-800"
+            >
+              <NOTES className="h-4 w-4" />
+              {noteCount > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-2xs font-semibold tabular-nums text-primary-foreground">
+                  {noteCount > 9 ? '9+' : noteCount}
+                </span>
+              )}
+            </button>
+          </aside>
+        )}
+
       </div>
 
       {/* Футер: счётчики объёма (клик — выбор) и время чтения. */}
-      {showMetaRow && <ChapterMetaRow volume={volume} />}
+      {showMetaRow && <ChapterMetaRow volume={volume} todayText={todayText} />}
 
       {/* Эпиграф: единственный вход правки — инструмент рейла или пилюли. */}
       <ChapterEpigraphDialog

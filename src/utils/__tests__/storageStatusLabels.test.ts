@@ -38,7 +38,7 @@ const BROWSER = {
 describe('mirrorDiskLabel', () => {
   it('называет копию в браузере и отдельно — что папка не выбрана', () => {
     const label = mirrorDiskLabel({ ...base, support: BROWSER });
-    expect(label.text).toContain('в браузере (OPFS) записано в 00:54');
+    expect(label.text).toContain('в браузере записано в 00:54');
     expect(label.text).toContain('папка не выбрана');
     expect(label.tone).toBe('ok');
   });
@@ -52,7 +52,7 @@ describe('mirrorDiskLabel', () => {
       folderWritten: true,
     });
     expect(label.text).toBe(
-      'в браузере (OPFS) записано в 00:54 · папка «Документы/Орихалк Логос» — файл записан'
+      'в браузере записано в 00:54 · папка «Документы/Орихалк Логос» — файл записан'
     );
     expect(label.tone).toBe('ok');
   });

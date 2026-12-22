@@ -107,7 +107,7 @@ export const ContinuousGenerationDialog: React.FC<DialogProps> = ({
 }) => {
   // Этапы диалога — фактические этапы пайплайна книги, а не легаси-пятёрка:
   // у книги может быть свой пайплайн с другими id (редактура, бета-отзыв…).
-  const runStages = resolveRunStages(book);
+  const runStages = useMemo(() => resolveRunStages(book), [book]);
   const agentConfigs = useAgentConfigs(book);
   // Ошибки конфигурации (несовместимый kind/формат, агент без текста) раньше
   // были только подсказкой в «Пайплайнах», а прогон стартовал и терял результат.
@@ -122,6 +122,12 @@ export const ContinuousGenerationDialog: React.FC<DialogProps> = ({
   const byBook = useApiStatsStore(state => state.byBook);
   const budgetStatus = readTokenBudget(book, readBookSpend(byBook, book?.id));
   const runStageIds = runStages.map(stage => stage.id);
+  // Сброс полей диалога привязан к открытию и смене книги/конфига, а не к
+  // каждому автосохранению или изменению бюджета: свежие значения читаем через ref.
+  const bookRef = useRef(book);
+  bookRef.current = book;
+  const budgetStatusRef = useRef(budgetStatus);
+  budgetStatusRef.current = budgetStatus;
 
   const [stageIds, setStageIds] = useState<string[]>(runStageIds);
   const [chaptersToGenerate, setChaptersToGenerate] = useState(
@@ -168,16 +174,18 @@ export const ContinuousGenerationDialog: React.FC<DialogProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    const currentBook = bookRef.current;
+    const currentBudget = budgetStatusRef.current;
     const base = config || DEFAULT_GENERATION_CONFIG;
     // Стартуем с фактических этапов книги; внутри прогона их можно снять.
-    setStageIds(resolveRunStages(book).map(stage => stage.id));
+    setStageIds(resolveRunStages(currentBook).map(stage => stage.id));
     // Дефолт — до финала: пользователь открывает диалог с готовым размером прогона.
-    const remaining = book
-      ? Math.max(1, assessFinaleDistance(book).remaining)
+    const remaining = currentBook
+      ? Math.max(1, assessFinaleDistance(currentBook).remaining)
       : Math.max(1, base.targetChapterCount);
     setChaptersToGenerate(remaining);
     // Старт — с первой главы без текста, а не с активной.
-    setStartNumber(resolveFrontierChapterNumber(book));
+    setStartNumber(resolveFrontierChapterNumber(currentBook));
     setPauseBetweenChapters(base.pauseBetweenChapters);
     setPauseBeforeRevision(
       base.pauseBeforeRevision ?? useSettingsStore.getState().pauseBeforeRevision
@@ -201,14 +209,13 @@ export const ContinuousGenerationDialog: React.FC<DialogProps> = ({
     stopFromBudgetRef.current = false;
     // Бюджет книги — жёсткая граница на этот прогон: остаток становится
     // лимитом остановки. Привычка устройства не перебивает решение книги.
-    if (budgetStatus.budget > 0 && budgetStatus.remaining > 0) {
-      setStopTokens(budgetStatus.remaining);
+    if (currentBudget.budget > 0 && currentBudget.remaining > 0) {
+      setStopTokens(currentBudget.remaining);
       stopFromBudgetRef.current = true;
     }
     setRunDirective('');
     setOverrunOpen(false);
     setReplanOpen(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, config, defaultChannel, book?.id]);
 
   const toggleStage = (stageId: string) => {
@@ -217,7 +224,10 @@ export const ContinuousGenerationDialog: React.FC<DialogProps> = ({
     );
   };
 
-  const checkedStages = runStages.filter(stage => stageIds.includes(stage.id));
+  const checkedStages = useMemo(
+    () => runStages.filter(stage => stageIds.includes(stage.id)),
+    [runStages, stageIds]
+  );
   // Легаси-список `generationConfig.steps` обслуживает книги без своего пайплайна.
   // Обновляем только этапы, участвующие в прогоне, — остальные значения (например,
   // этап, выключенный в пресете) оставляем как были.
@@ -265,8 +275,7 @@ export const ContinuousGenerationDialog: React.FC<DialogProps> = ({
       hasKey,
       channel
     );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [book, stageIds, chaptersToGenerate, hasKey]);
+  }, [book, checkedStages, chaptersToGenerate, hasKey, channel]);
 
   const buildConfig = (): BookGenerationConfig => ({
     // Конфиг книги не заменяем целиком: пайплайн и объём главы, выбранные в

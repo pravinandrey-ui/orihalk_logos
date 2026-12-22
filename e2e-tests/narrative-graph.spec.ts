@@ -5,7 +5,7 @@ import { gotoApp, seedBook, type BookFixture } from './fixtures/book';
  * Нелинейный сюжет: видимый вход в граф и ветвление от главы.
  *
  * У книги без веток дерево, текст и выгрузка выглядят как раньше, а граф
- * сюжета живёт в меню «…» строки рабочей зоны.
+ * сюжета живёт в «Мир → Сюжет → Граф»; пункт меню «…» ведёт туда же.
  */
 
 const BOOK: BookFixture = {
@@ -22,10 +22,12 @@ const BOOK: BookFixture = {
 
 const DESKTOP = { width: 1440, height: 900 };
 
-/** Вход один: меню «…» строки рабочей зоны → «Граф сюжета…». */
+/** Вход: меню «…» строки рабочей зоны → «Граф сюжета…» ведёт в «Мир → Сюжет → Граф». */
 async function openNarrativeGraph(page: Page): Promise<void> {
   await page.getByTestId('action-bar-menu').click();
   await page.getByTestId('action-bar-narrative-graph').click();
+  await expect(page.getByTestId('story-movement-tab')).toBeVisible();
+  await expect(page.getByTestId('story-view-graph')).toHaveAttribute('aria-selected', 'true');
 }
 
 test('граф сюжета открывает все главы', async ({ page }) => {
@@ -35,15 +37,20 @@ test('граф сюжета открывает все главы', async ({ page
 
   await openNarrativeGraph(page);
 
-  const dialog = page.getByTestId('narrative-graph');
-  await expect(dialog).toBeVisible();
+  const section = page.getByTestId('story-movement-tab');
+  await expect(section).toBeVisible();
   // Число узлов равно числу глав: граф — карта книги, а не её часть.
-  await expect(dialog.getByTestId('narrative-node')).toHaveCount(BOOK.chapters.length);
+  await expect(section.getByTestId('narrative-node')).toHaveCount(BOOK.chapters.length);
 
-  await dialog.getByTestId('narrative-node').nth(1).click();
-  await expect(dialog.getByTestId('narrative-selection')).toContainText('Развилка');
-  await dialog.getByRole('button', { name: 'Перейти к главе' }).click();
-  await expect(dialog).toHaveCount(0);
+  await section.getByTestId('narrative-node').nth(1).click();
+  await expect(section.getByTestId('narrative-selection')).toContainText('Развилка');
+  await section.getByRole('button', { name: 'Перейти к главе' }).click();
+  // «Перейти к главе» возвращает в рабочую зону, а не оставляет в «Мире».
+  await expect(page.getByTestId('app-nav-desktop').getByTestId('app-tab-workspace')).toHaveAttribute(
+    'aria-current',
+    'page'
+  );
+  await expect(page.getByTestId('story-movement-tab')).toHaveCount(0);
 });
 
 test('«Вариант от этой главы» добавляет ветку в дерево', async ({ page }) => {
@@ -52,14 +59,16 @@ test('«Вариант от этой главы» добавляет ветку 
   await gotoApp(page);
 
   await openNarrativeGraph(page);
-  const dialog = page.getByTestId('narrative-graph');
-  await expect(dialog).toBeVisible();
+  const section = page.getByTestId('story-movement-tab');
+  await expect(section).toBeVisible();
 
-  await dialog.getByTestId('narrative-node').nth(1).click();
-  await dialog.getByRole('button', { name: 'Вариант от этой главы' }).click();
+  await section.getByTestId('narrative-node').nth(1).click();
+  await section.getByRole('button', { name: 'Вариант от этой главы' }).click();
 
-  await expect(dialog).toHaveCount(0);
-  // Группа вариантов видна в дереве: пилюля ветки и метка главы-варианта.
+  // Новая ветка сразу видна на графе.
+  await expect(section.getByTestId('narrative-node')).toHaveCount(BOOK.chapters.length + 1);
+  // И в дереве рабочей зоны: пилюля ветки и метка главы-варианта.
+  await page.getByTestId('app-nav-desktop').getByTestId('app-tab-workspace').click();
   await expect(page.getByTestId('chapter-branch-pill')).toBeVisible();
   await expect(page.getByTestId('chapter-branch-badge')).toHaveCount(1);
 });

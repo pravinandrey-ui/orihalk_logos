@@ -11,8 +11,8 @@
 
 /** Четыре под-вкладки «Деталей» — порядок задаёт `SegmentedControl`. */
 export const DETAILS_TAB_LABELS = {
-  agents: 'Агенты',
-  pipelines: 'Пайплайны',
+  agents: 'Помощники',
+  pipelines: 'Сценарии работы',
   external: 'Промпт-мастерская',
   library: 'Библиотека',
 } as const;

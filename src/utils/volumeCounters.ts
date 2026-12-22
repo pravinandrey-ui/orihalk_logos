@@ -36,21 +36,25 @@ export function estimateCharacters(words: number): number {
 
 export type CounterFormat = 'words' | 'charsWithSpaces' | 'authorSheets';
 
-/** Канонический порядок показа: слова → знаки → а.л. */
+/** Канонический порядок показа: авторские листы → знаки → слова. */
 export const COUNTER_FORMATS: readonly CounterFormat[] = [
-  'words',
-  'charsWithSpaces',
   'authorSheets',
+  'charsWithSpaces',
+  'words',
 ];
 
 export const COUNTER_FORMAT_LABELS: Record<CounterFormat, string> = {
-  words: 'Слова',
-  charsWithSpaces: 'Символы с пробелами',
   authorSheets: 'Авторские листы (40 000 знаков)',
+  charsWithSpaces: 'Знаки с пробелами',
+  words: 'Слова',
 };
 
-/** Слова — обязательный счётчик, его нельзя выключить. */
-export const DEFAULT_COUNTER_FORMATS: CounterFormat[] = ['words'];
+/**
+ * По умолчанию виден только основной счётчик — авторские листы. Знаки и слова
+ * включаются вручную в меню счётчика или в «Настройках → Интерфейс». Ни один
+ * счётчик не является обязательным, но хотя бы один остаётся видимым.
+ */
+export const DEFAULT_COUNTER_FORMATS: CounterFormat[] = ['authorSheets'];
 
 export interface Volume {
   /** Слов в тексте. */
@@ -128,13 +132,23 @@ function formatChars(chars: number): string {
   return `${formatGrouped(chars)} ${pluralize(chars, ['знак', 'знака', 'знаков'])}`;
 }
 
-/** Приводит набор счётчиков к каноническому виду: слова всегда включены. */
+/**
+ * Приводит набор счётчиков к каноническому виду. Пустой или неизвестный набор
+ * становится авторскими листами: счётчики не исчезают все разом.
+ */
 export function normalizeCounterFormats(
   formats: ReadonlyArray<CounterFormat> | null | undefined
 ): CounterFormat[] {
   const chosen = new Set<CounterFormat>(formats ?? []);
-  chosen.add('words');
-  return COUNTER_FORMATS.filter(format => chosen.has(format));
+  const result = COUNTER_FORMATS.filter(format => chosen.has(format));
+  return result.length > 0 ? result : ['authorSheets'];
+}
+
+/** Один счётчик в его подписи: `0,18 а.л.`, `7 210 знаков`, `1 234 слова`. */
+export function formatCounterValue(volume: Volume, format: CounterFormat): string {
+  if (format === 'words') return formatWords(volume.words);
+  if (format === 'charsWithSpaces') return formatChars(volume.chars);
+  return `${formatAuthorSheets(volume.chars)} а.л.`;
 }
 
 /**
@@ -145,13 +159,9 @@ export function formatVolume(
   volume: Volume,
   formats: ReadonlyArray<CounterFormat> = DEFAULT_COUNTER_FORMATS
 ): string {
-  const parts: string[] = [];
-  for (const format of normalizeCounterFormats(formats)) {
-    if (format === 'words') parts.push(formatWords(volume.words));
-    if (format === 'charsWithSpaces') parts.push(formatChars(volume.chars));
-    if (format === 'authorSheets') parts.push(`${formatAuthorSheets(volume.chars)} а.л.`);
-  }
-  return parts.join(' · ');
+  return normalizeCounterFormats(formats)
+    .map(format => formatCounterValue(volume, format))
+    .join(' · ');
 }
 
 /**
@@ -166,6 +176,7 @@ export function formatMetadataVolume(
   const allowed = normalizeCounterFormats(formats).filter(
     format => hasChars || format === 'words'
   );
+  if (allowed.length === 0) return '';
   return formatVolume(
     { words: meta.totalWords ?? 0, chars: hasChars ? meta.totalChars! : 0 },
     allowed

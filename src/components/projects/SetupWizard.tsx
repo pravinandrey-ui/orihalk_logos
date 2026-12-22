@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Book,
+  BookForm,
   BookKind,
   ChapterWordRange,
   GenerationStepId,
@@ -16,6 +17,7 @@ import { AgentConfig } from '../../types/agent';
 import { buildStyleInstruction } from '../../data/styleInstruction';
 import { getEffectiveGenres, getPopularGenres } from '../../data/genreCatalogue';
 import { useLibraryStore } from '../../stores/useLibraryStore';
+import { useInterfaceMode } from '../../hooks/useInterfaceMode';
 import { buildGenreResolver } from '../../utils/genreOverlay';
 import { sessionOrDefaultChannel } from '../../utils/launchChannel';
 import { canAdaptPrompts, runPromptAdapter } from '../../agents/runner';
@@ -56,6 +58,7 @@ import {
   StageModePresetId,
 } from './setupWizardConfig';
 import { STEP_LABELS } from '../../data/generationSteps';
+import { formFromBookKind, formToBookKind } from '../../data/workTypes';
 import {
   DEFAULT_WIZARD_MODE,
   modeToSteps,
@@ -63,13 +66,14 @@ import {
   type WizardMode,
 } from './wizard/wizardMode';
 import { ModalShell } from '../ui/modal-shell';
-import { TEMP_PRESETS, WIZARD_STEPS, WIZARD_STEP_DESCRIPTIONS, type TempPreset } from './setupWizardConfig';
+import { TEMP_PRESETS, WIZARD_STEP_DESCRIPTIONS, wizardFlowSteps, type TempPreset } from './setupWizardConfig';
 import { WizardFooter } from './wizard/WizardFooter';
 import { WizardStepHeader } from './wizard/WizardStepHeader';
 import { WizardHeader } from './wizard/WizardHeader';
 import { BookIdeaDialog } from './wizard/BookIdeaDialog';
 import { useBookIdeaApply } from './wizard/useBookIdeaApply';
 import { WizardStepIdeaStyle } from './wizard/WizardStepIdeaStyle';
+import { WizardStepBookBasics } from './wizard/WizardStepBookBasics';
 import { promptSetForGenres } from '../../data/genreSets';
 import type { PromptSetId } from '../../agents/prompts/sets';
 import { WizardStepScope } from './wizard/WizardStepScope';
@@ -85,6 +89,7 @@ import {
 import { CustomStyleWizard } from '../style/CustomStyleWizard';
 import { useMannerSelection, type MannerValue } from '../style/useMannerSelection';
 import { askConfirm } from '../../utils/confirmAction';
+import { readOnboardingSurvey } from '../../utils/onboardingSurvey';
 
 /** Стартовый состав этапов авторского режима задаётся в одном месте. */
 const WIZARD_INITIAL_STEPS = modeToSteps(DEFAULT_WIZARD_MODE);
@@ -95,6 +100,8 @@ interface SetupWizardProps {
   onComplete: (book: Book, options: { startGeneration: boolean }) => void;
   /** Тип создаваемого проекта: книга (по умолчанию) или рассказ. */
   bookKind?: BookKind;
+  /** Авторская форма из верхнего фильтра библиотеки (роман, повесть…). */
+  initialForm?: BookForm | null;
   /** id книги-черновика: мастер открыт по «Продолжить настройку». */
   resumeBookId?: string | null;
   /** Переключиться на другую незавершённую настройку из шапки мастера. */
@@ -113,9 +120,25 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
   onOpenChange,
   onComplete,
   bookKind = 'book',
+  initialForm = null,
   resumeBookId = null,
   onResumeDraft,
 }) => {
+  // Ответы стартового опроса — только предпочтения по умолчанию для мастера.
+  const surveyPrefs = React.useMemo(() => readOnboardingSurvey(), []);
+  const { showAi } = useInterfaceMode();
+  const authorOnly = !showAi;
+  /** Режим, который реально применяется: без ИИ всегда авторский «Я пишу сам». */
+  const effectiveMode: WizardMode = authorOnly
+    ? DEFAULT_WIZARD_MODE
+    : (surveyPrefs.mode ?? DEFAULT_WIZARD_MODE);
+  const defaultForm = useMemo(
+    () =>
+      initialForm ??
+      (bookKind === 'book' ? surveyPrefs.form : undefined) ??
+      formFromBookKind(bookKind),
+    [initialForm, bookKind, surveyPrefs]
+  );
   const createNewBook = useBookStore(state => state.createNewBook);
   const completeWizardDraft = useBookStore(state => state.completeWizardDraft);
   const hasKeyForProvider = useSettingsStore(state => state.hasKeyForProvider);
@@ -132,10 +155,17 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
   const [draftOfferDismissed, setDraftOfferDismissed] = useState(false);
 
   // Шаг 1 — Идея и стиль
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [synopsis, setSynopsis] = useState('');
-  // Тип произведения: книга или рассказ. Инициализируется из пропа мастера.
-  const [kind, setKind] = useState<BookKind>(bookKind);
+  // Авторский тип произведения инициализируется из технического профиля мастера.
+  const [form, setForm] = useState<BookForm>(() => defaultForm);
+  const kind = formToBookKind(form);
+  // Совместимый вход для сценариев, которые исторически говорят техническим
+  // `BookKind` (идея книги, черновик): выбор пользователя сохраняется в `form`.
+  const setKind = (next: BookKind | ((prev: BookKind) => BookKind)) => {
+    setForm(prev => formFromBookKind(typeof next === 'function' ? next(formToBookKind(prev)) : next));
+  };
   // Целевая аудитория книги (возраст, ожидания читателя, контент-предупреждения).
   const [audience, setAudience] = useState<TargetAudience>({});
   // Стиль: жанры, одна манера, тон и свои образцы. Свободного поля жанра
@@ -188,6 +218,8 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
   const [chapterWordRange, setChapterWordRange] = useState<ChapterWordRange>(
     DEFAULT_CHAPTER_WORD_RANGE
   );
+  // Объём главы необязателен: по умолчанию не ограничиваем главу числом слов.
+  const [limitChapterVolume, setLimitChapterVolume] = useState(false);
 
   // Значения по умолчанию — из настроек API, а не из констант: иначе мастер
   // показывал бы «DeepSeek», хотя автор давно работает на другом провайдере.
@@ -200,7 +232,8 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
   const [fallbackProvider, setFallback] = useState<LLMProvider | 'none'>(settingsFallback);
   // Режим работы: по умолчанию авторский «Я пишу сам». Задаёт стартовый
   // состав этапов (дальше он редактируется).
-  const [mode, setMode] = useState<WizardMode>(DEFAULT_WIZARD_MODE);
+  const [mode, setMode] = useState<WizardMode>(effectiveMode);
+  const flowSteps = useMemo(() => wizardFlowSteps(mode), [mode]);
   // «По жанру» — умолчание мастера: температуры жанрового набора уже действуют,
   // поэтому в конфиг при создании ничего не пишется.
   const [tempPreset, setTempPreset] = useState<TempPreset>('genre');
@@ -210,7 +243,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
 
   // Шаг 4 — состав пайплайна главы (порядок нормализует «Мир» последним)
   const [steps, setSteps] = useState<GenerationStepId[]>(() =>
-    stepsForKind(bookKind, DEFAULT_WIZARD_MODE)
+    stepsForKind(formToBookKind(defaultForm), effectiveMode)
   );
   const [pauseBetweenChapters, setPauseBetweenChapters] = useState(true);
 
@@ -272,10 +305,15 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
   // а не с констант мастера.
   useEffect(() => {
     if (!open) return;
-    setKind(bookKind);
+    setForm(defaultForm);
     setDefault(settingsProvider);
     setFallback(settingsFallback);
-  }, [open, bookKind, settingsProvider, settingsFallback]);
+    // Без ИИ черновик и опросы не могут включить режимы помощников.
+    if (authorOnly) {
+      setMode(DEFAULT_WIZARD_MODE);
+      setSteps(stepsForKind(formToBookKind(defaultForm), DEFAULT_WIZARD_MODE));
+    }
+  }, [open, bookKind, initialForm, settingsProvider, settingsFallback, authorOnly, defaultForm]);
 
   // Возврат в незавершённую настройку: поля и шаг читаются из книги-черновика.
   // Гидратация идёт один раз на книгу, иначе любая правка поля возвращала бы
@@ -301,6 +339,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
       setTitle,
       setSynopsis,
       setKind,
+      setForm,
       setAudience,
       setStyle: value => setStyleValue({ ...value, userQuotes: {} }),
       setBriefRaw,
@@ -310,6 +349,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
       setStoryCount,
       setChaptersPerStory,
       setChapterWordRange,
+      setLimitChapterVolume,
       setDefaultProvider: setDefault,
       setFallbackProvider: setFallback,
       setTempPreset,
@@ -324,8 +364,25 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
       setStageModes,
       setStageModePreset,
     });
-    setStep(clampDraftStep(draftRecord?.step ?? 0, WIZARD_STEPS.length));
-  }, []);
+    // Восстановленный черновик мог хранить ИИ-режим и ИИ-флаги — без ИИ они
+    // не применяются: книга создаётся авторским путём.
+    if (authorOnly) {
+      setMode(DEFAULT_WIZARD_MODE);
+      setSteps(modeToSteps(DEFAULT_WIZARD_MODE));
+      setOutlineMode('manual');
+      setStartNow(false);
+      setAdaptPrompts(false);
+      setRefineSeedWithAi(false);
+      setBriefRaw('');
+      setCreativeBrief(null);
+      setBriefFromIdea(false);
+      setChatSeed(null);
+      setAdapterChatResult(null);
+      setStructureChat(null);
+    }
+    const restoredMode = authorOnly ? DEFAULT_WIZARD_MODE : (restored.mode ?? DEFAULT_WIZARD_MODE);
+    setStep(clampDraftStep(draftRecord?.step ?? 0, wizardFlowSteps(restoredMode).length));
+  }, [authorOnly]);
 
   useEffect(() => {
     if (!open || !resumeBookId) {
@@ -336,6 +393,19 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     if (hydratedRef.current === resumeBookId) return;
     hydrateDraft(resumeBookId);
   }, [open, resumeBookId, hydrateDraft]);
+
+  // Гидратация и смена режима интерфейса не должны оставлять включёнными
+  // ИИ-переключатели: без ИИ их просто нет на экране, и запускать нечего.
+  useEffect(() => {
+    if (!authorOnly || !open) return;
+    setMode(DEFAULT_WIZARD_MODE);
+    setOutlineMode('manual');
+    setStartNow(false);
+    setAdaptPrompts(false);
+    setRefineSeedWithAi(false);
+    setIdeaDialogOpen(false);
+    setCustomStyleOpen(false);
+  }, [authorOnly, open]);
 
   // Каждое открытие мастера заново предлагает последний черновик из Библиотеки:
   // крестик очищает форму, но не работу — возврат не должен зависеть от того,
@@ -354,6 +424,12 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     const node = bodyRef.current;
     if (node) node.scrollTop = 0;
   }, [open, step, isCreating]);
+
+  // Смена режима меняет длину потока шагов: поздний шаг из полного мастера
+  // схлопывается в единственный экран «О книге», а не остаётся за границей.
+  useEffect(() => {
+    if (step >= flowSteps.length) setStep(flowSteps.length - 1);
+  }, [flowSteps.length, step]);
 
   // Рассказ — короткая форма: не даём числу глав выйти за верхнюю границу жанра.
   useEffect(() => {
@@ -422,11 +498,12 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
 
   const resetAll = () => {
     setStep(0);
+    setDetailsOpen(false);
     setIdeaDialogOpen(false);
     setStaleDraft(false);
     setTitle('');
     setSynopsis('');
-    setKind(bookKind);
+    setForm(defaultForm);
     setAudience({});
     setStyleValue({
       selectedAuthors: [],
@@ -448,12 +525,13 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     setStoryCount(DEFAULT_COLLECTION_STORY_COUNT);
     setChaptersPerStory(DEFAULT_CHAPTERS_PER_STORY);
     setChapterWordRange(DEFAULT_CHAPTER_WORD_RANGE);
+    setLimitChapterVolume(false);
     setDefault(settingsProvider);
     setFallback(settingsFallback);
     setTempPreset('genre');
-    setMode(DEFAULT_WIZARD_MODE);
+    setMode(effectiveMode);
     setPromptSetOverride(null);
-    setSteps(stepsForKind(bookKind, DEFAULT_WIZARD_MODE));
+    setSteps(stepsForKind(formToBookKind(defaultForm), effectiveMode));
     setPauseBetweenChapters(true);
     setStageModes(defaultDraftStageModes());
     setStageChats({});
@@ -492,6 +570,8 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
    * подставляется, но остаётся редактируемым в плитке «Этапы».
    */
   const handleModeChange = async (next: WizardMode) => {
+    // Без ИИ плитка режима показывает одну спокойную подпись — переключать нечего.
+    if (authorOnly) return;
     // Ручной состав этапов не стирается молча: сначала спрашиваем.
     const customized = JSON.stringify(steps) !== JSON.stringify(stepsForKind(kind, mode));
     if (customized) {
@@ -605,6 +685,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
       title,
       synopsis,
       kind,
+      form,
       audience,
       selectedGenres,
       selectedAuthors,
@@ -616,10 +697,11 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
       storyCount,
       chaptersPerStory,
       chapterWordRange,
+      limitChapterVolume,
       defaultProvider,
       fallbackProvider,
       tempPreset,
-      mode,
+      mode: authorOnly ? DEFAULT_WIZARD_MODE : mode,
       steps: orderedSteps,
       pauseBetweenChapters,
       generateStructure,
@@ -703,9 +785,12 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
    * промптов. `adaptedPrompts` передаётся явно: адаптация выполняется в момент
    * завершения мастера, а не по кнопке, и её результат живёт только в этом вызове.
    */
-  const buildBookPipeline = (adaptedPrompts: Record<string, { systemPrompt: string }> = {}) =>
+  const buildBookPipeline = (
+    adaptedPrompts: Record<string, { systemPrompt: string }> = {},
+    stepsForPipeline: GenerationStepId[] = orderedSteps.length > 0 ? orderedSteps : ['world']
+  ) =>
     buildBookPipelineFromSettings({
-      orderedSteps,
+      orderedSteps: stepsForPipeline,
       stageModes,
       stageChats,
       customStages,
@@ -778,10 +863,9 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     [estimateBook, creativeBrief, doctorGaps]
   );
 
-  const canProceed = () => {
-    if (step === 0) return title.trim().length > 0;
-    return true;
-  };
+  // Название необязательно на любом шаге: мастер не допрашивает автора и не
+  // запирает переходы из-за пустого поля.
+  const canProceed = () => true;
 
   /**
    * Тон и провайдер больше не пишутся в глобальные настройки: и то и другое
@@ -851,10 +935,11 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
 
   /** Завершение мастера: сценарий целиком живёт в `finishWizard`. */
   const handleFinish = async () => {
+    const selfMode = authorOnly || mode === DEFAULT_WIZARD_MODE;
     // Сырой замысел без разбора не уходит в книгу: структура из него не
     // соберётся, и автор получит пустую книгу при непустом поле. Спрашиваем —
     // вернуться и разобрать или создать без замысла.
-    if (briefRaw.trim() && !briefForSave) {
+    if (!selfMode && briefRaw.trim() && !briefForSave) {
       const confirmed = await askConfirm({
         title: 'Замысел не разобран',
         description:
@@ -867,7 +952,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     // Не блокируем, а называем цену: архитектор заполнит пустоты клише.
     // Разбор в состоянии приходит с задержкой, поэтому и гейт, и завершение
     // читают один и тот же живой разбор (`briefForSave`), а не прошлый бриф.
-    const briefForGate = briefForSave;
+    const briefForGate = selfMode ? null : briefForSave;
     const missingHighLeverage = briefForGate
       ? missingHighLeverageComponents(briefForGate)
       : [];
@@ -886,6 +971,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
       synopsis,
       genre,
       kind,
+      form,
       audience,
       selectedAuthors,
       selectedGenres,
@@ -896,29 +982,30 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
       targetChapterCount,
       pauseBetweenChapters,
       chapterWordRange,
+      limitChapterVolume,
       storyCount,
       chaptersPerStory,
-      generateStructure,
-      outlineMode,
-      refineSeedWithAi,
-      chatSeed,
+      generateStructure: selfMode ? false : generateStructure,
+      outlineMode: selfMode ? 'manual' : outlineMode,
+      refineSeedWithAi: selfMode ? false : refineSeedWithAi,
+      chatSeed: selfMode ? null : chatSeed,
       structureChannel,
       // Структура из чата применяется **по факту её наличия**, а не по режиму
       // шага: разобранный ответ уже получен от модели, и гейт «Структура /
       // По ходу» молча выбрасывал его. Переключение канала на API по-прежнему
-      // возвращает ход модели.
+      // возвращает ход модели. В авторском режиме чат-ответов не бывает.
       structureChatOutline:
-        structureChannel === 'external' ? (structureChat?.outline ?? null) : null,
+        !selfMode && structureChannel === 'external' ? (structureChat?.outline ?? null) : null,
       structureChatCollection:
-        structureChannel === 'external' ? (structureChat?.collection ?? null) : null,
-      adaptPrompts,
+        !selfMode && structureChannel === 'external' ? (structureChat?.collection ?? null) : null,
+      adaptPrompts: selfMode ? false : adaptPrompts,
       adapterChannel,
-      adapterChatResult,
-      startNow,
+      adapterChatResult: selfMode ? null : adapterChatResult,
+      startNow: selfMode ? false : startNow,
       estimateBook,
       draftBookId: draftBook.draftBookId,
-      hasKey: hasKeyForProvider(defaultProvider),
-      generationChannel,
+      hasKey: selfMode ? false : hasKeyForProvider(defaultProvider),
+      generationChannel: selfMode ? 'external' : generationChannel,
       isCancelled: () => cancelRequestedRef.current,
       setStep,
       setError,
@@ -940,12 +1027,17 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
       if (cancelRequestedRef.current) setCreateCancelled(true);
     });
   };
-  const isLast = step === WIZARD_STEPS.length - 1;
+  const safeStep = Math.min(step, Math.max(0, flowSteps.length - 1));
+  const isLast = safeStep === flowSteps.length - 1;
   // Завершить мастер можно только с названием и хотя бы одним этапом.
   const canFinish = canFinishWizard(title, orderedSteps);
 
-  const currentStep = WIZARD_STEPS[step];
+  const currentStep = flowSteps[safeStep];
   const CurrentStepIcon = currentStep.icon;
+  const stepDescription =
+    currentStep.id === 'about'
+      ? 'Название и тип книги. Остальное можно настроить позже в карточке книги.'
+      : WIZARD_STEP_DESCRIPTIONS[currentStep.id as keyof typeof WIZARD_STEP_DESCRIPTIONS];
 
   /**
    * Манера из идеи: свой пресет в Библиотеке + сразу в стиль книги.
@@ -972,7 +1064,10 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     setAudience,
     setStyleValue,
     setTargetChapterCount,
-    setChapterWordRange,
+    setChapterWordRange: next => {
+      setChapterWordRange(next);
+      setLimitChapterVolume(true);
+    },
     setStep,
     setBriefRaw,
     setCreativeBrief,
@@ -988,10 +1083,13 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
         header={
           <WizardHeader
             kind={kind}
-            step={step}
+            form={form}
+            steps={flowSteps}
+            step={safeStep}
             onSelectStep={setStep}
             disabled={isCreating}
             onOpenBookIdea={() => setIdeaDialogOpen(true)}
+            showBookIdea={!authorOnly}
             draftSavedAt={draftBook.savedAt}
             resuming={!!draftBook.draftBookId}
             staleDraft={staleDraft}
@@ -1005,15 +1103,18 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
         bodyRef={bodyRef}
         footer={
           <WizardFooter
-            step={step}
+            step={safeStep}
             isLast={isLast}
             isCreating={isCreating}
             canProceed={canProceed()}
             canFinish={canFinish}
             kind={kind}
+            form={form}
             resuming={!!draftBook.draftBookId}
             onBack={() => setStep(s => Math.max(0, s - 1))}
-            onNext={() => canProceed() && setStep(s => Math.min(WIZARD_STEPS.length - 1, s + 1))}
+            onNext={() =>
+              canProceed() && setStep(s => Math.min(flowSteps.length - 1, s + 1))
+            }
             onFinish={() => {
               void handleFinish();
             }}
@@ -1055,18 +1156,42 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
             сдвиг 4px: движение объясняет, что экран сменился, и молчит, если
             у пользователя включено «меньше движения» (общее правило в
             `globals.css` гасит анимации). */}
-        <div key={step} className="animate-in space-y-4 fade-in-0 slide-in-from-bottom-1">
+        <div
+          key={currentStep.id}
+          className="animate-in space-y-4 fade-in-0 slide-in-from-bottom-1"
+        >
           <WizardStepHeader
             icon={CurrentStepIcon}
             title={currentStep.title}
-            description={WIZARD_STEP_DESCRIPTIONS[currentStep.id]}
+            description={stepDescription}
           />
-          {step === 0 && (
+          {currentStep.id === 'about' && (
+            <WizardStepBookBasics
+              title={title}
+              setTitle={setTitle}
+              form={form}
+              setForm={setForm}
+              synopsis={synopsis}
+              setSynopsis={setSynopsis}
+              selectedGenres={selectedGenres}
+              onToggleGenre={manner.toggleGenre}
+              allGenres={allGenres}
+              popularGenres={popularGenres}
+              showModeChoice={!authorOnly}
+              mode={mode}
+              onModeChange={next => {
+                void handleModeChange(next);
+              }}
+              detailsOpen={detailsOpen}
+              onDetailsOpenChange={setDetailsOpen}
+            />
+          )}
+          {currentStep.id === 'idea-style' && (
             <WizardStepIdeaStyle
               title={title}
               setTitle={setTitle}
-              kind={kind}
-              setKind={setKind}
+              form={form}
+              setForm={setForm}
               synopsis={synopsis}
               setSynopsis={setSynopsis}
               audience={audience}
@@ -1074,17 +1199,17 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
               manner={manner}
               allGenres={allGenres}
               popularGenres={popularGenres}
-              onOpenCustomStyle={() => setCustomStyleOpen(true)}
+              onOpenCustomStyle={authorOnly ? () => {} : () => setCustomStyleOpen(true)}
               promptSetId={effectivePromptSet}
               onSelectPromptSet={setPromptSetOverride}
-              mode={mode}
-              onModeChange={mode => {
-                void handleModeChange(mode);
+              mode={authorOnly ? DEFAULT_WIZARD_MODE : mode}
+              onModeChange={next => {
+                void handleModeChange(next);
               }}
             />
           )}
 
-          {step === 1 && (
+          {currentStep.id === 'scope' && (
             <WizardStepScope
               kind={kind}
               targetChapterCount={targetChapterCount}
@@ -1093,16 +1218,20 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
               setOutlineMode={setOutlineMode}
               chapterWordRange={chapterWordRange}
               setChapterWordRange={setChapterWordRange}
+              limitChapterVolume={limitChapterVolume}
+              setLimitChapterVolume={setLimitChapterVolume}
               storyCount={storyCount}
               setStoryCount={setStoryCount}
               chaptersPerStory={chaptersPerStory}
               setChaptersPerStory={setChaptersPerStory}
               tokenEstimate={tokenEstimate}
+              askChapterCount={
+                mode === 'ai' || (mode === 'assist' && outlineMode === 'agent')
+              }
             />
           )}
 
-          {/* Объединённый шаг: канал → провайдер → тон → этапы → промпты. */}
-          {step === 2 && (
+          {currentStep.id === 'agents' && (
             <WizardStepAgents
               settingsProvider={settingsProvider}
               settingsFallback={settingsFallback}
@@ -1135,7 +1264,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
             />
           )}
 
-          {step === 3 && (
+          {currentStep.id === 'launch' && (
             <WizardStepLaunch
               externalPrompt={externalPrompt}
               briefRaw={briefRaw}
@@ -1200,6 +1329,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
               generationChannel={generationChannel}
               tokenEstimate={tokenEstimate}
               kind={kind}
+              form={form}
               isCreating={isCreating}
               creatingSubstep={creatingSubstep}
               creatingNote={structureTitleNote}
@@ -1211,24 +1341,27 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
 
       </ModalShell>
 
-      {/* «Придумать с ИИ»: проверенная идея заполняет идею и объём. */}
-      <BookIdeaDialog
-        open={ideaDialogOpen}
-        onOpenChange={setIdeaDialogOpen}
-        book={estimateBook}
-        knownGenres={allGenres}
-        current={{ title, genres: selectedGenres, kind }}
-        onApply={applyIdea}
-      />
+      {/* «Придумать с ИИ» и манера через модель не рендерятся без ИИ: кнопок,
+          которые их открывают, в этом режиме нет. */}
+      {!authorOnly && (
+        <>
+          <BookIdeaDialog
+            open={ideaDialogOpen}
+            onOpenChange={setIdeaDialogOpen}
+            book={estimateBook}
+            knownGenres={allGenres}
+            current={{ title, genres: selectedGenres, kind }}
+            onApply={applyIdea}
+          />
 
-      {/* Своя манера (внешний чат или API): пресет сохраняется в Библиотеку и
-          сразу становится манерой книги. */}
-      <CustomStyleWizard
-        open={customStyleOpen}
-        onOpenChange={setCustomStyleOpen}
-        context={{ name: title, genres: selectedGenres, genre, tone }}
-        onCreated={preset => manner.applyManner(preset)}
-      />
+          <CustomStyleWizard
+            open={customStyleOpen}
+            onOpenChange={setCustomStyleOpen}
+            context={{ name: title, genres: selectedGenres, genre, tone }}
+            onCreated={preset => manner.applyManner(preset)}
+          />
+        </>
+      )}
     </>
   );
 };

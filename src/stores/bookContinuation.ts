@@ -11,8 +11,8 @@ import type { StoreApi } from 'zustand';
 import type { Book } from '../types/book';
 import type { BookState } from './useBookStore';
 import { addChapterToBook } from './bookStoryActions';
-import { getBookById, getBookList, saveBookToStorage } from '../utils/storage';
-import { invalidateContextCache } from '../utils/contextBuilder';
+import { getBookById } from '../utils/storage';
+import { commitBook } from './commitBook';
 
 /** Больше десяти глав за один заход — это уже новый акт, а не «дописать». */
 export const MAX_CONTINUATION_CHAPTERS = 10;
@@ -82,17 +82,17 @@ export function createBookContinuationActions(
       if (trimmedDirection) updated.continuationDirection = trimmedDirection;
       else delete updated.continuationDirection;
 
-      invalidateContextCache(current.id);
-      const result = saveBookToStorage(updated);
       // Активную книгу меняем только если дописывали именно её. Иначе диалог
       // из «Проектов» увёл бы рабочую зону в другую книгу до решения автора.
-      const isOpen = state.currentBook?.id === updated.id;
-      set({
-        ...(isOpen ? { currentBook: updated, activeChapterId: firstNew.id } : {}),
-        bookList: getBookList(),
-        lastQuotaError: result.isQuotaExceeded ? result.error || null : null,
+      const result = commitBook(set, get, updated, {
+        currentExtra: { activeChapterId: firstNew.id },
       });
-      return firstNew.id;
+      // Активную книгу меняем только если дописывали именно её. Иначе диалог
+      // из «Проектов» увёл бы рабочую зону в другую книгу до решения автора.
+      if (result.success && get().currentBook?.id === updated.id) {
+        set({ activeChapterId: firstNew.id });
+      }
+      return result.success ? firstNew.id : null;
     },
 
     clearContinuationDirection: () => {
@@ -100,9 +100,7 @@ export function createBookContinuationActions(
       if (!current?.continuationDirection) return;
       const updated: Book = { ...current, updatedAt: Date.now() };
       delete updated.continuationDirection;
-      invalidateContextCache(current.id);
-      saveBookToStorage(updated);
-      set({ currentBook: updated, bookList: getBookList() });
+      commitBook(set, get, updated, { skipBookList: true });
     },
   };
 }

@@ -4,6 +4,7 @@ import { hasActiveApiKey } from '../../utils/pipelineResolve';
 import { getSessionChannel } from '../../utils/launchChannel';
 import { errorMessage } from '../../utils/jsonValue';
 import { useBookStore } from '../../stores/useBookStore';
+import { useInterfaceMode } from '../../hooks/useInterfaceMode';
 import { ModalShell } from '../ui/modal-shell';
 import { Button } from '../ui/button';
 import { Checkbox } from '../ui/checkbox';
@@ -38,6 +39,7 @@ export const ContinuationDialog: React.FC<ContinuationDialogProps> = ({
   summaryText,
   onCreated,
 }) => {
+  const { showAi } = useInterfaceMode();
   const hasKey = hasActiveApiKey();
 
   const [title, setTitle] = useState('');
@@ -69,11 +71,13 @@ export const ContinuationDialog: React.FC<ContinuationDialogProps> = ({
     const session = getSessionChannel();
     const wantsApi =
       session !== 'pipeline' ? session === 'api' : source.generationConfig?.channel === 'api';
-    setChannel(wantsApi && hasActiveApiKey() ? 'api' : 'pipeline');
+    // Без ИИ не предлагаем API-канал: продолжение создаётся как обычная
+    // авторская книга, текст её пишет сам автор.
+    setChannel(!showAi ? 'pipeline' : wantsApi && hasActiveApiKey() ? 'api' : 'pipeline');
     setStartGeneration(false);
     setIsCreating(false);
     setError(null);
-  }, [open, sourceBook?.id]);
+  }, [open, sourceBook?.id, showAi]);
 
   const handleCreate = async () => {
     if (!sourceBook) return;
@@ -84,7 +88,7 @@ export const ContinuationDialog: React.FC<ContinuationDialogProps> = ({
         title,
         kind,
         targetChapterCount,
-        channel,
+        channel: showAi ? channel : 'pipeline',
         summary: summaryText,
       });
       if (!created) {
@@ -93,7 +97,7 @@ export const ContinuationDialog: React.FC<ContinuationDialogProps> = ({
       }
       // Выбор книги асинхронный: продолжение стартует уже по открытому документу.
       await useBookStore.getState().selectBook(created.id);
-      onCreated(created, { startGeneration: startGeneration && hasKey });
+      onCreated(created, { startGeneration: showAi && startGeneration && hasKey });
     } catch (e: unknown) {
       setError(errorMessage(e, 'Не удалось создать книгу-продолжение.'));
     } finally {
@@ -205,20 +209,30 @@ export const ContinuationDialog: React.FC<ContinuationDialogProps> = ({
           />
         </div>
 
-        <div className="space-y-1.5">
-          <Label className="text-xs font-semibold text-zinc-600 dark:text-muted-foreground">Канал генерации</Label>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {channelOption('pipeline', 'По пайплайну', 'У каждого этапа свой режим, как настроено.')}
-            {channelOption('api', 'Через API', 'Все этапы идут прямо в API-провайдера.')}
+        {showAi && (
+          <div className="space-y-1.5">
+            <Label className="text-xs font-semibold text-zinc-600 dark:text-muted-foreground">Канал генерации</Label>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {channelOption('pipeline', 'По пайплайну', 'У каждого этапа свой режим, как настроено.')}
+              {channelOption('api', 'Через API', 'Все этапы идут прямо в API-провайдера.')}
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-3 text-2xs leading-snug text-muted-foreground dark:border-zinc-800 dark:bg-zinc-900/50">
-          <Sparkles className="mr-1 inline h-3.5 w-3.5 text-primary" />
+          {showAi && <Sparkles className="mr-1 inline h-3.5 w-3.5 text-primary" />}
           Синопсис новой книги будет заполнен саммари; стиль, жанр и целевая аудитория скопированы у
           «{sourceBook?.title || 'источника'}».
         </div>
 
+        {!showAi && (
+          <p className="rounded-2xl border border-zinc-200 p-3 text-2xs leading-snug text-muted-foreground dark:border-zinc-800">
+            Помощники не подключены — продолжение создаётся как отдельная книга, а текст вы напишете
+            сами. Синопсис уже заполнен саммари; его можно править после создания.
+          </p>
+        )}
+
+        {showAi && (
         <label className="flex items-start gap-2.5 rounded-2xl border border-zinc-200 p-3 dark:border-zinc-800">
           <Checkbox
             checked={startGeneration}
@@ -235,6 +249,7 @@ export const ContinuationDialog: React.FC<ContinuationDialogProps> = ({
             </span>
           </span>
         </label>
+        )}
       </div>
     </ModalShell>
   );

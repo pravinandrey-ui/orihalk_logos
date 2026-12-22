@@ -179,7 +179,10 @@ interface BridgeCandidates {
  * «идея» — один ориентир.
  */
 export function bridgeCandidates(
-  prevChapter: Pick<Chapter, 'continuationSuggestions' | 'summary' | 'ideasInWork'> | null | undefined,
+  prevChapter:
+    | Pick<Chapter, 'continuationSuggestions' | 'summary' | 'ideasInWork' | 'summaryStale'>
+    | null
+    | undefined,
   inWork?: Iterable<string> | null
 ): BridgeCandidates {
   const passed = new Set(
@@ -196,7 +199,8 @@ export function bridgeCandidates(
   return {
     ideas,
     carried,
-    summaryAvailable: !!normalizeMetaText(prevChapter?.summary ?? ''),
+    summaryAvailable:
+      !prevChapter?.summaryStale && !!normalizeMetaText(prevChapter?.summary ?? ''),
   };
 }
 

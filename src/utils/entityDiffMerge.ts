@@ -15,6 +15,7 @@
 import { ExtractedEntityDiff } from '../types/agent';
 import { EntityChangeLog } from '../types/book';
 import { Character, EntitiesState, Item, Location, PlotLine } from '../types/entities';
+import type { CharacterHistoryEntry } from '../types/characterHistory';
 import { appendLore, mergeCanonFacts } from './entityFields';
 import { applyItemUpdates, applyPlotLineUpdates } from './entityDiffApply';
 import { findScopedByName, findScopedEntityIndex } from './entityScope';
@@ -25,6 +26,7 @@ export interface EntityApplySnapshot {
   bookId: string;
   chapterId: string;
   entities: EntitiesState;
+  characterHistory?: CharacterHistoryEntry[];
   bibleUpdatedAt?: number;
   bibleActualizedThroughChapter?: number;
   bibleActualizedChapterIds?: string[];
@@ -92,6 +94,10 @@ export function mergeEntities(
       description: charData.description,
       status: charData.status || 'active',
       location: charData.location,
+      ...(charData.appearance?.trim() ? { appearance: charData.appearance.trim() } : {}),
+      ...(charData.personality?.trim() ? { personality: charData.personality.trim() } : {}),
+      ...(charData.position?.trim() ? { position: charData.position.trim() } : {}),
+      ...(typeof charData.age === 'number' && charData.age > 0 ? { age: charData.age } : {}),
       inventory: charData.inventory || [],
       goals: charData.goals,
       fears: charData.fears,
@@ -128,10 +134,24 @@ export function mergeEntities(
 
     // «Остановка роста» (Путь B): `description` — короткая сводка и не растёт.
     // Новые инварианты идут в `canonFacts` (с дедупом), лор-заметка — в `details`.
+    const nextAppearance =
+      update.appearance !== undefined ? update.appearance.trim() || undefined : char.appearance;
+    const nextPersonality =
+      update.personality !== undefined
+        ? update.personality.trim() || undefined
+        : char.personality;
+    const nextPosition =
+      update.position !== undefined ? update.position.trim() || undefined : char.position;
+    const nextAge =
+      typeof update.age === 'number' && update.age > 0 ? Math.round(update.age) : char.age;
     characters[index] = {
       ...char,
       status: update.status || char.status,
       location: update.location || char.location,
+      ...(nextAppearance !== undefined ? { appearance: nextAppearance } : {}),
+      ...(nextPersonality !== undefined ? { personality: nextPersonality } : {}),
+      ...(nextPosition !== undefined ? { position: nextPosition } : {}),
+      ...(nextAge !== undefined ? { age: nextAge } : {}),
       inventory: updatedInv,
       canonFacts: mergeCanonFacts(char.canonFacts, update.canonFacts),
       details: appendLore(char.details, update.descriptionUpdate, chapterNumber),

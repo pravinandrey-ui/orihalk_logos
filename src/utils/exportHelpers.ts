@@ -15,6 +15,8 @@ interface ExportVisualOptions {
   assets?: ExportAssets;
   /** Готовая обложка (с вписанным текстом) — `data:`-URI. */
   coverUri?: string;
+  /** `false` — печать/PDF без сносок (метки и пояснения убираются). */
+  includeFootnotes?: boolean;
 }
 
 /** Резолвер картинки для HTML-сборки: id вложения → `data:`-URI. */
@@ -225,7 +227,10 @@ function chapterArticleHtml(
   const formattedContent = chapter.content
     ? editorMarkupToHtml(
         chapter.content,
-        { resolveImage: exportImageResolver(visuals?.assets) },
+        {
+          resolveImage: exportImageResolver(visuals?.assets),
+          includeFootnotes: visuals?.includeFootnotes,
+        },
         footnoteOffset
       )
     : '<p><em>Текст главы ещё не написан.</em></p>';
@@ -272,7 +277,9 @@ export function exportBookAsHtml(book: Book, visuals: ExportVisualOptions = {}):
             visuals,
             footnoteOffset
           );
-          footnoteOffset += countFootnotes(chapter.content);
+          if (visuals?.includeFootnotes !== false) {
+            footnoteOffset += countFootnotes(chapter.content);
+          }
           return html;
         })
         .join('\n');

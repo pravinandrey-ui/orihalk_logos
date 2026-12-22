@@ -44,7 +44,7 @@ const EPIGRAPH_SOURCE = 'Старая карта';
 
 /** Приложение стартует в рабочей зоне — открываем список проектов. */
 async function openProjects(page: Page): Promise<void> {
-  await page.getByTestId('app-nav-desktop').getByTestId('app-tab-projects').click();
+  await page.getByTestId('app-tab-projects').click();
 }
 
 test('эпиграф добавляется инструментом, живёт в тексте и снимается', async ({ page }) => {
@@ -57,12 +57,7 @@ test('эпиграф добавляется инструментом, живёт
   await expect(page.getByTestId('chapter-epigraph')).toHaveCount(0);
   await expect(page.getByTestId('chapter-epigraph-add')).toHaveCount(0);
 
-  // Рейл инструментов свёрнут по умолчанию — раскрываем его так же, как автор:
-  // кнопкой «Показать инструменты форматирования». Свёрнутый рейл — одна кнопка,
-  // и это намеренно: пока эпиграф не нужен, он ничем себя не выдаёт.
-  await page.getByRole('button', { name: 'Показать инструменты форматирования' }).click();
-
-  // Инструмент главы живёт в рейле рядом с иллюстрацией.
+  // Инструмент главы живёт на верхней панели рядом с иллюстрацией.
   const epigraphTool = page.getByTestId('editor-epigraph');
   await expect(epigraphTool).toBeVisible();
   await epigraphTool.click();

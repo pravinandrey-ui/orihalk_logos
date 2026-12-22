@@ -21,6 +21,7 @@ import { showInfo } from '../../utils/toast';
 import { StatusBadge } from './chapterTreeStatus';
 import { RunMark } from './chapterTreeRunMarks';
 import { getChapterStatus } from './chapterTreeStatusUtils';
+import { useInterfaceMode } from '../../hooks/useInterfaceMode';
 import { Check, ChevronRight, GripVertical, Layers, Plus, Trash2 } from 'lucide-react';
 
 interface ChapterTreeStoriesProps {
@@ -44,6 +45,7 @@ export const ChapterTreeStories: React.FC<ChapterTreeStoriesProps> = ({
   formats,
   onSelectChapter,
 }) => {
+  const { showAi } = useInterfaceMode();
   const addChapter = useBookStore(state => state.addChapter);
   const setActiveChapter = useBookStore(state => state.setActiveChapter);
   const deleteChapter = useBookStore(state => state.deleteChapter);
@@ -260,6 +262,7 @@ export const ChapterTreeStories: React.FC<ChapterTreeStoriesProps> = ({
                   const index = book.chapters.findIndex(ch => ch.id === chapter.id);
                   const isActive = chapter.id === activeChapterId;
                   const { status, worldPending } = getChapterStatus(chapter, book);
+                  const showWorldPending = showAi && worldPending;
                   // Единственная глава рассказа не тащится: перенос оставил бы
                   // рассказ без глав. Причину пишем в подсказке, а не молчим.
                   const canDrag = canDragChapter(book, index);
@@ -325,7 +328,7 @@ export const ChapterTreeStories: React.FC<ChapterTreeStoriesProps> = ({
                           {chapter.title || `Глава ${chapter.number}`}
                         </span>
                         <RunMark chapterNumber={chapter.number} />
-                        <StatusBadge status={status} worldPending={worldPending} />
+                        <StatusBadge status={status} worldPending={showWorldPending} />
                         {book.chapters.length > 1 && (
                           <button
                             onClick={e => {

@@ -35,7 +35,7 @@ function nextVersion(current: string): string {
 
 /** Открывает «Настройки → О приложении». */
 async function openAbout(page: Page): Promise<void> {
-  await page.getByRole('navigation').getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByTestId('app-tab-settings').click();
   await page.getByTestId('settings-nav-about').click();
   await expect(page.getByTestId('settings-about')).toBeVisible();
 }

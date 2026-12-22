@@ -7,6 +7,8 @@ import { useIssueNotify } from '../../hooks/useIssueNotify';
 import { useBookStore } from '../../stores/useBookStore';
 import { seriesContextFromMeta } from '../../types/series';
 import { reportError } from '../../utils/errorReporter';
+import { useInterfaceMode } from '../../hooks/useInterfaceMode';
+import { filterIssuesForInterface } from '../../utils/interfaceMode';
 
 /**
  * Состояние уведомления: причины открытой главы, тумблеры и то, что реально
@@ -40,11 +42,12 @@ export function useIssueNotifications(
   chapterId: string | null | undefined
 ): IssueNotifications {
   const [issues, setIssues] = useState<BookIssue[]>([]);
+  const { showAi } = useInterfaceMode();
   const prefs = useIssueNotify();
   const bookList = useBookStore(state => state.bookList);
 
   useEffect(() => {
-    if (!book) {
+    if (!book || !showAi) {
       setIssues([]);
       return;
     }
@@ -62,9 +65,12 @@ export function useIssueNotifications(
             )
           : undefined;
         setIssues(
-          filterIgnoredIssues(
-            collectBookIssues(book, { series: series ?? undefined }),
-            book.ignoredIssueKeys
+          filterIssuesForInterface(
+            filterIgnoredIssues(
+              collectBookIssues(book, { series: series ?? undefined }),
+              book.ignoredIssueKeys
+            ),
+            showAi
           )
         );
       } catch (error) {
@@ -76,7 +82,7 @@ export function useIssueNotifications(
       }
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [book, bookList]);
+  }, [book, bookList, showAi]);
 
   return useMemo<IssueNotifications>(() => {
     const scoped = selectNotificationIssues(issues, book, chapterId);

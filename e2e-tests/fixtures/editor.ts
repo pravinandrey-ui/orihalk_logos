@@ -16,6 +16,23 @@ export interface EditorPrefsFixture {
   railCollapsed?: boolean;
 }
 
+/** Форматы счётчиков, которые тест ждёт увидеть в футере редактора. */
+export async function seedCounterFormats(
+  page: Page,
+  formats: Array<'authorSheets' | 'charsWithSpaces' | 'words'>
+): Promise<void> {
+  registerStorageCleanup({
+    localKeys: [STORAGE_KEYS.volumeCounters],
+    dbKeys: [STORAGE_KEYS.volumeCounters],
+  });
+  await page.addInitScript(
+    ([key, json]) => {
+      window.localStorage.setItem(key as string, json as string);
+    },
+    [STORAGE_KEYS.volumeCounters, JSON.stringify({ version: 1, data: formats })] as [string, string]
+  );
+}
+
 /** Кладёт настройки редактора в localStorage до загрузки приложения. */
 export async function seedEditorPrefs(page: Page, prefs: EditorPrefsFixture): Promise<void> {
   registerStorageCleanup({ localKeys: [STORAGE_KEYS.editorPrefs] });

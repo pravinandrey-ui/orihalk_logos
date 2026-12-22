@@ -22,6 +22,7 @@
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
     "lucide-react": "^1.88.0",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7",
@@ -128,5 +129,5 @@
     "verify": "pnpm run typecheck && pnpm run lint && pnpm run lint:design && pnpm run lint:chrome && pnpm run lint:docs && pnpm run lint:prompts && pnpm run lint:tests && pnpm run lint:secrets && pnpm run lint:license && pnpm run lint:icons && pnpm run lint:repo-links && pnpm run lint:lock && pnpm test"
   },
   "type": "module",
-  "version": "0.6.24"
+  "version": "0.6.25"
 }

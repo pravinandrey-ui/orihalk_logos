@@ -2,6 +2,7 @@ import { expect, test } from './fixtures/app';
 import { type Locator, type Page } from '@playwright/test';
 import { gotoApp, seedBook, type BookFixture } from './fixtures/book';
 import { openRadixMenu, pickMenuItem } from './helpers/radixMenu';
+import { BOOK_SCHEMA_VERSION } from '../src/data/bookSchema';
 
 /**
  * Переименование книги — из карточки списка «Книги».
@@ -37,6 +38,11 @@ const DRAFT: BookFixture = {
   title: 'Черновик мастера',
   genre: 'Мистика',
   synopsis: '',
+  // Актуальная схема и форма — как у книги, которую уже сохранило приложение:
+  // иначе первое открытие перештампует документ и пересоберёт индекс без
+  // метки черновика, которая в этом сиде живёт только в индексе.
+  schemaVersion: BOOK_SCHEMA_VERSION,
+  form: 'novel',
   chapters: [{ id: 'book-rename-draft-ch-1', number: 1, title: 'Глава 1', content: '' }],
   // Метка черновика живёт в индексе книг — её и читает карточка.
   wizardDraftBadge: { step: 1, savedAt: Date.now() },
@@ -66,7 +72,7 @@ async function readMirrorMetaTitle(page: Page, bookId: string): Promise<string |
 
 /** Приложение стартует в рабочей зоне — открываем список книг. */
 async function openBooks(page: Page, bookId: string): Promise<void> {
-  await page.getByRole('button', { name: 'Книги', exact: true }).click();
+  await page.getByRole('button', { name: 'К списку книг' }).click();
   // «Книги» — ленивый чанк: первый вход в холодном прогоне платит за его сборку,
   // поэтому ждём карточку, а не один кадр после клика.
   await expect(page.getByTestId(`project-card-${bookId}`)).toBeVisible({ timeout: 30_000 });

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import { useBookStore } from '../../stores/useBookStore';
 import { useAgentConfigs } from '../../stores/useAgentConfigs';
@@ -233,13 +233,15 @@ export const ExternalPromptsPanel: React.FC<{
   // Переход из диалога этапа/пайплайнов/мастера импорта: открываем нужную
   // под-вкладку и цель. Запрос — новый объект на каждый переход, поэтому
   // повторный переход на ту же вкладку тоже срабатывает.
+  const onRequestAppliedRef = useRef(onRequestApplied);
+  onRequestAppliedRef.current = onRequestApplied;
   useEffect(() => {
     if (!request) return;
     setTab(request.tab);
     if (request.target) setTarget(request.target);
-    onRequestApplied?.();
-    // Обработчик намеренно вне зависимостей: применяем именно новый запрос.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    onRequestAppliedRef.current?.();
+    // Обработчик читается через ref: применяем именно новый запрос, не
+    // перезапуская эффект из-за новой identity колбэка.
   }, [request]);
   // Черновики живут пер-цель: переключение «Шаблон для» не теряет правку.
   const [wrapperDrafts, setWrapperDrafts] = useState<Record<string, string>>({});

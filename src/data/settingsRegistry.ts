@@ -23,26 +23,26 @@ interface SettingsSectionMeta {
 export const SETTINGS_SECTIONS: SettingsSectionMeta[] = [
   {
     id: 'interface',
-    title: 'Интерфейс',
-    hint: 'Вид, редактор, уведомления и счётчики объёма',
+    title: 'Вид и чтение',
+    hint: 'Режим отображения, тема, шрифт рукописи, редактор, уведомления и счётчики объёма',
   },
   {
     id: 'service',
-    title: 'Подключение',
-    hint: 'Ключи и модели API, статистика токенов',
+    title: 'Подключение ИИ',
+    hint: 'Необязательно: ключи API, расход ИИ и помощники',
   },
   {
     id: 'storage',
     title: 'Сохранение и копии',
-    hint: 'Копия рукописи в папку на диске и полная копия пространства',
+    hint: 'Резервные копии рукописи и всего рабочего пространства',
   },
   {
     id: 'advanced',
-    title: 'Тонкая настройка',
-    hint: 'Агенты, пайплайны, промпт-мастерская и Библиотека — входы в «Детали»',
+    title: 'Для опытных',
+    hint: 'Тонкие настройки: помощники, порядок работы, шаблоны и библиотека',
   },
-  { id: 'errors', title: 'Журнал ошибок', hint: 'Что упало за сессию и где смотреть след' },
-  { id: 'about', title: 'О приложении', hint: 'Версия, стадия и история релизов' },
+  { id: 'errors', title: 'Журнал ошибок', hint: 'Что пошло не так за время работы и что с этим делать' },
+  { id: 'about', title: 'О приложении', hint: 'Версия, состояние сборки и история обновлений' },
 ];
 
 type SettingsRoute =
@@ -71,18 +71,37 @@ export function settingsAnchor(entryId: string): string {
  */
 export const SETTINGS_ENTRIES: SettingsEntry[] = [
   {
+    id: 'complexity',
+    title: 'Режим отображения',
+    description: 'Лёгкий, Стандартный или Расширенный: какие разделы и настройки видны',
+    keywords: [
+      'сложность',
+      'режим',
+      'отображения',
+      'лёгкий',
+      'легкий',
+      'стандартный',
+      'расширенный',
+      'интерфейс',
+      'скрыть',
+      'показать',
+    ],
+    section: 'interface',
+    route: { kind: 'anchor', anchor: settingsAnchor('complexity') },
+  },
+  {
     id: 'appearance',
-    title: 'Вид и тема',
-    description: 'Тема (светлая, тёмная, «Глубина») и плотность интерфейса',
-    keywords: ['тема', 'тёмная', 'светлая', 'глубина', 'интерфейс', 'плотность', 'компактная', 'полная', 'внешний вид', 'контраст', 'шрифт', 'шрифты'],
+    title: 'Вид и чтение',
+    description: 'Темы, масштаб всего интерфейса и плотность',
+    keywords: ['тема', 'тёмная', 'светлая', 'глубина', 'интерфейс', 'плотность', 'компактная', 'полная', 'внешний вид', 'контраст'],
     section: 'interface',
     route: { kind: 'anchor', anchor: settingsAnchor('appearance') },
   },
   {
     id: 'editor',
     title: 'Редактор главы',
-    description: 'Режим текста (стили или разметка), выравнивание, строка объёма, панель форматирования',
-    keywords: ['редактор', 'wysiwyg', 'разметка', 'стили', 'выравнивание', 'объём', 'форматирование'],
+    description: 'Шрифт и размер рукописи, межстрочный интервал, режим текста, выравнивание, строка объёма, панель форматирования',
+    keywords: ['редактор', 'wysiwyg', 'разметка', 'стили', 'выравнивание', 'объём', 'форматирование', 'шрифт', 'шрифты', 'гарнитура', 'кегль', 'размер текста', 'интервал', 'литерата', 'georgia', 'inter'],
     section: 'interface',
     route: { kind: 'anchor', anchor: settingsAnchor('editor') },
   },
@@ -97,7 +116,7 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   {
     id: 'chat-browser',
     title: 'Браузер чатов',
-    description: 'Представление браузера, язык, часовой пояс, WebGL и входы',
+    description: 'Как открывается внешний чат: представление браузера, язык, часовой пояс и входы',
     keywords: ['браузер', 'чат', 'user-agent', 'отпечаток', 'окружение', 'cookies', 'вход', 'авторизация'],
     section: 'interface',
     route: { kind: 'anchor', anchor: settingsAnchor('chat-browser') },
@@ -119,6 +138,14 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
     route: { kind: 'anchor', anchor: settingsAnchor('volume') },
   },
   {
+    id: 'sync',
+    title: 'Синхронизация через папку',
+    description: 'Обмен книгами между устройствами через папку, выбор состава и конфликты',
+    keywords: ['синхронизация', 'папка', 'webdav', 'устройства', 'конфликт', 'обмен'],
+    section: 'storage',
+    route: { kind: 'anchor', anchor: settingsAnchor('sync') },
+  },
+  {
     id: 'api-keys',
     title: 'Ключи и модели API',
     description: 'Провайдер, ключ, модель, таймаут и проверка связи',
@@ -128,9 +155,9 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   },
   {
     id: 'api-stats',
-    title: 'Статистика токенов',
+    title: 'Расход ИИ',
     // Деньги вышли из статистики релизом 0.5.13: обещать «стоимость» нельзя.
-    description: 'Запросы, токены и экономия по агентам и моделям',
+    description: 'Запросы, токены и экономия по помощникам и моделям',
     keywords: ['статистика', 'токены', 'запросы', 'экономия', 'замеры', 'диагностика'],
     section: 'service',
     // Свой диалог, а не карточка ключей: поиск открывает то, что обещает подпись.
@@ -176,7 +203,7 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   },
   {
     id: 'transfer',
-    title: 'Импорт и экспорт',
+    title: 'Загрузка и сохранение',
     description: 'Полная копия пространства, импорт книги из файла, перенос',
     keywords: ['импорт', 'экспорт', 'перенос', 'бэкап', 'копия', 'резервная', 'архив'],
     section: 'storage',
@@ -185,7 +212,7 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   {
     id: 'mirror',
     title: 'Зеркало рукописи',
-    description: 'Копия книги в папку на диске через файловую систему',
+    description: 'Автоматическая копия книги в выбранную папку на диске',
     keywords: ['зеркало', 'папка', 'диск', 'файл', 'синхронизация', 'копия', 'резервная'],
     section: 'storage',
     route: { kind: 'anchor', anchor: settingsAnchor('mirror') },
@@ -193,7 +220,7 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   {
     id: 'workspace-copy',
     title: 'Копия рабочего пространства',
-    description: 'Суточная копия всего пространства в папку и восстановление из неё',
+    description: 'Ежедневная резервная копия рабочих пространств и восстановление из неё',
     keywords: ['копия', 'бэкап', 'резервная', 'пространство', 'папка', 'восстановление'],
     section: 'storage',
     route: { kind: 'anchor', anchor: settingsAnchor('workspace-copy') },
@@ -202,16 +229,16 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
     // Заголовок совпадает с именем под-вкладки: поиск настроек не должен
     // придумывать разделу третье имя (страж — `detailsTabs.test.ts`).
     id: 'agents',
-    title: 'Агенты',
-    description: 'Роли, системные промпты и адаптация под книгу',
-    keywords: ['агенты', 'промпты', 'роли', 'системные', 'адаптация', 'детали'],
+    title: 'Помощники',
+    description: 'Кто что делает: план, текст, критика, редактура и Библия',
+    keywords: ['помощники', 'агенты', 'промпты', 'роли', 'системные', 'адаптация'],
     section: 'advanced',
     route: { kind: 'command', command: { type: 'open-agent-tab', tab: 'agents' } },
   },
   {
     id: 'pipelines',
-    title: 'Пайплайны',
-    description: 'Пресеты этапов, режим работы, каналы и здоровье пайплайна',
+    title: 'Сценарии работы',
+    description: 'Порядок этапов работы над книгой, каналы запуска и проверка настроек',
     keywords: ['пайплайн', 'пресет', 'этапы', 'контур', 'порядок', 'я пишу сам', 'авторский', 'внешний чат', 'проверка рукописи'],
     section: 'advanced',
     route: { kind: 'command', command: { type: 'open-agent-tab', tab: 'pipelines' } },
@@ -221,7 +248,7 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
     // запись ведёт туда же, где теперь живёт сегмент канала.
     id: 'default-channel',
     title: 'Канал по умолчанию',
-    description: 'Куда идут новые этапы, мастер книги и служебные агенты: API или внешний чат',
+    description: 'Что запускается через API, а что — во внешнем чате',
     keywords: ['канал', 'api', 'внешний чат', 'провайдер', 'по умолчанию', 'служебные агенты'],
     section: 'advanced',
     route: { kind: 'command', command: { type: 'open-agent-tab', tab: 'pipelines' } },
@@ -231,7 +258,7 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
     // «Мастерская» у одного таба — три имени одного места.
     id: 'external',
     title: 'Промпт-мастерская',
-    description: 'Обёртки для внешних чатов, промпты идей, стиля и жанров, проверка разбора',
+    description: 'Шаблоны для внешних чатов, промпты идей, стиля и жанров, проверка разбора',
     keywords: ['внешние', 'промпты', 'чат', 'обёртка', 'подстановка', 'мастерская', 'шаблоны'],
     section: 'advanced',
     route: { kind: 'command', command: { type: 'open-agent-tab', tab: 'external' } },
@@ -239,7 +266,7 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   {
     id: 'library',
     title: 'Библиотека',
-    description: 'Пресеты манер, жанры, оверлей правок и импорт произведений',
+    description: 'Манеры авторов, жанры и импорт произведений',
     keywords: [
       'библиотека',
       'каталог',
@@ -256,7 +283,7 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   {
     id: 'errors',
     title: 'Журнал ошибок',
-    description: 'Записи сессии: где упало и как это читать',
+    description: 'Что пошло не так за время работы и как это прочитать',
     keywords: ['ошибки', 'журнал', 'сбой', 'лог', 'диагностика'],
     section: 'errors',
     route: { kind: 'anchor', anchor: settingsAnchor('errors') },
@@ -285,7 +312,7 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   {
     id: 'about',
     title: 'О приложении',
-    description: 'Версия, стадия выпуска и история релизов',
+    description: 'Версия, состояние сборки и история обновлений',
     keywords: ['версия', 'о приложении', 'релиз', 'обновление', 'сборка'],
     section: 'about',
     route: { kind: 'anchor', anchor: settingsAnchor('about') },
@@ -295,4 +322,42 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
 /** Раздел — по id записи: используется навигацией из палитры. */
 export function findSettingsEntry(id: string): SettingsEntry | undefined {
   return SETTINGS_ENTRIES.find(entry => entry.id === id);
+}
+
+
+/** Видимость разделов настроек по сложности интерфейса и подключению ИИ. */
+export interface SettingsVisibility {
+  complex: boolean;
+  allowAiConfig: boolean;
+  showAi: boolean;
+  showExpert: boolean;
+}
+
+export function isSettingsSectionVisible(
+  section: SettingsSection,
+  visibility: Pick<SettingsVisibility, 'allowAiConfig' | 'showExpert'>
+): boolean {
+  if (section === 'service') return visibility.allowAiConfig;
+  if (section === 'advanced' || section === 'errors' || section === 'about') {
+    return visibility.showExpert;
+  }
+  return true;
+}
+
+const EXPERT_SERVICE_ENTRIES = new Set(['image-provider', 'local-models', 'model-debug']);
+const EXPERT_INTERFACE_ENTRIES = new Set(['chats', 'chat-browser']);
+
+export function isSettingsEntryVisible(
+  entry: SettingsEntry,
+  visibility: SettingsVisibility
+): boolean {
+  if (!isSettingsSectionVisible(entry.section, visibility)) return false;
+  if (entry.section === 'interface' && EXPERT_INTERFACE_ENTRIES.has(entry.id)) {
+    return visibility.showExpert && visibility.showAi;
+  }
+  if (entry.section === 'service') {
+    if (entry.id === 'api-stats' || entry.id === 'stats') return visibility.showAi;
+    if (EXPERT_SERVICE_ENTRIES.has(entry.id)) return visibility.showExpert;
+  }
+  return true;
 }

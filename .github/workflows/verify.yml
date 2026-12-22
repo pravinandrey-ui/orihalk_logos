@@ -32,6 +32,8 @@ jobs:
           cache: pnpm
       - name: Install
         run: pnpm install --frozen-lockfile
+      - name: Audit production dependencies
+        run: pnpm audit --prod --audit-level=high
       - name: Typecheck, lint, guards, unit tests
         run: pnpm run verify
 

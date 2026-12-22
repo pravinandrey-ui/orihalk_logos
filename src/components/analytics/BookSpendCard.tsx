@@ -21,7 +21,7 @@ import { PANEL, CARD_TITLE, CARD_HINT } from './analyticsFormat';
  * `byBook`, а не из истории.
  *
  * «Всего по приложению» — единственное место с общим итогом, и это
- * `Настройки → Статистика токенов`: здесь сознательно нет второго.
+ * `Настройки → Расход ИИ`: здесь сознательно нет второго.
  */
 export const BookSpendCard: React.FC<{ book: Book }> = ({ book }) => {
   const byBook = useApiStatsStore(state => state.byBook);
@@ -77,7 +77,7 @@ export const BookSpendCard: React.FC<{ book: Book }> = ({ book }) => {
         <h2 id="analytics-spend-title" className={CARD_TITLE}>
           Расход по книге
         </h2>
-        <span className={CARD_HINT}>Всего по приложению — Настройки → Статистика токенов</span>
+        <span className={CARD_HINT}>Всего по приложению — Настройки → Расход ИИ</span>
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">

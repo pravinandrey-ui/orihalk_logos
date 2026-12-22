@@ -34,6 +34,13 @@ describe('свой адрес', () => {
     expect(isAllowedCustomChatUrl('https://localhost:32103/')).toBe(false);
     expect(isAllowedCustomChatUrl('https://127.0.0.1/')).toBe(false);
     expect(isAllowedCustomChatUrl('https://192.168.1.10/')).toBe(false);
+    expect(isAllowedCustomChatUrl('https://169.254.169.254/')).toBe(false);
+    expect(isAllowedCustomChatUrl('https://127.0.0.2/')).toBe(false);
+    expect(isAllowedCustomChatUrl('https://100.64.0.1/')).toBe(false);
+    expect(isAllowedCustomChatUrl('https://[fc00::1]/')).toBe(false);
+    expect(isAllowedCustomChatUrl('https://[fe80::1]/')).toBe(false);
+    expect(isAllowedCustomChatUrl('https://[::ffff:127.0.0.1]/')).toBe(false);
+    expect(isAllowedCustomChatUrl('https://localhost./')).toBe(false);
     expect(isAllowedCustomChatUrl('javascript:alert(1)')).toBe(false);
   });
 
@@ -73,12 +80,21 @@ describe('навигация окна чата', () => {
     }
   });
 
-  it('не пускает popup на loopback и по http', () => {
+  it('не пускает навигацию на приватные адреса', () => {
+    expect(isAllowedChatNavigation('http://192.168.1.10/')).toBe(false);
+    expect(isAllowedChatNavigation('https://169.254.169.254/latest')).toBe(false);
+    expect(isAllowedChatNavigation('http://[fe80::1]/')).toBe(false);
+    expect(isAllowedChatNavigation('http://localhost.:32103/')).toBe(false);
+  });
+
+  it('не пускает popup на loopback, приватные сети и по http', () => {
     expect(isAllowedChatPopup('https://accounts.google.com/o/oauth2')).toBe(true);
     expect(isAllowedChatPopup('http://accounts.google.com/o/oauth2')).toBe(false);
     expect(isAllowedChatPopup('https://localhost:32103/api/books')).toBe(false);
     expect(isAllowedChatPopup('https://127.0.0.1:32103/api/books')).toBe(false);
     expect(isAllowedChatPopup('https://[::1]:32103/api/books')).toBe(false);
+    expect(isAllowedChatPopup('https://169.254.169.254/latest')).toBe(false);
+    expect(isAllowedChatPopup('https://[fc00::1]/')).toBe(false);
   });
 
   it('открывает в системном браузере только http(s)', () => {
@@ -93,6 +109,9 @@ describe('classifyChatStatus', () => {
     expect(classifyChatStatus({ title: 'Sign in to Qwen', url: 'https://chat.qwen.ai/login' })).toBe('login');
     expect(classifyChatStatus({ error: 'ERR_BLOCKED_BY_RESPONSE (451)' })).toBe('region-ban');
     expect(classifyChatStatus({ error: 'ERR_CONNECTION_REFUSED (-102)' })).toBe('network');
+    expect(
+      classifyChatStatus({ url: 'https://www.doubao.com/security/doubao-region-ban?source=1' })
+    ).toBe('region-ban');
     expect(classifyChatStatus({ title: 'ChatGPT', url: 'https://chatgpt.com/' })).toBe('loaded');
   });
 });

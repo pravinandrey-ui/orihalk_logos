@@ -48,7 +48,9 @@ test('быстрый экспорт с карточки: форматы и ди�
   await expect(page.getByTestId('quick-export-disclaimer')).toContainText(
     'Это быстрый экспорт рукописи'
   );
-  await expect(page.getByRole('menuitem', { name: 'Открыть мастер…' })).toBeVisible();
+  await expect(
+    page.getByRole('menuitem', { name: 'Открыть «Загрузить или сохранить»…' })
+  ).toBeVisible();
 });
 
 test('завершённость книги — пункт меню карточки, без сводки и аудита', async ({ page }) => {

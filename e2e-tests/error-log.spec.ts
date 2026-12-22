@@ -37,12 +37,11 @@ test('показывает сохранённые ошибки в Настрой
 
   // Точка на вкладке — дешёвый индикатор, что в журнале есть записи. Ряд вкладок
   // рендерится дважды (десктоп + мобильная полоса), поэтому сначала полоса.
-  const desktopNav = page.getByTestId('app-nav-desktop');
-  await expect(desktopNav.getByTestId('settings-tab-error-dot')).toBeVisible();
+  await expect(page.getByTestId('settings-tab-error-dot')).toBeVisible();
 
   // Точка — `aria-hidden`: имя вкладки остаётся «Настройки». Кликаем по
   // стабильному testid, не завязываясь на текст.
-  await desktopNav.getByTestId('app-tab-settings').click();
+  await page.getByTestId('app-tab-settings').click();
   // Журнал живёт в своём разделе «Настройки → Журнал ошибок», а не на стартовой
   // секции «Интерфейс» — открываем его явно.
   await page.getByTestId('settings-nav-errors').click();

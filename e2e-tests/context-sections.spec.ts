@@ -104,7 +104,8 @@ test('на первой главе значки идут в порядке ра�
 
   expect(await railLabels(page)).toEqual([
     'Замысел',
-    'Замечания и правки',
+    'Сцены',
+    'Заметки для ИИ',
     'План и ориентиры',
     'Идеи для продолжения',
     'Арки и финал',
@@ -209,14 +210,15 @@ test('применённый замысел уходит из полосы и о
   await gotoApp(page);
 
   expect(await railLabels(page)).toEqual([
-    'Замечания и правки',
+    'Сцены',
+    'Заметки для ИИ',
     'План и ориентиры',
     'Идеи для продолжения',
     'Арки и финал',
   ]);
 
   // Вход к замыслу — у книги: пункт меню карточки открывает ту же карточку брифа.
-  await page.getByRole('navigation').getByRole('button', { name: 'Книги', exact: true }).click();
+  await page.getByTestId('app-tab-projects').click();
   await page.getByTestId(`project-more-${APPLIED_BRIEF_BOOK.id}`).click();
   await page.getByTestId(`project-brief-${APPLIED_BRIEF_BOOK.id}`).click();
   await expect(page.getByTestId('book-brief-dialog')).toBeVisible();
@@ -309,7 +311,7 @@ test('замечания импорта — отдельная группа, с�
   await seedBook(page, IMPORTED_NOTES_BOOK);
   await gotoApp(page);
 
-  await openContextSection(page, /Замечания и правки/);
+  await openContextSection(page, /Заметки для ИИ/);
   const group = page.getByTestId('context-style-import-issues');
   await expect(group).toBeVisible();
   await expect(group).toContainText('Замечания импорта: 1');
@@ -346,9 +348,9 @@ test('замечания разложены по группам, а счётчи
   await seedBook(page, FEEDBACK_BOOK);
   await gotoApp(page);
 
-  await openContextSection(page, /Замечания и правки/);
+  await openContextSection(page, /Заметки для ИИ/);
   const actual = page.getByTestId('context-style-actual');
-  await expect(actual).toContainText('К этому тексту: 1');
+  await expect(actual).toContainText('Заметки для ИИ к этому тексту: 1');
   await expect(actual).toContainText('Штамп финала');
 
   // Применённое и устаревшее свёрнуты: они не мешают работе над главой.

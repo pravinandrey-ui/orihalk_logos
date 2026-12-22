@@ -1,9 +1,9 @@
 import type { FC } from 'react';
 import { BookOpen, Layers, Radio, Wand2 } from 'lucide-react';
-import type { BookKind } from '../../../types/book';
+import type { BookForm, BookKind } from '../../../types/book';
 import type { PromptSetId } from '../../../agents/prompts/sets/types';
 import { PROMPT_SET_LABELS } from '../../../agents/prompts/sets/types';
-import { workTypeProfile } from '../../../data/workTypes';
+import { BOOK_FORM_LABELS, bookForm } from '../../../data/workTypes';
 import { countLabel } from '../../../utils/pluralize';
 
 /**
@@ -18,6 +18,7 @@ import { countLabel } from '../../../utils/pluralize';
  */
 export interface WizardBookPreviewProps {
   kind: BookKind;
+  form?: BookForm;
   title: string;
   genres: string[];
   targetChapterCount: number;
@@ -29,13 +30,14 @@ export interface WizardBookPreviewProps {
 
 export const WizardBookPreview: FC<WizardBookPreviewProps> = ({
   kind,
+  form,
   title,
   genres,
   targetChapterCount,
   promptSetId,
   channel,
 }) => {
-  const profile = workTypeProfile(kind);
+  const formLabel = BOOK_FORM_LABELS[form ?? bookForm({ kind })];
   // Состояние — с большой буквы и без родовой формы: карточка печатает факты
   // книги, а не реплики («жанры не выбраны» читалось подписью к иконке).
   const genreLine =
@@ -50,7 +52,7 @@ export const WizardBookPreview: FC<WizardBookPreviewProps> = ({
     >
       <div className="flex items-center gap-1.5 text-2xs font-semibold uppercase tracking-wide text-muted-foreground">
         <BookOpen className="h-3.5 w-3.5 shrink-0" />
-        <span>{profile.label}</span>
+        <span>{formLabel}</span>
       </div>
       <div className="min-w-0 break-words text-xs font-semibold leading-snug text-zinc-900 dark:text-zinc-100">
         {title.trim() || 'Без названия'}

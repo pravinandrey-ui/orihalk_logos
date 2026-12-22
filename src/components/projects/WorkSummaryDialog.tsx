@@ -30,7 +30,8 @@ import { STORAGE_KEYS } from '../../utils/storageKeys';
 import { DEFAULT_EXTERNAL_CHAT_ID, getExternalChat } from '../../data/externalChats';
 import { useBookStore } from '../../stores/useBookStore';
 import { useApiStatsStore } from '../../stores/useApiStatsStore';
-import { useSettingsStore } from '../../stores/useSettingsStore';
+import { resolveExternalPromptTemplate, useSettingsStore } from '../../stores/useSettingsStore';
+import { useInterfaceMode } from '../../hooks/useInterfaceMode';
 import { ExternalChatSelect } from '../external/ExternalChatSelect';
 import { ModalShell } from '../ui/modal-shell';
 import { Badge } from '../ui/badge';
@@ -87,6 +88,7 @@ export const WorkSummaryDialog: React.FC<WorkSummaryDialogProps> = ({
   onRequestContinuation,
 }) => {
   const summaryLlm = useSettingsStore(state => state.summaryLlm);
+  const { showAi } = useInterfaceMode();
 
   const [book, setBook] = useState<Book | null>(null);
   const [summary, setSummary] = useState<WorkSummary | null>(null);
@@ -274,7 +276,6 @@ export const WorkSummaryDialog: React.FC<WorkSummaryDialogProps> = ({
   /* ---------------------------------------------------------------- */
 
   const templates = useSettingsStore(state => state.externalPromptTemplate);
-  const getExternalPromptTemplate = useSettingsStore(state => state.getExternalPromptTemplate);
   const selectedChat = getExternalChat(chatId);
 
   // Промпт собирается под выбранный чат: шаблон обёртки тот же, что у этапов
@@ -282,7 +283,7 @@ export const WorkSummaryDialog: React.FC<WorkSummaryDialogProps> = ({
   const externalPrompt = useMemo(() => {
     if (!book || !displaySummary) return null;
     const stagePrompt = buildWorkSummaryExternalPrompt(book, displaySummary);
-    const template = getExternalPromptTemplate(chatId, 'workSummarizer');
+    const template = resolveExternalPromptTemplate(templates, chatId, 'workSummarizer');
     return {
       ...stagePrompt,
       prompt: buildExternalPrompt(stagePrompt.systemPrompt, stagePrompt.userPrompt, {
@@ -292,8 +293,7 @@ export const WorkSummaryDialog: React.FC<WorkSummaryDialogProps> = ({
       }),
     };
     // `templates` в зависимостях: правка шаблонов в мастерской пересобирает промпт.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [book, displaySummary, chatId, selectedChat.name, getExternalPromptTemplate, templates]);
+  }, [book, displaySummary, chatId, selectedChat.name, templates]);
 
   // Разбор ответа чата показываем до применения: ошибка формата видна сразу.
   const externalParse = useMemo(() => {
@@ -373,6 +373,7 @@ export const WorkSummaryDialog: React.FC<WorkSummaryDialogProps> = ({
         Обновить
       </Button>
 
+      {showAi && (
       <Tooltip>
         <TooltipTrigger asChild>
           <span className="inline-flex">
@@ -416,6 +417,7 @@ export const WorkSummaryDialog: React.FC<WorkSummaryDialogProps> = ({
             : 'Сжать сводку в связный пересказ и добавить заметки о стилистике.'}
         </TooltipContent>
       </Tooltip>
+      )}
 
       <CopyButton
         text={displaySummary ? formatWorkSummary(displaySummary) : ''}
@@ -595,7 +597,10 @@ export const WorkSummaryDialog: React.FC<WorkSummaryDialogProps> = ({
             )}
           </div>
 
-          {/* ИИ-полировка: канал API / внешний чат, промпт и разбор ответа */}
+          {/* ИИ-полировка: канал API / внешний чат, промпт и разбор ответа.
+              Без ИИ её нет вовсе — детерминированная сборка и копирование работают
+              как есть, без напоминаний о выключенной полировке. */}
+          {showAi && (
           <div
             data-testid="work-summary-ai"
             className="rounded-2xl border border-zinc-200/80 bg-white p-3.5 dark:border-zinc-800 dark:bg-zinc-950/40"
@@ -741,6 +746,7 @@ export const WorkSummaryDialog: React.FC<WorkSummaryDialogProps> = ({
               </div>
             )}
           </div>
+          )}
 
           {/* Тело саммари: арки + не свёрнутые главы (или ИИ-версия тела) */}
           <div className="space-y-2.5" data-testid="work-summary-body">
@@ -748,7 +754,7 @@ export const WorkSummaryDialog: React.FC<WorkSummaryDialogProps> = ({
               <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Тело саммари
               </span>
-              {displaySummary.ai && (
+              {showAi && displaySummary.ai && (
                 <Badge
                   variant="outline"
                   className="gap-1 rounded-lg border-primary/25 text-2xs font-bold text-primary dark:border-primary/30 dark:text-primary"
@@ -829,7 +835,7 @@ export const WorkSummaryDialog: React.FC<WorkSummaryDialogProps> = ({
           </div>
 
           {/* Заметки о стилистике — аддитивное ИИ-дополнение */}
-          {displaySummary.styleNotes && (
+          {showAi && displaySummary.styleNotes && (
             <div className="rounded-2xl border border-primary/25 bg-primary/10 p-3.5 dark:border-primary/30 dark:bg-primary/15">
               <div className="mb-1 flex items-center gap-1.5 text-2xs font-semibold uppercase tracking-wider text-primary dark:text-primary">
                 <AI_GENERATE className="h-3.5 w-3.5" />

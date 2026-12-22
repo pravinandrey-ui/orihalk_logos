@@ -51,6 +51,11 @@ export interface AgentManagerProps {
   workshopRequest?: PromptWorkshopRequest | null;
   /** Запрос мастерской применён — его нужно сбросить, чтобы он не «залипал». */
   onWorkshopRequestHandled?: () => void;
+  /**
+   * Встроен в «Настройки → Для опытных»: без собственной большой шапки
+   * раздела, чтобы не было двух заголовков на одной странице.
+   */
+  embedded?: boolean;
 }
 
 /**
@@ -64,6 +69,7 @@ export const AgentManager: React.FC<AgentManagerProps> = ({
   initialTab,
   workshopRequest,
   onWorkshopRequestHandled,
+  embedded = false,
 }) => {
   // Набор промптов: правка, сброс и баннер обновлений считаются по выбранному
   // набору, поэтому «Книга и рассказ» и «Сборник» живут раздельно.
@@ -120,53 +126,60 @@ export const AgentManager: React.FC<AgentManagerProps> = ({
     if (confirmed) resetAllAgents(promptSet);
   };
 
+  const agentActions =
+    tab === 'agents' ? (
+      <div className="flex flex-wrap items-center gap-2">
+        {/* Разрушающий сброс — в ⋯: случайно нажать его в шапке слишком легко. */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="outline"
+              aria-label="Ещё действия с агентами"
+              data-testid="agents-overflow"
+              className="h-9 w-9 rounded-xl p-0"
+            >
+              <MoreHorizontal className="h-4 w-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-64 rounded-xl">
+            <DropdownMenuItem
+              onSelect={() => {
+                void resetAllPrompts();
+              }}
+              data-testid="agents-reset-all"
+              className="cursor-pointer items-start gap-2 rounded-lg text-xs text-danger focus:text-danger"
+            >
+              <RotateCcw className="mt-0.5 h-4 w-4 shrink-0" />
+              <span className="flex flex-col gap-0.5">
+                <span className="font-semibold">Сбросить все промпты</span>
+                <span className="text-2xs leading-snug text-muted-foreground">
+                  Встроенные агенты вернутся к стандартным настройкам
+                </span>
+              </span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    ) : undefined;
+
   return (
-    <div className={cn(SECTION_CONTAINER, SECTION_STACK)}>
-      {/* Шапка раздела + под-вкладки. Пиктограмма шапки — **одна** и стабильная
-          (раздел «Детали»); какую под-вкладку видно, показывает
-          `SegmentedControl` ниже. Раньше квадрат перекрашивался по вкладкам, а
-          рядом в `h1` стоял второй глиф `Layers` — два знака об одном. */}
-      <SectionHeader
-        icon={Layers}
-        title="Детали"
-        hint="Агенты, пайплайны, промпт-мастерская и библиотека"
-        actions={
-          tab === 'agents' ? (
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Разрушающий сброс — в ⋯: случайно нажать его в шапке слишком легко. */}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="outline"
-                    aria-label="Ещё действия с агентами"
-                    data-testid="agents-overflow"
-                    className="h-9 w-9 rounded-xl p-0"
-                  >
-                    <MoreHorizontal className="h-4 w-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-64 rounded-xl">
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      void resetAllPrompts();
-                    }}
-                    data-testid="agents-reset-all"
-                    className="cursor-pointer items-start gap-2 rounded-lg text-xs text-danger focus:text-danger"
-                  >
-                    <RotateCcw className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span className="flex flex-col gap-0.5">
-                      <span className="font-semibold">Сбросить все промпты</span>
-                      <span className="text-2xs leading-snug text-muted-foreground">
-                        Встроенные агенты вернутся к стандартным настройкам
-                      </span>
-                    </span>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          ) : undefined
-        }
-      />
+    <div className={cn(embedded ? 'min-w-0 space-y-3' : cn(SECTION_CONTAINER, SECTION_STACK))}>
+      {embedded ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="min-w-0 flex-1 text-2xs leading-relaxed text-muted-foreground">
+            Помощники, сценарии работы, промпт-мастерская и библиотека — редкие
+            настройки инструментов, не ежедневные разделы.
+          </p>
+          {agentActions}
+        </div>
+      ) : (
+        <SectionHeader
+          icon={Layers}
+          title="Для опытных"
+          hint="Агенты, сценарии работы, промпт-мастерская и библиотека"
+          actions={agentActions}
+        />
+      )}
 
       {/* Вкладки: их четыре — полоса прокручивается, подписи не переносятся */}
       <SegmentedControl
@@ -180,7 +193,7 @@ export const AgentManager: React.FC<AgentManagerProps> = ({
             icon: <Icon className="h-3.5 w-3.5" />,
           };
         })}
-        ariaLabel="Вкладки раздела «Детали»"
+        ariaLabel="Вкладки раздела «Расширенные»"
         semantics="tabs"
         fill
         scroll

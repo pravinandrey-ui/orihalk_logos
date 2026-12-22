@@ -11,13 +11,16 @@ import {
 } from './localStore';
 import { hasChapterSummaries } from './bookSummary';
 import { bookVolume } from './volumeCounters';
-import { normalizeBookKind } from '../data/workTypes';
+import { bookForm, normalizeBookForm, normalizeBookKind } from '../data/workTypes';
 import { errorMessage } from './jsonValue';
 import { reportError } from './errorReporter';
 // Явный `/index`: рядом лежит одноимённый файл `storage.ts` (фасад книг), и
 // «./storage» разрешился бы в него самого.
 import {
+  beginBookWrite,
+  confirmBookWrite,
   getStorageBackend,
+  getStorageInitResult,
   getPersistError,
   reportCacheWriteError,
   storageEstimate,
@@ -128,9 +131,17 @@ export function describeStorageError(error: unknown): { isQuotaExceeded: boolean
  *    или при `backfillBookIndex()`.
  */
 function normalizeMeta(meta: BookMetadata): BookMetadata {
+  const kind = normalizeBookKind(meta.kind);
   return {
     ...meta,
-    kind: normalizeBookKind(meta.kind),
+    kind,
+    form: meta.form
+      ? normalizeBookForm(meta.form)
+      : kind === 'story'
+        ? 'story'
+        : kind === 'collection'
+          ? 'collection'
+          : 'novel',
     hasSummaries: typeof meta.hasSummaries === 'boolean' ? meta.hasSummaries : true,
     ...(typeof meta.storyCount === 'number' ? { storyCount: meta.storyCount } : {}),
     ...(meta.wizardDraft && typeof meta.wizardDraft.step === 'number'
@@ -227,6 +238,7 @@ function buildBookIndexEntry(book: Book): BookMetadata {
     genre: book.genre,
     synopsis: book.synopsis,
     kind: normalizeBookKind(book.kind),
+    form: bookForm(book),
     ...(book.seriesId ? { seriesId: book.seriesId } : {}),
     chapterCount: book.chapters.length,
     ...(book.stories?.length ? { storyCount: book.stories.length } : {}),
@@ -376,13 +388,25 @@ function updateBookIndex(book: Book): void {
  * документ `book_<id>`.
  */
 export function saveBookToStorage(book: Book): SaveResult {
+  const revision = beginBookWrite(book.id);
+  const init = getStorageInitResult();
+  if (init?.degraded === 'storage-unreadable') {
+    const error =
+      init.error ||
+      'Хранилище не прочитано. Запись остановлена, чтобы не перезаписать книги.';
+    reportCacheWriteError(new Error(error), { bookId: book.id, revision });
+    return {
+      success: false,
+      error,
+    };
+  }
   if (isRecordCacheActive()) {
     try {
       writeBookRecords(book);
     } catch (error: unknown) {
       // Запись не попала даже в отложенную очередь: без явного сигнала
       // индикатор главы назвал бы её «Сохранено».
-      reportCacheWriteError(error);
+      reportCacheWriteError(error, { bookId: book.id, revision });
       const info = describeStorageError(error);
       return { success: false, isQuotaExceeded: info.isQuotaExceeded, error: info.message };
     }
@@ -398,6 +422,7 @@ export function saveBookToStorage(book: Book): SaveResult {
   try {
     serialized = JSON.stringify(book);
   } catch (error: unknown) {
+    reportCacheWriteError(error, { bookId: book.id, revision });
     return {
       success: false,
       error: `Ошибка сохранения: ${errorMessage(error, 'Неизвестная ошибка')}`,
@@ -408,11 +433,12 @@ export function saveBookToStorage(book: Book): SaveResult {
   // набора текста главы в хранилище уходит только последнее состояние.
   const written = trySetString(bookKey(book.id), serialized, 'local', DOCUMENT_WRITE_DEBOUNCE_MS);
   if (!written.ok) {
-    reportCacheWriteError(written.error);
+    reportCacheWriteError(written.error, { bookId: book.id, revision });
     const info = describeStorageError(written.error);
     return { success: false, isQuotaExceeded: info.isQuotaExceeded, error: info.message };
   }
 
+  confirmBookWrite(book.id, revision);
   updateBookIndex(book);
   return { success: true, deferred: written.deferred };
 }

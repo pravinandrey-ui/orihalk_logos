@@ -57,4 +57,18 @@ describe('pendingEdits', () => {
     expect(content).not.toHaveBeenCalled();
     expect(emergency).not.toHaveBeenCalled();
   });
+
+  it('несколько редакторов (две главы) сбрасываются все и независимо снимаются', () => {
+    const calls: string[] = [];
+    registerContentFlusher(() => calls.push('first'), 'left');
+    registerContentFlusher(() => calls.push('second'), 'right');
+    flushPendingContent();
+    expect(calls).toEqual(['first', 'second']);
+
+    registerContentFlusher(null, 'left');
+    calls.length = 0;
+    flushPendingContent();
+    expect(calls).toEqual(['second']);
+    registerContentFlusher(null, 'right');
+  });
 });

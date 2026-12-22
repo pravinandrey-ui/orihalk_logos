@@ -50,7 +50,7 @@ export const IssueNotifyChip: React.FC<{
           <button
             type="button"
             data-testid="workspace-issues-badge"
-            aria-label="Открыть причины"
+            aria-label="Открыть причины уведомлений"
             // Причины открываются диалогом здесь же: переход в другой раздел
             // уводил бы автора из текста.
             onClick={() => emitAppCommand({ type: 'open-book-issues' })}
@@ -70,7 +70,7 @@ export const IssueNotifyChip: React.FC<{
               </li>
             ))}
           </ul>
-          <span className="mt-1 block text-2xs opacity-80">Нажмите — откроются причины.</span>
+          <span className="mt-1 block text-2xs opacity-80">Нажмите — откроются причины уведомлений.</span>
         </TooltipContent>
       </Tooltip>
 

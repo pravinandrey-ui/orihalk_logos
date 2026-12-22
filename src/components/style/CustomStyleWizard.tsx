@@ -91,19 +91,25 @@ export const CustomStyleWizard: React.FC<CustomStyleWizardProps> = ({
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const timerRef = useRef<number | null>(null);
+  // Имя из контекста и поле имени читаются в момент открытия/разбора ответа:
+  // набор текста в полях не должен перезапускать сброс формы.
+  const contextNameRef = useRef(context.name);
+  contextNameRef.current = context.name;
+  const nameRef = useRef(name);
+  nameRef.current = name;
 
   // Синхронизируем поля при открытии: имя приходит из контекста мастера.
   React.useEffect(() => {
     if (!open) return;
-    setName(context.name);
+    const contextName = contextNameRef.current;
+    setName(contextName);
     setRelyOn('');
     setResponse('');
     setDraft(null);
-    setDraftName(context.name);
+    setDraftName(contextName);
     setError(null);
     setChannel('external');
     setChatId(DEFAULT_EXTERNAL_CHAT_ID);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   // Жанровое руководство: описания и ориентиры выбранных жанров — тот же блок,
@@ -168,8 +174,7 @@ export const CustomStyleWizard: React.FC<CustomStyleWizardProps> = ({
   React.useEffect(() => {
     if (!parsedProfile) return;
     setDraft(parsedProfile.style);
-    setDraftName(parsedProfile.name.trim() || name.trim() || context.name);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setDraftName(parsedProfile.name.trim() || nameRef.current.trim() || contextNameRef.current);
   }, [parsedProfile]);
 
   const handleGenerate = async () => {

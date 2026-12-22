@@ -11,8 +11,8 @@ import {
  * Префы счётчиков объёма. Одно хранилище на футер редактора, дерево глав,
  * аналитику и «Настройки → Интерфейс»: изменение видно сразу во всех местах.
  *
- * Слова — обязательный счётчик, поэтому `toggleFormat('words')` ничего не делает,
- * а `setFormats` всегда добавляет их обратно.
+ * Основной счётчик — авторские листы, но любой можно скрыть; последний
+ * оставшийся счётчик не отключается, чтобы объём не исчез из интерфейса целиком.
  */
 const VOLUME_PREFS_VERSION = 1;
 
@@ -42,11 +42,12 @@ export const useVolumePrefsStore = create<VolumePrefsState>((set, get) => ({
   },
 
   toggleFormat: format => {
-    if (format === 'words') return;
     const current = get().formats;
-    const next = current.includes(format)
-      ? current.filter(item => item !== format)
-      : [...current, format];
-    get().setFormats(next);
+    if (current.includes(format)) {
+      if (current.length === 1) return;
+      get().setFormats(current.filter(item => item !== format));
+      return;
+    }
+    get().setFormats([...current, format]);
   },
 }));

@@ -86,6 +86,91 @@ export function hasFootnotes(text: string | null | undefined): boolean {
   return FOOTNOTE_DEF.test(text) || /\[\^\d+\]/.test(text);
 }
 
+/** Ссылки на сноски в теле части, без строк-определений. */
+function footnoteReferencesIn(text: string): number[] {
+  const refs: number[] = [];
+  for (const line of text.split('\n')) {
+    if (FOOTNOTE_DEF.test(line)) continue;
+    for (const match of line.matchAll(FOOTNOTE_REF)) refs.push(Number(match[1]));
+  }
+  return refs;
+}
+
+function stripFootnoteLines(raw: string): { body: string; defs: number[] } {
+  const bodyLines: string[] = [];
+  const defs: number[] = [];
+  for (const line of raw.split('\n')) {
+    const number = parseFootnoteLine(line);
+    if (number === null) bodyLines.push(line);
+    else defs.push(number);
+  }
+  return { body: bodyLines.join('\n'), defs };
+}
+
+/**
+ * Разделить главу на две части, не разрывая связь «ссылка → определение».
+ *
+ * Определения сносок стоят в конце главы, поэтому при простом разрезе все они
+ * уезжают во вторую часть, а ссылки остаются в первой. Здесь определения
+ * распределяются по частям: нужные первой и второй копируются при общей
+ * ссылке, осиротевшие остаются на своей стороне, после чего каждая часть
+ * перенумеровывается по своим ссылкам.
+ *
+ * Без сносок возвращаются исходные срезы байт в байт.
+ */
+export function splitFootnotesAt(
+  content: string,
+  splitAt: number
+): { first: string; second: string } {
+  const at = Math.max(0, Math.min(splitAt, content.length));
+  const firstRaw = content.slice(0, at);
+  const secondRaw = content.slice(at);
+  const parsed = parseFootnotes(content);
+  if (parsed.footnotes.length === 0) return { first: firstRaw, second: secondRaw };
+
+  const definitions = new Map<number, string>();
+  for (const note of parsed.footnotes) {
+    if (!definitions.has(note.number)) definitions.set(note.number, note.text);
+  }
+
+  const firstInfo = stripFootnoteLines(firstRaw);
+  const secondInfo = stripFootnoteLines(secondRaw);
+  const firstRefs = footnoteReferencesIn(firstInfo.body);
+  const secondRefs = footnoteReferencesIn(secondInfo.body);
+  const allReferenced = new Set([...firstRefs, ...secondRefs]);
+
+  const build = (info: { body: string; defs: number[] }, refs: number[]): string => {
+    const numbers: number[] = [];
+    const seen = new Set<number>();
+    for (const number of refs) {
+      if (!definitions.has(number) || seen.has(number)) continue;
+      seen.add(number);
+      numbers.push(number);
+    }
+    // Сиротские определения (без ссылок ни в одной части) не теряем и оставляем
+    // на той стороне, где они были.
+    for (const number of info.defs) {
+      if (seen.has(number) || !definitions.has(number) || allReferenced.has(number)) continue;
+      seen.add(number);
+      numbers.push(number);
+    }
+    const body = info.body.replace(/\n+$/, '');
+    const lines = numbers.map(number =>
+      formatFootnoteLine(number, definitions.get(number) ?? '')
+    );
+    const combined =
+      body && lines.length > 0
+        ? `${body}\n\n${lines.join('\n')}`
+        : body || lines.join('\n');
+    return renumberFootnotes(combined);
+  };
+
+  return {
+    first: build(firstInfo, firstRefs),
+    second: build(secondInfo, secondRefs),
+  };
+}
+
 /**
  * Сколько сносок в главе. Считаются **определения**: именно они попадают в
  * выгрузку, поэтому «сносок было 4, стало 2» — это факт потери, а не догадка.
@@ -156,6 +241,37 @@ export function renumberFootnotes(text: string | null | undefined): string {
 }
 
 /**
+ * Заменить текст одной сноски по её номеру, не трогая остальную главу.
+ * Возвращает исходный текст, если такой сноски в главе нет.
+ */
+export function updateFootnoteText(
+  text: string | null | undefined,
+  number: number,
+  nextText: string
+): string {
+  if (!text) return '';
+  let found = false;
+  const lines = text.split('\n').map(line => {
+    const current = parseFootnoteLine(line);
+    if (current !== number) return line;
+    found = true;
+    return formatFootnoteLine(number, nextText);
+  });
+  return found ? lines.join('\n') : text;
+}
+
+/** Удалить сноску целиком: метки в тексте и строку-определение. */
+export function removeFootnote(text: string | null | undefined, number: number): string {
+  if (!text) return '';
+  const marker = new RegExp(`\\[\\^${number}\\]`, 'g');
+  return text
+    .split('\n')
+    .filter(line => parseFootnoteLine(line) !== number)
+    .map(line => line.replace(marker, ''))
+    .join('\n');
+}
+
+/**
  * Снять метки и префиксы определений — для счётчиков объёма и автоназвания.
  *
  * Текст сносок остаётся: это проза, её слова считаются наравне с телом главы.
@@ -171,6 +287,23 @@ export function stripFootnoteRefs(text: string | null | undefined): string {
       return line.replace(FOOTNOTE_REF, '');
     })
     .join('\n');
+}
+
+/**
+ * Убрать сноски целиком: метки из тела и строки-определения.
+ *
+ * Нужно выгрузке без сносок (печать/PDF по выбору автора) и там, где сноски
+ * не поддерживаются форматом: текст остаётся связной прозой без `[^1]` и без
+ * пояснений внизу.
+ */
+export function removeFootnotes(text: string | null | undefined): string {
+  if (!text) return '';
+  return text
+    .split('\n')
+    .filter(line => !FOOTNOTE_DEF.test(line))
+    .map(line => line.replace(FOOTNOTE_REF, ''))
+    .join('\n')
+    .replace(/\n+$/, '');
 }
 
 /**

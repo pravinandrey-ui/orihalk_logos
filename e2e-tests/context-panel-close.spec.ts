@@ -91,10 +91,16 @@ test('на 1440×900 раздел закрывается повторным на
   await planIcon.click();
   await expect(page.getByTestId('context-section-column')).toHaveCount(0);
   await expect(planIcon).toHaveAttribute('aria-pressed', 'false');
-  // Панель вернулась к главам, рейл остался.
-  await expect(page.getByTestId('chapter-tree-column')).toBeVisible();
+  // Активный значок сворачивает общую панель до рейла; рейл остаётся на месте.
+  await expect(page.getByTestId('chapter-tree-column')).toHaveCount(0);
   await expect(page.getByTestId('context-rail')).toBeVisible();
+  await expect(page.getByTestId('workspace-sidebar-expand')).toBeVisible();
   await expect(page.getByTestId('header-context')).toHaveCount(0);
+
+  // Клик по значку в свёрнутом рейле разворачивает панель на этом разделе.
+  await page.getByTestId('context-rail-plan').click();
+  await expect(page.getByTestId('context-section-column')).toBeVisible();
+  await expect(planIcon).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('кнопки «спрятать панель целиком» больше нет ни на одной ширине', async ({ page }) => {

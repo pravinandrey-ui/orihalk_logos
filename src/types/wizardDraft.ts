@@ -12,6 +12,7 @@
  */
 import type {
   AuthorStyleSelection,
+  BookForm,
   BookGenerationConfig,
   BookKind,
   BookStyleConfig,
@@ -55,6 +56,8 @@ export interface WizardDraftFields {
   title: string;
   synopsis: string;
   kind: BookKind;
+  /** Авторский тип (роман/повесть/…); в старых черновиках выводится из kind. */
+  form?: BookForm;
   audience: TargetAudience;
   /** Стиль книги: жанры, одна манера (`selectedAuthors[0]` со снимком) и тон. */
   style: {
@@ -70,6 +73,8 @@ export interface WizardDraftFields {
   storyCount: number;
   chaptersPerStory: number;
   chapterWordRange: ChapterWordRange;
+  /** Ограничивать ли объём главы заданным диапазоном. */
+  limitChapterVolume?: boolean;
   defaultProvider: LLMProvider;
   fallbackProvider: LLMProvider | 'none';
   tempPreset: WizardTempPreset;
@@ -105,6 +110,8 @@ export interface WizardDraftSetup {
   genre: string;
   synopsis: string;
   kind: BookKind;
+  /** Авторский тип (роман/повесть/…); в старых черновиках выводится из kind. */
+  form?: BookForm;
   styleConfig?: BookStyleConfig;
   generationConfig?: BookGenerationConfig;
   creativeBrief?: CreativeBrief;

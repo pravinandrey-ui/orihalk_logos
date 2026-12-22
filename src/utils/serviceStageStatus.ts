@@ -55,7 +55,7 @@ function isServiceStageDone(
   switch (id) {
     case 'chapterMeta':
       // Ручной итог — тот же паспорт: читаем факт документа, не автора записи.
-      return !!chapter?.summary?.trim();
+      return !!chapter?.summary?.trim() && !chapter.summaryStale;
     case 'bibleCompactor':
       return book?.lastCompactedChapter != null;
     case 'finalizer':

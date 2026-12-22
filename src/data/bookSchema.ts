@@ -1,11 +1,13 @@
-import type { Book, Chapter, ChapterEpigraph } from '../types/book';
+import type { Book, CalendarDayMark, Chapter, ChapterEpigraph } from '../types/book';
 import { EPIGRAPH_LIMITS } from '../types/chapter';
 import { normalizeCover } from '../types/cover';
+import { bookForm } from './workTypes';
 import { isPromptSetId } from '../agents/prompts/sets/types';
 import { normalizeIdeas } from '../utils/chapterIdeas';
 import { AppError } from '../utils/appError';
 import { reportError } from '../utils/errorReporter';
 import { generateId } from '../utils/ids';
+import { normalizeGoalPlan } from '../utils/writingGoals';
 import {
   DEFAULT_TERM_KIND,
   TERM_LIMITS,
@@ -49,8 +51,13 @@ export function stampBookSchema<T extends Book>(book: T): T {
  * без записи в журнал (это ожидаемое состояние, а не сбой).
  */
 export function normalizeLoadedBook(book: Book): Book {
-  const withPromptSet = withIgnoredIssues(
-    withAuthorIdeas(withTerms(withEpigraphs(normalizeCoverField(normalizeBookPromptSet(book)))))
+  const withForm = book.form ? book : { ...book, form: bookForm(book) };
+  const withPromptSet = withGoals(
+    withCalendarMarks(
+      withIgnoredIssues(
+        withAuthorIdeas(withTerms(withEpigraphs(normalizeCoverField(normalizeBookPromptSet(withForm)))))
+      )
+    )
   );
   if (isCurrentBookSchema(withPromptSet)) return withPromptSet;
 
@@ -69,6 +76,43 @@ export function normalizeLoadedBook(book: Book): Book {
   }
 
   return stampBookSchema(withPromptSet);
+}
+
+/** Цели книги: старые `{ targetChars }` читаются как общая цель, битые снимаются. */
+function withGoals(book: Book): Book {
+  if (book.writingGoal === undefined && book.publicationGoal === undefined) return book;
+  const next: Book = { ...book };
+  if (book.writingGoal !== undefined) {
+    const writingGoal = normalizeGoalPlan(book.writingGoal, book);
+    if (writingGoal) next.writingGoal = writingGoal;
+    else delete next.writingGoal;
+  }
+  if (book.publicationGoal !== undefined) {
+    const publicationGoal = normalizeGoalPlan(book.publicationGoal, book);
+    if (publicationGoal) next.publicationGoal = publicationGoal;
+    else delete next.publicationGoal;
+  }
+  return next;
+}
+
+const CALENDAR_MARKS: readonly CalendarDayMark[] = ['weekend', 'vacation', 'holiday'];
+
+/** Пометки календаря: только валидные даты и известные виды, пустое поле снимается. */
+function withCalendarMarks(book: Book): Book {
+  if (book.calendarMarks === undefined) return book;
+  const clean: Record<string, CalendarDayMark> = {};
+  if (book.calendarMarks && typeof book.calendarMarks === 'object' && !Array.isArray(book.calendarMarks)) {
+    for (const [day, mark] of Object.entries(book.calendarMarks)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+      if (!CALENDAR_MARKS.includes(mark as CalendarDayMark)) continue;
+      clean[day] = mark as CalendarDayMark;
+    }
+  }
+  if (Object.keys(clean).length === 0) {
+    const { calendarMarks: _drop, ...rest } = book;
+    return rest;
+  }
+  return { ...book, calendarMarks: clean };
 }
 
 /**

@@ -15,9 +15,9 @@ import {
 const PREVIEW_VOLUME = { words: 1234, chars: 7210 };
 
 const FORMAT_HINTS: Record<CounterFormat, string> = {
-  words: 'Обязательный счётчик: по нему считаются темп, время чтения и прогресс.',
-  charsWithSpaces: 'Издательская норма: знаки считаются вместе с пробелами.',
-  authorSheets: `Один авторский лист — ${formatGrouped(AUTHOR_SHEET_CHARS)} знаков с пробелами.`,
+  authorSheets: `Основной счётчик для книги — включён по умолчанию. Один авторский лист — ${formatGrouped(AUTHOR_SHEET_CHARS)} знаков с пробелами.`,
+  charsWithSpaces: 'Издательская норма: знаки считаются вместе с пробелами. Включается вручную.',
+  words: 'Привычная мера для черновика и западных площадок. Включается вручную.',
 };
 
 /**
@@ -43,22 +43,23 @@ export const VolumeCountersSettings: React.FC = () => {
         <div className="min-w-0">
           <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">Счётчики объёма</h2>
           <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-            Что показывать в футере редактора, дереве глав, «Объёме книги» и аналитике.
-            Порядок всегда: слова → знаки → а.л.
+            По умолчанию показываются только авторские листы — основной счётчик.
+            Знаки и слова можно включить дополнительно. Порядок всегда: авторские
+            листы → знаки → слова.
           </p>
         </div>
       </header>
 
       <ul className="mt-4 space-y-1.5">
         {COUNTER_FORMATS.map(format => {
-          const required = format === 'words';
           const checked = formats.includes(format);
+          const onlyOne = checked && formats.length === 1;
           return (
             <li key={format}>
               <label className="flex cursor-pointer items-start gap-2.5 rounded-xl px-2 py-2 transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-800/60">
                 <Checkbox
                   checked={checked}
-                  disabled={required}
+                  disabled={onlyOne}
                   onCheckedChange={() => toggleFormat(format)}
                   data-testid={`counter-toggle-${format}`}
                   className="mt-0.5"
@@ -66,9 +67,9 @@ export const VolumeCountersSettings: React.FC = () => {
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1.5 text-xs font-semibold text-zinc-800 dark:text-zinc-100">
                     {COUNTER_FORMAT_LABELS[format]}
-                    {required && (
-                      <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-2xs font-medium text-muted-foreground dark:bg-zinc-800">
-                        обязательный
+                    {format === 'authorSheets' && (
+                      <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-2xs font-medium text-primary">
+                        основной
                       </span>
                     )}
                   </span>

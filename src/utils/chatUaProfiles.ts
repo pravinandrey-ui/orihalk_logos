@@ -4,7 +4,7 @@
  * Здесь нет random-сборки полей по отдельности: каждое окружение — одна
  * проверенная комбинация устройства, экрана, железа и WebGL. Из этих же записей
  * берутся пресеты и генераторы, поэтому Windows UA никогда не окажется рядом с
- * `MacIntel`, а Chrome 155 в UA — с версией 140 в client hints.
+ * `MacIntel`, а Chrome 131 в UA совпадает с версией в client hints.
  */
 import type { ChatBrowserProfile } from './chatBrowserProfile';
 
@@ -27,9 +27,10 @@ const RU_LANGUAGES = ['ru-RU', 'ru', 'en-US', 'en'];
 
 /**
  * Проверенные конфигурации: Windows 10/11 и macOS, Chrome и Edge. Версии
- * Chromium 153–155 — актуальное поколение на конец 2026 (обновлять вместе с
- * Electron); `Win32`/`MacIntel` — то, что возвращает Chrome в этих ОС (на Apple
- * Silicon `navigator.platform` тоже равен `MacIntel`).
+ * Chromium 131 — проверенное поколение, которое принимают чаты без белого экрана
+ * (более новые номера в UA некоторые сервисы встречают пустой страницей);
+ * `Win32`/`MacIntel` — то, что возвращает Chrome в этих ОС (на Apple Silicon
+ * `navigator.platform` тоже равен `MacIntel`).
  */
 export const CHAT_UA_ENVIRONMENTS: readonly ChatUaEnvironment[] = [
   {
@@ -37,7 +38,7 @@ export const CHAT_UA_ENVIRONMENTS: readonly ChatUaEnvironment[] = [
     label: 'Windows 11 · office desktop',
     platform: 'windows',
     browser: 'chrome',
-    chromeVersion: '155.0.8747.62',
+    chromeVersion: '131.0.6778.86',
     settings: {
       platform: 'Win32',
       languages: [...RU_LANGUAGES],
@@ -62,7 +63,7 @@ export const CHAT_UA_ENVIRONMENTS: readonly ChatUaEnvironment[] = [
     label: 'Windows 11 · ноутбук 1366×768',
     platform: 'windows',
     browser: 'chrome',
-    chromeVersion: '154.0.8665.58',
+    chromeVersion: '131.0.6778.69',
     settings: {
       platform: 'Win32',
       languages: [...RU_LANGUAGES],
@@ -87,8 +88,8 @@ export const CHAT_UA_ENVIRONMENTS: readonly ChatUaEnvironment[] = [
     label: 'Windows 11 · desktop c NVIDIA',
     platform: 'windows',
     browser: 'edge',
-    chromeVersion: '153.0.8582.71',
-    edgeVersion: '153.0.3520.45',
+    chromeVersion: '131.0.6778.86',
+    edgeVersion: '131.0.2903.86',
     settings: {
       platform: 'Win32',
       languages: [...RU_LANGUAGES],
@@ -113,7 +114,7 @@ export const CHAT_UA_ENVIRONMENTS: readonly ChatUaEnvironment[] = [
     label: 'Windows 10 · домашний ПК',
     platform: 'windows',
     browser: 'chrome',
-    chromeVersion: '153.0.8582.71',
+    chromeVersion: '131.0.6778.86',
     settings: {
       platform: 'Win32',
       languages: [...RU_LANGUAGES],
@@ -138,7 +139,7 @@ export const CHAT_UA_ENVIRONMENTS: readonly ChatUaEnvironment[] = [
     label: 'macOS 14 · MacBook Pro 14',
     platform: 'mac',
     browser: 'chrome',
-    chromeVersion: '155.0.8747.62',
+    chromeVersion: '131.0.6778.86',
     settings: {
       platform: 'MacIntel',
       languages: [...RU_LANGUAGES],
@@ -162,7 +163,7 @@ export const CHAT_UA_ENVIRONMENTS: readonly ChatUaEnvironment[] = [
     label: 'macOS 14 · MacBook Air 13',
     platform: 'mac',
     browser: 'chrome',
-    chromeVersion: '154.0.8665.58',
+    chromeVersion: '131.0.6778.69',
     settings: {
       platform: 'MacIntel',
       languages: [...RU_LANGUAGES],
@@ -187,8 +188,8 @@ export const CHAT_UA_ENVIRONMENTS: readonly ChatUaEnvironment[] = [
     label: 'macOS 14 · MacBook Air c Edge',
     platform: 'mac',
     browser: 'edge',
-    chromeVersion: '153.0.8582.71',
-    edgeVersion: '153.0.3520.45',
+    chromeVersion: '131.0.6778.86',
+    edgeVersion: '131.0.2903.86',
     settings: {
       platform: 'MacIntel',
       languages: [...RU_LANGUAGES],
@@ -320,7 +321,7 @@ export function chatUserAgentMetadata(
 ): ChatUaMetadata {
   const parsed = parseChatUserAgent(userAgent);
   const platform = parsed.platform ?? fallbackPlatform;
-  const version = versionOr(parsed.version, '155.0.8747.62');
+  const version = versionOr(parsed.version, '131.0.6778.86');
   const major = version.split('.')[0];
   return {
     brands:

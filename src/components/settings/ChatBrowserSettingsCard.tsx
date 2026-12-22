@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { SegmentedControl } from '../ui/segmented-control';
@@ -82,18 +82,18 @@ export const ChatBrowserSettingsCard: React.FC<{ compact?: boolean; showHeading?
   const { docked } = useChatDockLayout();
   const bridge = getDesktopChatBridge();
 
-  const refreshStats = () => {
+  const refreshStats = useCallback(() => {
     if (!bridge) return;
     void bridge.chat.profiles(ALL_IDS).then(setStats).catch(() => setStats([]));
-  };
+  }, [bridge]);
 
-  const refreshEnvironment = () => {
+  const refreshEnvironment = useCallback(() => {
     if (!bridge || !chatId) {
       setEnvironment(null);
       return;
     }
     void bridge.chat.environment(chatId).then(setEnvironment).catch(() => setEnvironment(null));
-  };
+  }, [bridge, chatId]);
 
   useEffect(() => {
     if (chatId !== syncedChatId.current) {
@@ -107,8 +107,7 @@ export const ChatBrowserSettingsCard: React.FC<{ compact?: boolean; showHeading?
     }
     refreshStats();
     refreshEnvironment();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chatId]);
+  }, [chatId, refreshEnvironment, refreshStats]);
 
   const withCookies = useMemo(
     () => stats.filter(item => item.cookies > 0),
