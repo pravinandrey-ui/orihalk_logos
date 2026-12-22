@@ -26,10 +26,12 @@ Russian: [`README.md`](README.md), [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) an
 - **A workspace, not a chat.** Chapters, plan, bible, notes, versions and rollback
   live next to the text. Assistants — plan, prose, critique, revision, line edit,
   continuity, beta feedback and "World" — are opt-in.
-- **Three working modes.** **"I write myself"** (recommended): AI advises and
-  checks on request; the text and decisions are yours. **"AI helps me"**: AI develops
-  a plan, checks the manuscript and proposes fixes. **"AI writes"**: AI drafts
-  from your materials. The app never silently changes an existing project's mode.
+- **Two working modes.** **Simplified** ("I write myself", light interface):
+  writing and manual tools only, with a one-screen book setup and a quick start
+  that asks for a title and work type. **With AI**: helpers in the wizard and
+  workspace — plan, checks, fixes or a draft; AI-specific fields are requested
+  only there. Inside the AI mode you can choose "AI helps me" or "AI writes".
+  The app never silently changes an existing project's mode.
 - **The bible is the memory.** Characters, places, items, plot lines and terms
   are passed to the model with provenance ("chapter accounted for"), instead of
   the last twenty messages.
@@ -41,9 +43,9 @@ Russian: [`README.md`](README.md), [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) an
 
 | Mode | Starting stages |
 |---|---|
-| **I write myself** (recommended) | "World" only: the bible updates from your text |
-| **AI helps me** | plan, critique, revision, world |
-| **AI writes** | plan, prose, critique, revision, world |
+| **Simplified** ("I write myself", light UI) | "World" only: the bible updates from your text |
+| **With AI** — "AI helps me" | plan, critique, revision, world |
+| **With AI** — "AI writes" | plan, prose, critique, revision, world |
 
 Built-in pipeline presets: **Full**, **Draft**, **Extended**, **Authoring**,
 **Manuscript review**, **World check**, **Mixed channel**, **External chat**, and
