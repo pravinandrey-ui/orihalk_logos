@@ -117,7 +117,7 @@ test('на 390×844 диалоги приезжают нижним листом 
   // десктопом»: тот же role="dialog" и тот же заголовок, но `data-variant="sheet"`.
   await page.getByTestId('action-bar-menu').click();
   await page.getByTestId('action-bar-chapter-history').click();
-  const historyDialog = page.getByRole('dialog', { name: /История версий текста/ });
+  const historyDialog = page.getByRole('dialog', { name: /Сравнение версий главы/ });
   await expect(historyDialog).toBeVisible();
   await expect(historyDialog).toHaveAttribute('data-variant', 'sheet');
 

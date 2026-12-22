@@ -173,7 +173,7 @@ test('клавиатура: Tab двигает фокус и показывае�
   // Диалог через общую оболочку — тот же контракт Escape.
   await page.getByTestId('action-bar-menu').click();
   await page.getByTestId('action-bar-chapter-history').click();
-  const dialog = page.getByRole('dialog', { name: /История версий текста/ });
+  const dialog = page.getByRole('dialog', { name: /Сравнение версий главы/ });
   await expect(dialog).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
@@ -202,7 +202,7 @@ for (const theme of ['light', 'dark', 'depth'] as const) {
       if (where === 'диалог') {
         await page.getByTestId('action-bar-menu').click();
         await page.getByTestId('action-bar-chapter-history').click();
-        await expect(page.getByRole('dialog', { name: /История версий текста/ })).toBeVisible();
+        await expect(page.getByRole('dialog', { name: /Сравнение версий главы/ })).toBeVisible();
       }
       const violations = contrastViolations(await page.evaluate(COLLECT_TEXT));
       expect(violations, `${where}: недостаточный контраст ${JSON.stringify(violations)}`).toEqual([]);

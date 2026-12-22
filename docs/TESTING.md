@@ -303,7 +303,7 @@ unit-тестов, и для спеков; остальные — только �
 - Компонентных тестов (jsdom) нет: UI держится на E2E. Первый markup-контрактный тест уже есть —
   `src/components/ui/__tests__/segmentedControl.test.tsx` рендерит компонент через
   `renderToStaticMarkup` в окружении `node` и проверяет классы/ARIA по строке разметки, без кликов.
-  Дальше по этому образцу — `useAsyncAction`, автосохранение `ChapterEditor`, `VersionRevertDialog`.
+  Дальше по этому образцу — `useAsyncAction`, автосохранение `ChapterEditor`, `ChapterVersionsDialog`.
 - Часть E2E-файлов можно склеить в тематические (library / workspace / transfer / storage):
   меньше контекстов браузера и полных boot'ов. Делать это стоит только вместе с прогоном
   затронутых спек.

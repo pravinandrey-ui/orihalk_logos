@@ -79,8 +79,6 @@ interface ActionBarMenuProps {
   /** ИИ скрыт режимом сложности/отсутствием подключения. */
   aiHidden?: boolean;
   onRevealHelpers?: () => void;
-  compareOpen?: boolean;
-  onToggleCompare?: () => void;
 }
 
 /**
@@ -131,8 +129,6 @@ export const ActionBarMenu: React.FC<ActionBarMenuProps> = ({
   soloAuthor = false,
   aiHidden = false,
   onRevealHelpers,
-  compareOpen = false,
-  onToggleCompare,
 }) => {
   // Меню перечисляет агентов по именам/ролям: они одинаковы во всех наборах
   // (набор меняет текст промпта, а не состав агентов), поэтому берём базовый.
@@ -257,8 +253,8 @@ export const ActionBarMenu: React.FC<ActionBarMenuProps> = ({
               />
               <MenuItem
                 icon={<History className="h-4 w-4" />}
-                title="История версий"
-                description="Срезы текста главы: сравнить и откатить"
+                title="Версии и сравнение"
+                description="Два варианта одной главы по сценам: различия и откат"
                 testId="action-bar-chapter-history"
                 onSelect={() => emitAppCommand({ type: 'open-chapter-history' })}
               />
@@ -520,16 +516,9 @@ export const ActionBarMenu: React.FC<ActionBarMenuProps> = ({
             onSelect={() => setSceneBoardOpen(true)}
           />
           <MenuItem
-            icon={<STRUCTURE className="h-4 w-4" />}
-            title={compareOpen ? 'Выйти из сравнения глав' : 'Две главы'}
-            description="Две главы рядом: редактирование, подсветка различий и синхронная прокрутка"
-            testId="action-bar-compare-chapters"
-            onSelect={() => onToggleCompare?.()}
-          />
-          <MenuItem
             icon={<History className="h-4 w-4" />}
-            title="История версий"
-            description="Последние срезы текста: сравнить и откатить"
+            title="Версии и сравнение"
+            description="Два варианта одной главы по сценам: посмотреть различия и откатить"
             testId="action-bar-chapter-history"
             onSelect={() => emitAppCommand({ type: 'open-chapter-history' })}
           />

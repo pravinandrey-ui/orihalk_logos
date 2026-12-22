@@ -43,7 +43,6 @@ import { isQuietNow } from '../../utils/runNotifications';
 import { sendRunNotification } from '../../utils/runBrowserNotify';
 import { useInterfaceMode } from '../../hooks/useInterfaceMode';
 import { emitAppCommand } from '../../utils/commandBus';
-import { patchWorkspaceSession, readWorkspaceSession } from '../../utils/workspaceSession';
 
 interface WritingWorkspaceProps {
   onOpenApiSettings: () => void;
@@ -79,93 +78,6 @@ const WritingWorkspaceComponent: React.FC<WritingWorkspaceProps> = ({
 }) => {
   const currentBook = useBookStore(state => state.currentBook);
   const activeChapterId = useBookStore(state => state.activeChapterId);
-
-  // Пара глав переживает F5: в той же вкладке автор возвращается к сравнению.
-  const initialCompareSession = useRef(readWorkspaceSession()).current;
-  const [compareOpen, setCompareOpen] = useState(
-    () => initialCompareSession?.compareOpen === true
-  );
-  const [secondaryChapterId, setSecondaryChapterId] = useState<string | null>(() =>
-    initialCompareSession?.compareOpen ? initialCompareSession.compareChapterId ?? null : null
-  );
-  const compareBookIdRef = useRef<string | null>(
-    initialCompareSession?.compareOpen ? initialCompareSession.compareBookId ?? null : null
-  );
-  const secondaryChapter = currentBook?.chapters.find(ch => ch.id === secondaryChapterId);
-
-  // Если вторую главу удалили или открыли другую книгу — подставляем другую
-  // главу или закрываем режим, чтобы не держать пустую/чужую колонку.
-  useEffect(() => {
-    if (!compareOpen) return;
-    // Книга из сессии ещё восстанавливается: не закрываем режим раньше времени.
-    if (!currentBook) return;
-    if (compareBookIdRef.current && compareBookIdRef.current !== currentBook.id) {
-      compareBookIdRef.current = null;
-      setCompareOpen(false);
-      setSecondaryChapterId(null);
-      return;
-    }
-    compareBookIdRef.current = currentBook.id;
-    const chapters = currentBook.chapters;
-    const valid =
-      secondaryChapterId &&
-      secondaryChapterId !== activeChapterId &&
-      chapters.some(chapter => chapter.id === secondaryChapterId);
-    if (valid) return;
-    const fallback = chapters.find(chapter => chapter.id !== activeChapterId)?.id ?? null;
-    if (fallback !== secondaryChapterId) setSecondaryChapterId(fallback);
-  }, [compareOpen, currentBook, activeChapterId, secondaryChapterId]);
-
-  useEffect(() => {
-    patchWorkspaceSession({
-      compareOpen,
-      compareChapterId: compareOpen ? secondaryChapterId : null,
-      compareBookId: compareOpen ? compareBookIdRef.current ?? currentBook?.id ?? null : null,
-    });
-  }, [compareOpen, secondaryChapterId, currentBook?.id]);
-
-  const toggleCompare = () => {
-    if (compareOpen) {
-      compareBookIdRef.current = null;
-      setCompareOpen(false);
-      return;
-    }
-    compareBookIdRef.current = currentBook?.id ?? null;
-    const chapters = currentBook?.chapters ?? [];
-    const preferred =
-      secondaryChapterId &&
-      secondaryChapterId !== activeChapterId &&
-      chapters.some(chapter => chapter.id === secondaryChapterId)
-        ? secondaryChapterId
-        : null;
-    setSecondaryChapterId(
-      preferred ?? chapters.find(chapter => chapter.id !== activeChapterId)?.id ?? null
-    );
-    setCompareOpen(true);
-  };
-
-  const swapChapters = () => {
-    if (!activeChapterId || !secondaryChapterId) return;
-    const nextPrimary = secondaryChapterId;
-    const nextSecondary = activeChapterId;
-    useBookStore.getState().setActiveChapter(nextPrimary);
-    setSecondaryChapterId(nextSecondary);
-  };
-
-  const selectPrimaryChapter = (chapterId: string) => {
-    if (!currentBook || chapterId === activeChapterId) return;
-    const previous = activeChapterId;
-    if (chapterId === secondaryChapterId && previous) setSecondaryChapterId(previous);
-    useBookStore.getState().setActiveChapter(chapterId);
-  };
-
-  const selectSecondaryChapter = (chapterId: string) => {
-    if (chapterId === activeChapterId) {
-      if (secondaryChapterId) swapChapters();
-      return;
-    }
-    setSecondaryChapterId(chapterId);
-  };
 
   const activeChapter = currentBook
     ? currentBook.chapters.find(ch => ch.id === activeChapterId) || currentBook.chapters[0]
@@ -532,10 +444,8 @@ const WritingWorkspaceComponent: React.FC<WritingWorkspaceProps> = ({
           hasContent={!!activeChapter?.content?.trim()}
           hasPlan={!!activeChapter?.plan?.trim()}
           compactDuringRun={isCompact && continuous.isRunning}
-          compareOpen={compareOpen}
-          onToggleCompare={toggleCompare}
           editorActionsRef={editorActionsRef}
-          showEditorToolbar={toolbarInTopRow && !compareOpen}
+          showEditorToolbar={toolbarInTopRow}
         />
       )}
 
@@ -572,20 +482,13 @@ const WritingWorkspaceComponent: React.FC<WritingWorkspaceProps> = ({
 
       <WorkspaceBody
         activeChapter={activeChapter}
-        secondaryChapter={secondaryChapter}
-        compareOpen={compareOpen}
-        chapters={currentBook.chapters}
         zenMode={zenMode}
         onOpenApiStats={onOpenApiStats}
         onCreateChapter={() => {
           useBookStore.getState().addChapter();
         }}
-        onSelectPrimary={selectPrimaryChapter}
-        onSelectSecondary={selectSecondaryChapter}
-        onSwapChapters={swapChapters}
-        onCloseCompare={() => setCompareOpen(false)}
         editorActionsRef={editorActionsRef}
-        toolbarInBar={toolbarInTopRow && !compareOpen}
+        toolbarInBar={toolbarInTopRow}
       />
 
       {/* Один прогон — три входа: полоса снизу, окно и капсула HUD в фокусе.

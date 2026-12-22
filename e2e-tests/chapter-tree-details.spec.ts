@@ -86,7 +86,7 @@ test('раскрытая глава показывает сцены и быст�
 
   // Быстрый переход открывает историю версий главы.
   await tree.getByTestId('chapter-tree-history-tree-ch-1').click();
-  await expect(page.getByRole('dialog', { name: /История версий/ })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: /Сравнение версий главы/ })).toBeVisible();
 });
 
 test('пустая глава показывает одну пустую сцену и ноль версий', async ({ page }) => {

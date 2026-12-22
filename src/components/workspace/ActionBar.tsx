@@ -108,9 +108,6 @@ export interface ActionBarProps {
    * порог ширины.
    */
   compactDuringRun?: boolean;
-  /** Режим сравнения двух глав открыт: пункт меню меняет подпись на «Выйти». */
-  compareOpen?: boolean;
-  onToggleCompare?: () => void;
   /** Действия редактора для встроенной панели форматирования. */
   editorActionsRef?: React.MutableRefObject<EditorToolbarActions | null>;
   /** Показывать инструменты правки в этой же строке (широкий экран). */
@@ -160,8 +157,6 @@ export const ActionBar: React.FC<ActionBarProps> = ({
   hasContent,
   hasPlan,
   compactDuringRun = false,
-  compareOpen = false,
-  onToggleCompare,
   editorActionsRef,
   showEditorToolbar = false,
 }) => {
@@ -266,8 +261,6 @@ export const ActionBar: React.FC<ActionBarProps> = ({
             soloAuthor
             aiHidden={!showAi}
             onRevealHelpers={() => setHelpersRevealed(true)}
-            compareOpen={compareOpen}
-            onToggleCompare={onToggleCompare}
           />
         </div>
       </div>
@@ -422,8 +415,6 @@ export const ActionBar: React.FC<ActionBarProps> = ({
           onOpenGenSettings={onOpenGenSettings}
           onOpenStyleSelector={onOpenStyleSelector}
           assistantOnly={assistantOnly}
-          compareOpen={compareOpen}
-          onToggleCompare={onToggleCompare}
         />
       </div>
     </div>

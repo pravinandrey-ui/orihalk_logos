@@ -1,7 +1,6 @@
 import type React from 'react';
 import { Chapter } from '../../types/book';
 import { ChapterEditor } from './ChapterEditor';
-import { TwoChaptersView } from './TwoChaptersView';
 import type { EditorToolbarActions } from './FormatRail';
 import { ApiActivityOverlay } from './ApiActivityOverlay';
 import { Button } from '../ui/button';
@@ -24,47 +23,23 @@ import { useInterfaceMode } from '../../hooks/useInterfaceMode';
  */
 export function WorkspaceBody({
   activeChapter,
-  secondaryChapter,
-  compareOpen = false,
-  chapters = [],
   zenMode,
   onOpenApiStats,
   onCreateChapter,
-  onSelectPrimary,
-  onSelectSecondary,
-  onSwapChapters,
-  onCloseCompare,
   editorActionsRef,
   toolbarInBar = false,
 }: {
   activeChapter: Chapter | undefined;
-  secondaryChapter?: Chapter;
-  compareOpen?: boolean;
-  chapters?: Chapter[];
   zenMode: boolean;
   onOpenApiStats?: () => void;
   onCreateChapter?: () => void;
-  onSelectPrimary?: (chapterId: string) => void;
-  onSelectSecondary?: (chapterId: string) => void;
-  onSwapChapters?: () => void;
-  onCloseCompare?: () => void;
   editorActionsRef?: React.MutableRefObject<EditorToolbarActions | null>;
   toolbarInBar?: boolean;
 }) {
   const { showAi } = useInterfaceMode();
   return (
     <>
-      {activeChapter && compareOpen ? (
-        <TwoChaptersView
-          primary={activeChapter}
-          secondary={secondaryChapter}
-          chapters={chapters.length > 0 ? chapters : [activeChapter]}
-          onSelectPrimary={onSelectPrimary ?? (() => {})}
-          onSelectSecondary={onSelectSecondary ?? (() => {})}
-          onSwap={onSwapChapters ?? (() => {})}
-          onClose={onCloseCompare ?? (() => {})}
-        />
-      ) : activeChapter ? (
+      {activeChapter ? (
         <ChapterEditor
           chapter={activeChapter}
           zenMode={zenMode}

@@ -31,7 +31,7 @@ import {
 import { isStageDone } from '../../utils/stageStatus';
 import { useChapterIllustrationInsert } from '../../hooks/useChapterIllustrationInsert';
 import { AssistEmptyState } from './AssistEmptyState';
-import { ChapterHistoryDialog } from './ChapterHistoryDialog';
+import { ChapterVersionsDialog } from './ChapterVersionsDialog';
 import { ChapterEpigraphDialog } from './ChapterEpigraphField';
 import { EditorSearchBar } from './EditorSearchBar';
 import { useEditorSearch } from './useEditorSearch';
@@ -91,7 +91,7 @@ const EDITOR_DRAFT_DEBOUNCE_MS = 500;
  * показывает `ChapterIndicator` в строке действий, пайплайн — чипсы в её
  * середине, а «История версий» и «Сохранить сейчас» приходят командами шины из
  * меню «…». Текст и debounce остаются здесь — единственном месте, которое знает,
- * что именно ещё не записано. Журнал версий и откат — в `ChapterHistoryDialog`.
+ * что именно ещё не записано. Журнал версий и откат — в `ChapterVersionsDialog`.
  */
 export const ChapterEditor: React.FC<ChapterEditorProps> = ({
   chapter,
@@ -102,7 +102,7 @@ export const ChapterEditor: React.FC<ChapterEditorProps> = ({
 }) => {
   const editorInstanceKey = useId();
   const [content, setContent] = useState(chapter.content || '');
-  // Журнал версий и откат живут в `ChapterHistoryDialog`: здесь только «открыт
+  // Журнал версий и откат живут в `ChapterVersionsDialog`: здесь только «открыт
   // ли он» — состояние приходит командой шины из меню «…».
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const { showAi } = useInterfaceMode();
@@ -858,8 +858,8 @@ export const ChapterEditor: React.FC<ChapterEditorProps> = ({
         onOpenChange={setEpigraphOpen}
       />
 
-      {/* Журнал версий и откат: открывается командой из меню «…» */}
-      <ChapterHistoryDialog
+      {/* Версии главы: сравнение по сценам и откат — команда из меню «…» */}
+      <ChapterVersionsDialog
         open={isHistoryOpen}
         onOpenChange={setIsHistoryOpen}
         chapter={chapter}

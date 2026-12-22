@@ -141,7 +141,7 @@ const ENTRY_FILES: Record<string, string> = {
   'components/workspace/chapterMetaRun.ts': 'запуск «Паспорта главы»',
   'components/workspace/ContextPanel.tsx': 'вход в «Паспорт главы» из панели',
   'components/workspace/useRunContext.ts': 'свежесть Библии мира',
-  'components/workspace/ChapterHistoryDialog.tsx': 'история главы (мир)',
+  'components/workspace/ChapterVersionsDialog.tsx': 'версии главы (мир)',
   'components/workspace/FinaleDialog.tsx': 'диалог финала (план и аудит)',
   'components/cover/CoverDialog.tsx': 'обложка',
   'components/bible/BibleCompactionDialog.tsx': 'сжатие Библии',

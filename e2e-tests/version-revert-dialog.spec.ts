@@ -2,19 +2,21 @@ import { test, expect } from './fixtures/app';
 import { gotoApp, seedBook } from './fixtures/book';
 import { seedEditorPrefs } from './fixtures/editor';
 
-const CURRENT_TEXT = 'Текущий текст главы.';
-const SNAPSHOT_TEXT = 'Старый текст главы.';
+const OLD_TEXT = 'Старый первый абзац.\n\n* * *\n\nСтарая вторая сцена.';
+const MIDDLE_TEXT = 'Средний первый абзац.\n\n* * *\n\nСтарая вторая сцена.';
+const CURRENT_TEXT = 'Текущий первый абзац.\n\n* * *\n\nТекущая вторая сцена.';
 
 /**
- * Откат версии больше не перезаписывает главу сразу: сначала открывается
- * сравнение «старая версия слева — текущая справа» с подсветкой изменений и
- * предупреждением о Библии и последующих главах, и только подтверждение
- * применяет откат.
+ * Сравнение версий одной главы: два варианта показываются по сценам, различия
+ * подсвечены, варианты можно менять и откатывать только после подтверждения.
  */
-test('показывает сравнение версий и откатывает только после подтверждения', async ({ page }) => {
+test('сравнивает две версии одной главы по сценам и откатывает только после подтверждения', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   // Спека про историю версий: текстом удобнее управлять в режиме «разметка видна».
   await seedEditorPrefs(page, { mode: 'markup', railCollapsed: false });
+  const now = Date.now();
   await seedBook(page, {
     id: 'e2e-revert-book',
     title: 'Книга с историей версий',
@@ -29,10 +31,18 @@ test('показывает сравнение версий и откатывае
         content: CURRENT_TEXT,
         contentHistory: [
           {
-            id: 'snapshot-1',
-            timestamp: Date.now() - 60_000,
-            content: SNAPSHOT_TEXT,
-            description: 'Срез перед правкой',
+            id: 'snapshot-old',
+            timestamp: now - 120_000,
+            content: OLD_TEXT,
+            description: 'Старый черновик',
+            wordCount: 6,
+          },
+          {
+            id: 'snapshot-middle',
+            timestamp: now - 60_000,
+            content: MIDDLE_TEXT,
+            description: 'Средний черновик',
+            wordCount: 6,
           },
         ],
       },
@@ -50,43 +60,45 @@ test('показывает сравнение версий и откатывае
   const editor = page.getByPlaceholder(/Начните писать текст главы/);
   await expect(editor).toHaveValue(CURRENT_TEXT);
 
-  // Меню «…» строки действий → «История версий» (действия главы переехали туда
-  // из шапки редактора).
   await page.getByTestId('action-bar-menu').click();
   await page.getByTestId('action-bar-chapter-history').click();
 
-  const history = page.getByRole('dialog');
-  await expect(history.getByText('История версий текста')).toBeVisible();
-  await expect(history.getByText('Срез перед правкой')).toBeVisible();
-  // Быстрый стат отличий от текущего текста.
-  await expect(history.getByText('слов к текущей')).toBeVisible();
+  const compare = page.getByRole('dialog', { name: /Сравнение версий главы/ });
+  await expect(compare).toBeVisible();
+  await expect(compare.getByTestId('version-compare-left-select')).toHaveValue('snapshot-middle');
+  await expect(compare.getByTestId('version-compare-right-select')).toHaveValue('current');
 
-  await history.getByRole('button', { name: 'Откатить', exact: true }).click();
+  // Обе версии разбиты на сцены, различия подсвечены.
+  await expect(compare.getByTestId('version-compare-left-scene-0')).toContainText('Средний');
+  await expect(compare.getByTestId('version-compare-right-scene-0')).toContainText('Текущий');
+  await expect(compare.getByTestId('version-compare-left-scene-1')).toContainText(
+    'Старая вторая сцена.'
+  );
+  await expect(compare.getByTestId('version-compare-right-scene-1')).toContainText(
+    'Текущая вторая сцена.'
+  );
+  await expect(compare.getByTestId('version-compare-stats')).toContainText('слов');
 
-  const revert = page.getByRole('dialog');
-  await expect(revert.getByText(/^Откат к версии от /)).toBeVisible();
-  await expect(revert.getByText('Текущая версия')).toBeVisible();
-  await expect(revert.getByText(/^Версия · /)).toBeVisible();
-  await expect(revert.getByText('добавлено в текущей')).toBeVisible();
-  await expect(revert.getByText('удалено относительно старой')).toBeVisible();
+  // Можно выбрать другую сохранённую версию и поменять варианты местами.
+  await compare.getByTestId('version-compare-left-select').selectOption('snapshot-old');
+  await expect(compare.getByTestId('version-compare-left-scene-0')).toContainText('Старый');
+  await compare.getByTestId('version-compare-swap').click();
+  await expect(compare.getByTestId('version-compare-left-select')).toHaveValue('current');
+  await expect(compare.getByTestId('version-compare-right-select')).toHaveValue('snapshot-old');
 
-  // Изменения подсвечены: удалённый фрагмент зачёркнут в старой колонке,
-  // добавленный показан в текущей.
-  await expect(revert.getByText('Старый', { exact: true })).toHaveClass(/line-through/);
-  await expect(revert.getByText('Текущий', { exact: true })).toBeVisible();
-
-  // Предупреждение о Библии и о последующих главах.
-  await expect(revert.getByText(/Библия будет помечена как неактуальная/)).toBeVisible();
-  await expect(revert.getByText(/Планы и саммари глав 2/)).toBeVisible();
-
-  // «Отмена» ничего не меняет и возвращает к списку версий.
-  await revert.getByRole('button', { name: 'Отмена' }).click();
+  // Откат — только по кнопке и подтверждению.
+  await compare.getByTestId('version-compare-revert-right').click();
+  const confirm = page.getByTestId('confirm-dialog');
+  await expect(confirm).toBeVisible();
+  await expect(confirm).toContainText('Планы и саммари глав 2');
+  await confirm.getByTestId('confirm-dialog-cancel').click();
+  await expect(confirm).toHaveCount(0);
   await expect(editor).toHaveValue(CURRENT_TEXT);
 
-  await history.getByRole('button', { name: 'Откатить', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Откатить версию' }).click();
+  await compare.getByTestId('version-compare-revert-right').click();
+  await page.getByTestId('confirm-dialog-accept').click();
 
-  // Только после подтверждения текст главы заменяется версией из среза.
-  await expect(editor).toHaveValue(SNAPSHOT_TEXT);
+  // После подтверждения текст главы заменяется выбранной версией.
+  await expect(editor).toHaveValue(OLD_TEXT);
   await expect(page.getByText('Версия восстановлена')).toBeVisible();
 });
